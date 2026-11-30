@@ -551,6 +551,14 @@ export function buildVector(
 /** Catalogue lookup, injected so the maths above stays testable. */
 export type FetchPool = (phrase: string, limit: number) => Promise<Song[]>;
 
+export const searchPool: FetchPool = async (phrase, limit) => {
+  const params = new URLSearchParams({ q: phrase, limit: String(limit) });
+  const response = await fetch(`/api/music/search?${params}`, { cache: "no-store" });
+  if (!response.ok) return [];
+  const data: { songs?: Song[] } = await response.json();
+  return data.songs ?? [];
+};
+
 /** How many round trips one build may make. */
 export const MAX_SEARCHES_PER_BUILD = 12;
 /** Tracks pulled per phrase; 8 phrases × 18 ≈ a 144-track shortlist. */

@@ -1330,19 +1330,39 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   isolation: isolate;
   overflow: hidden;
   border-radius: 1.5rem;
+  display: grid;
+}
+.featured-slide {
+  grid-area: 1 / 1;
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
   background: linear-gradient(110deg, color-mix(in srgb, var(--mix-tone) 32%, white), color-mix(in srgb, var(--mix-tone) 76%, white) 62%, var(--mix-tone));
   color: #101715;
 }
 .featured-mix-content { position: relative; width: 66%; padding: clamp(1.25rem, 3.3vw, 3rem); }
+/* Reserve the wrapped height of the longest copy at the current font size and width. */
+.featured-slide-line { display: grid; }
+.featured-slide-line::before, .featured-slide-line > span { grid-area: 1 / 1; }
+.featured-slide-line::before { content: attr(data-sizer); visibility: hidden; }
 .featured-mix-art { position: absolute; inset: 0 0 0 auto; width: 42%; overflow: hidden; pointer-events: none; }
 .featured-record {
   position: absolute; top: 50%; left: 51%; width: clamp(14rem, 31vw, 30rem); aspect-ratio: 1;
-  transform: translate(-42%, -51%) rotate(-12deg); border: 2px solid #212322; border-radius: 50%;
+  transform: translate(-42%, -51%) rotate(-12deg);
+  border-radius: 50%;
+  box-shadow: -.8rem 1rem 2.5rem #12231e45;
+}
+.featured-record-face {
+  width: 100%; height: 100%; border: 2px solid #212322; border-radius: 50%;
   display: grid; place-items: center;
   background: repeating-radial-gradient(circle, transparent 0 2px, #ffffff17 2.5px 3px, transparent 3.5px 5px),
     conic-gradient(from 110deg, #101211, #353c38 16%, #090a0a 31%, #151816 52%, #505550 67%, #111413 81%, #101211);
-  box-shadow: -.8rem 1rem 2.5rem #12231e45;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .featured-record-face { animation: featured-record-spin 16s linear infinite; }
+  .featured-mix[data-paused="true"] .featured-record-face { animation-play-state: paused; }
+}
+@keyframes featured-record-spin { to { transform: rotate(360deg); } }
 .featured-record-label {
   position: relative; width: 44%; aspect-ratio: 1; overflow: hidden; border-radius: 50%;
   background: linear-gradient(125deg, var(--mix-tone) 35%, color-mix(in srgb, var(--mix-tone) 50%, white) 35% 55%, var(--mix-tone) 55%);

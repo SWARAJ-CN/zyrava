@@ -182,10 +182,14 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
       if (mobile) setMobileNavOpen(false);
       return;
     }
-    const scroll = () =>
-      id === "top"
-        ? window.scrollTo({ top: 0, behavior: "smooth" })
-        : document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const scroll = () => {
+      if (id === "region-library") {
+        window.dispatchEvent(new Event("zyrava:explore-languages"));
+        return;
+      }
+      if (id === "top") window.scrollTo({ top: 0, behavior: "smooth" });
+      else document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
 
     if (mobile) {
       setMobileNavOpen(false);

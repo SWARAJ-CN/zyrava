@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { searchSongs } from "@/lib/saavn";
 import type { Song } from "@/lib/saavn";
 import { clearHistory, fetchTasteState, pushEvents, type TasteState } from "@/lib/history";
 import {
@@ -31,7 +30,7 @@ import {
   shownIds,
   writeLog,
   type EventKind,
-  type FetchPool,
+  searchPool,
   type LogBuffer,
   type Shelf,
   type TasteVector,
@@ -100,11 +99,6 @@ const EMPTY_SNAPSHOT: Snapshot = {
   building: false,
   loading: false,
   lastShown: [],
-};
-
-const fetchPool: FetchPool = async (phrase, limit) => {
-  const result = await searchSongs(phrase, limit, 1);
-  return result.songs;
 };
 
 function outgoing(buffer: LogBuffer) {
@@ -333,13 +327,13 @@ class TasteEngine {
 
     const work = (async (): Promise<ShelfSet> => {
       const repeat = repeatShelf(vector);
-      const radio = await radioShelf(vector, fetchPool, options);
-      const mix = await mixShelf(vector, fetchPool, {
+      const radio = await radioShelf(vector, searchPool, options);
+      const mix = await mixShelf(vector, searchPool, {
         ...options,
         limit: ready ? 30 : 12,
         artistCap: ready ? 2 : 3,
       });
-      const explore = ready ? await exploreShelf(vector, fetchPool, options) : null;
+      const explore = ready ? await exploreShelf(vector, searchPool, options) : null;
       return { mix, radio, explore, repeat };
     })();
 

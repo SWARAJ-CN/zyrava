@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { tasteProfile, type RelatedPick } from "@/lib/related";
-import { buildRadioFor, type FetchPool } from "@/lib/taste";
+import { buildRadioFor, searchPool } from "@/lib/taste";
 import type { Song } from "@/lib/saavn";
 
 const PICKS = 10;
@@ -30,23 +30,8 @@ function formatSeconds(value: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-interface PagePayload {
-  songs?: Song[];
-}
-
 /** Live request for one seed id — a reopen during the fetch reuses it. */
 const inflight = new Map<string, Promise<RelatedPick[]>>();
-
-/** One catalogue round trip, in the shape the engine asks for. */
-const searchPool: FetchPool = async (phrase, limit) => {
-  const response = await fetch(
-    `/api/music/search?q=${encodeURIComponent(phrase)}&limit=${limit}`,
-    { cache: "no-store" }
-  );
-  if (!response.ok) return [];
-  const data = (await response.json()) as PagePayload;
-  return data.songs ?? [];
-};
 
 /** The same radio the home shelves build — one algorithm, two surfaces. */
 async function fetchRelated(song: Song, taste: Set<string>): Promise<RelatedPick[]> {
