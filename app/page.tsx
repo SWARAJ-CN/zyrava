@@ -8,15 +8,18 @@ import { useCustomization } from "@/components/providers/CustomizationProvider";
 import { CustomizationCredit } from "@/components/features/customization/CustomizationCredit";
 import { PersonalDedication } from "@/components/PersonalDedication";
 import { Pagination, SegmentedControl } from "@/components/ui/Controls";
-import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Card, CardContent } from "@/components/ui/Card";
+import { Ellipsis } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { EmptyState, Notice, Skeleton, Spinner } from "@/components/ui/Feedback";
+import { EmptyState, Notice, Skeleton } from "@/components/ui/Feedback";
 import { Icon } from "@/components/ui/icons";
 import { RegionCarousel } from "@/components/features/music/RegionCarousel";
 import { NowPlayingPanel } from "@/components/features/music/NowPlayingPanel";
 import { songHueSeed } from "@/components/features/music/BeatGlow";
 import { HomeHeader } from "@/components/features/music/HomeHeader";
 import { SearchWithSuggestions } from "@/components/features/music/SearchWithSuggestions";
+import { DiscoveryView } from "@/components/features/music/DiscoveryView";
 import { PlaylistsView } from "@/components/features/music/PlaylistsView";
 import { LikedView } from "@/components/features/music/LikedView";
 import { DownloadsView, OfflineView } from "@/components/features/music/DeviceViews";
@@ -62,21 +65,15 @@ const DEFAULT_VIEW: ViewMode = "list";
 const HOME_TABS = [
   { value: "songs", label: "Songs" },
   { value: "playlists", label: "Playlists" },
+  { value: "podcasts", label: "Podcasts" },
+  { value: "artists", label: "Top Artists" },
+  { value: "radio", label: "Radio" },
   { value: "liked", label: "Liked songs" },
   { value: "downloads", label: "Downloads" },
   { value: "offline", label: "Offline" },
 ] as const;
 
 type HomeTab = (typeof HOME_TABS)[number]["value"];
-
-/** The quiet word at the end of the tab bar, one per panel. */
-const TAB_EYEBROW: Record<HomeTab, string> = {
-  songs: "Catalogue",
-  playlists: "Collections",
-  liked: "Saved",
-  downloads: "On this device",
-  offline: "Your files",
-};
 
 const GRID_COLS: Record<Exclude<ViewMode, "list">, string> = {
   small: "grid-cols-3 sm:grid-cols-4 lg:grid-cols-6",
@@ -131,11 +128,13 @@ export default function MusicPage() {
     const timer = window.setTimeout(() => setHomeTab(wanted), 0);
     return () => window.clearTimeout(timer);
   }, [isGuest]);
+  const [actionSong, setActionSong] = useState<Song | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
   /* Multi-check filters — languages and "why am I listening" vibes. An empty
    * language set falls back to the active region, empty vibes to plain hits. */
   const [selectedLangs, setSelectedLangs] = useState<string[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedVibes, setSelectedVibes] = useState<string[]>([]);
 
   /** Cover images for the region cards, fetched once on mount. */
@@ -268,6 +267,16 @@ export default function MusicPage() {
     setBatch(0);
   };
 
+  const searchScrollPending = useRef(false);
+  const scrollToSearchResults = () => {
+    const results = document.getElementById("library-list");
+    if (results && searchScrollPending.current) {
+      searchScrollPending.current = false;
+      results.querySelector("h2")?.focus({ preventScroll: true });
+      results.scrollIntoView({ block: "start" });
+    }
+  };
+
   /** Opens a region below and brings the library into view. A region card is
    * a single-language pick, so it also pins the language chips to just that
    * region — chips and cards never disagree about what should load. */
@@ -276,8 +285,8 @@ export default function MusicPage() {
     pendingRegion.current = null;
     setInput(value);
   };
-  const openRegion = (label: string) => {
-    pendingRegion.current = label;
+  const openRegion = (label: string, play = true) => {
+    pendingRegion.current = play ? label : null;
     setInput("");
     setTerm(label);
     setBatch(0);
@@ -285,7 +294,7 @@ export default function MusicPage() {
     setSelectedVibes([]);
     setAttempt((value) => value + 1);
     document
-      .getElementById("region-library")
+      .getElementById("library-list")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
@@ -298,14 +307,6 @@ export default function MusicPage() {
     document
       .getElementById("library-list")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  /**
-   * Carousel play — starts the region's catalogue immediately: fetches its
-   * first page, queues it and opens the library underneath.
-   */
-  const playRegionNow = async (label: string): Promise<void> => {
-    openRegion(label);
   };
 
   // Debounced search — clearing the box returns to the region you were
@@ -727,7 +728,7 @@ export default function MusicPage() {
   );
 
   return (
-    <div
+    <main
       id="top"
       className={cn(
         "w-full px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-10",
@@ -741,6 +742,7 @@ export default function MusicPage() {
       <NowPlayingPanel />
 
       <HomeHeader
+        title={homeTab === "songs" ? "Discover" : HOME_TABS.find(tab => tab.value === homeTab)?.label ?? "Discover"}
         personal={personalThemeEnabled}
         getAnalyser={getAnalyser}
         playing={playing}
@@ -751,12 +753,12 @@ export default function MusicPage() {
               value={input}
               onChange={changeSearch}
               onPick={(song) => startQueue([song], song.title, 0)}
-              onCommit={() => {
-                // Enter means "show me what you found", so the list comes to
-                // the reader instead of the reader hunting for it.
-                document
-                  .getElementById("library-list")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              onCommit={query => {
+                setTerm(query);
+                setBatch(0);
+                setHomeTab("songs");
+                searchScrollPending.current = true;
+                requestAnimationFrame(scrollToSearchResults);
               }}
               className={personalThemeEnabled || customization ? "w-full" : "w-full sm:w-96"}
             />
@@ -766,7 +768,7 @@ export default function MusicPage() {
       {/* Primary home tabs — everything below switches with them. */}
       <nav
         aria-label="Home sections"
-        className="home-tabs mt-6 flex flex-nowrap items-end gap-1 overflow-x-auto border-b border-separator [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="home-tabs mt-4 grid grid-cols-4 items-center gap-1 sm:flex sm:flex-wrap border-b border-separator pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {HOME_TABS.map((entry) => {
           const active = homeTab === entry.value;
@@ -777,24 +779,15 @@ export default function MusicPage() {
               onClick={() => openTab(entry.value)}
               aria-current={active || undefined}
               className={cn(
-                "relative -mb-px h-10 shrink-0 whitespace-nowrap px-3.5 text-[13px] font-semibold transition-colors",
-                active ? "text-foreground" : "text-muted hover:text-foreground"
+                "relative min-h-11 shrink-0 whitespace-nowrap rounded-full px-1 text-xs font-semibold transition-colors sm:px-3 sm:text-[13px] lg:px-4",
+                active ? "bg-accent-soft text-accent-soft-foreground" : "text-muted hover:bg-surface-secondary hover:text-foreground"
               )}
             >
               {entry.label}
-              {active ? (
-                <motion.span
-                  layoutId="home-tab-underline"
-                  className="home-tab-indicator absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent"
-                  transition={{ type: "spring", stiffness: 480, damping: 36 }}
-                />
-              ) : null}
+
             </button>
           );
         })}
-        <span className="home-tab-caption ms-auto hidden shrink-0 pb-3 text-[10px] font-medium uppercase tracking-[0.16em] text-faint-foreground sm:block">
-          {TAB_EYEBROW[homeTab]}
-        </span>
       </nav>
 
       <AnimatePresence mode="wait" initial={false}>
@@ -806,223 +799,20 @@ export default function MusicPage() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
         >
-      {/* Multi-check filter bar — the top section's quick pickers. Languages
-          narrow the catalogue; vibes retune the queries, then the list is
-          ranked so vibe-fitting songs lead. */}
-      <div className="home-filters mt-4 rounded-xl border border-separator bg-surface shadow-field">
-        <div className="flex items-center justify-between gap-3 px-3.5 pt-3 pb-1">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-            Filters
-          </p>
-          {selectedLangs.length + selectedVibes.length > 1 ? (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11px] font-semibold text-muted transition-colors hover:text-foreground"
-            >
-              <Icon name="x" className="size-3" />
-              Clear all
-            </button>
-          ) : null}
-        </div>
+      {!freeText && <div className="mt-4 sm:mt-5">
+        <RegionCarousel covers={covers} nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} onSelect={label => openRegion(label, false)} />
+      </div>}
 
-        <div className="flex flex-col">
-          <div className="flex items-center gap-3 border-t border-separator px-3.5 py-2.5">
-            <span className="w-20 flex-none whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-              Language
-            </span>
-            <div className="home-filter-scroll flex min-w-0 flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,#000_94%,transparent)] [&::-webkit-scrollbar]:hidden">
-              {REGIONS.map((candidate) => {
-                const checked =
-                  selectedLangs.length > 0
-                    ? selectedLangs.includes(candidate.label)
-                    : candidate.label === baseRegion.label;
-                return (
-                  <button
-                    key={candidate.label}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    onClick={() => toggleLang(candidate.label)}
-                    className={cn(
-                      "inline-flex h-9 flex-none items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all duration-150",
-                      checked
-                        ? "border-transparent bg-accent text-accent-foreground shadow-field"
-                        : "border-separator bg-transparent text-muted hover:border-border-strong hover:text-foreground"
-                    )}
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "grid size-3.5 place-items-center rounded-full transition-colors",
-                        checked ? "bg-accent-foreground/15" : "bg-transparent"
-                      )}
-                    >
-                      {checked ? <Icon name="check" className="size-2.5" /> : null}
-                    </span>
-                    {candidate.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 border-t border-separator px-3.5 py-2.5">
-            <span className="w-20 flex-none whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
-              Vibe
-            </span>
-            <div className="home-filter-scroll flex min-w-0 flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,#000_94%,transparent)] [&::-webkit-scrollbar]:hidden">
-              {VIBES.map((vibe) => {
-                const checked = selectedVibes.includes(vibe.value);
-                return (
-                  <button
-                    key={vibe.value}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    title={`Rebuild the list around ${vibe.label.toLowerCase()} tracks`}
-                    onClick={() => toggleVibe(vibe.value)}
-                    className={cn(
-                      "inline-flex h-9 flex-none items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all duration-150",
-                      checked
-                        ? "border-transparent bg-accent text-accent-foreground shadow-field"
-                        : "border-separator bg-transparent text-muted hover:border-border-strong hover:text-foreground"
-                    )}
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "grid size-3.5 place-items-center rounded-full transition-colors",
-                        checked ? "bg-accent-foreground/15" : "bg-transparent"
-                      )}
-                    >
-                      {checked ? <Icon name="check" className="size-2.5" /> : null}
-                    </span>
-                    {vibe.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {selectedLangs.length + selectedVibes.length > 0 ? (
-          <div className="flex items-center gap-2 border-t border-separator px-3.5 py-2">
-            <p className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted">
-              Showing{" "}
-              <span className="font-bold text-foreground">
-                {[
-                  selectedLangs.length
-                    ? selectedLangs.join(" + ")
-                    : `${baseRegion.label} (current region)`,
-                  ...selectedVibes.map(
-                    (value) => VIBES.find((vibe) => vibe.value === value)?.label ?? value
-                  ),
-                ].join(" · ")}
-              </span>
-            </p>
-            <span className="flex-none rounded-full bg-surface-secondary px-2 py-0.5 text-[10px] font-bold tabular-nums text-muted">
-              {selectedLangs.length + selectedVibes.length} active
-            </span>
-          </div>
-        ) : null}
-      </div>
-
-      {freeText ? (
-        <PlaylistStrip query={freeText} onOpen={() => setHomeTab("playlists")} />
-      ) : null}
-
-      {/* Featured rotation — full-width hero panes per region */}
-      <div className="mt-5">
-        <RegionCarousel
-          covers={covers}
-          active={isRegion ? term : ""}
-          nowPlaying={queueLabel}
-          onPlay={playRegionNow}
-          onSelect={openRegion}
-        />
-      </div>
-
-      {/* Picks built from what this listener actually plays. */}
-      <div className="mt-5">
-        <Recommendations />
-      </div>
-
-      {/* Region grid — square cover cards with a hover play affordance. */}
-      {/* One scrolling rail of language cards — they never stack into a block. */}
-      <div
-        id="region-library"
-        className="scrollbar-none mt-8 p-4 flex gap-3 overflow-x-auto pb-2 scroll-mt-24 sm:gap-4"
-      >
-        {REGIONS.map((candidate) => {
-          const active = candidate.label === term;
-          return (
-            <button
-              key={candidate.label}
-              type="button"
-              aria-pressed={active}
-              aria-label={`Play ${candidate.label} songs`}
-              onClick={() => openRegion(candidate.label)}
-              className={cn(
-                "group relative aspect-square w-32 flex-none snap-start cursor-pointer overflow-hidden rounded-lg border text-start shadow-field transition-all duration-200 hover:-translate-y-1 hover:shadow-pop sm:w-36",
-                active
-                  ? "border-transparent ring-2 ring-accent ring-offset-2 ring-offset-background"
-                  : "border-separator"
-              )}
-            >
-              {covers[candidate.label] ? (
-                <Image
-                  src={covers[candidate.label]}
-                  alt=""
-                  width={352}
-                  height={352}
-                  sizes="(min-width:1024px) 14vw, (min-width:640px) 30vw, 45vw"
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-              ) : (
-                <span
-                  className="absolute inset-0 grid place-items-center text-black/60"
-                  style={{ backgroundColor: candidate.tone }}
-                >
-                  <Icon name="globe" className="size-8" />
-                </span>
-              )}
-              <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-              {/* Play affordance appears on hover / stays for the active card */}
-              <span
-                className={cn(
-                  "absolute end-2.5 top-2.5 grid size-8 place-items-center rounded-full bg-white text-black shadow-field transition-all duration-200",
-                  active
-                    ? "opacity-100"
-                    : "opacity-100 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 group-focus-visible:opacity-100"
-                )}
-              >
-                {active && playing ? (
-                  <span className="eq text-black">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                ) : (
-                  <Icon name="play" size={15} className="fill-black text-black" />
-                )}
-              </span>
-              <span className="absolute inset-x-0 bottom-0 p-3">
-                <span className="block truncate text-sm font-bold text-white drop-shadow">
-                  {candidate.label}
-                </span>
-                {candidate.hint ? <span className="block truncate text-[11px] text-white/80">{candidate.hint}</span> : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold tracking-tight text-foreground sm:text-xl">
-          {isRegion ? `${term} · music` : "Search results"}
+      <div id="library-list" ref={node => { if (node) scrollToSearchResults(); }} className="mt-6 flex scroll-mt-4 flex-wrap items-center justify-between gap-3">
+        <h2 tabIndex={-1} className="min-w-0 break-words text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+          {freeText ? `Results for “${freeText}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
         </h2>
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" aria-expanded={filtersOpen} aria-controls="home-filters" onClick={() => setFiltersOpen(open => !open)}
+            className={cn("flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold", filtersOpen ? "border-accent text-brand" : "border-separator text-foreground")}>
+            <Icon name="sliders" className="size-4" />Filters
+            {selectedLangs.length + selectedVibes.length > 0 && <span className="tabular-nums">{selectedLangs.length + selectedVibes.length}</span>}
+          </button>
           <button
             type="button"
             onClick={shufflePlay}
@@ -1067,6 +857,14 @@ export default function MusicPage() {
         </div>
       </div>
 
+      <div id="home-filters" hidden={!filtersOpen} className="home-filters mt-3 space-y-4 rounded-2xl border border-separator bg-surface p-4">
+        <FilterGroup label="Language" options={REGIONS.map(region => ({ value: region.label, label: region.label }))}
+          selected={selectedLangs.length ? selectedLangs : [baseRegion.label]} onToggle={toggleLang} />
+        <FilterGroup label="Vibe" options={VIBES} selected={selectedVibes} onToggle={toggleVibe} />
+        {(selectedLangs.length > 0 || selectedVibes.length > 0) && <button type="button" onClick={clearFilters}
+          className="min-h-10 rounded-full px-3 text-sm font-semibold text-brand hover:bg-accent-soft">Clear filters</button>}
+      </div>
+
       {error ? (
         <div className="mt-4">
           <Notice
@@ -1090,17 +888,7 @@ export default function MusicPage() {
         </div>
       ) : null}
 
-      <Card id="library-list" className="mt-4 rounded-xl scroll-mt-24">
-        <CardHeader
-          title={libraryTitle}
-          actions={
-            fetching ? (
-              <div className="flex items-center gap-2 text-xs font-medium text-muted">
-                <Spinner className="size-4" />
-              </div>
-            ) : null
-          }
-        />
+      <Card aria-label={libraryTitle} aria-busy={fetching} className="mt-3 rounded-2xl border border-separator">
         {listLoading ? (
           <CardContent
             className={cn("p-3 sm:p-4", view === "list" ? "flex flex-col gap-1.5" : cn("grid gap-3 sm:gap-4", GRID_COLS[view]))}
@@ -1133,7 +921,7 @@ export default function MusicPage() {
                       onClick={() => playFromPage(songIndex)}
                       aria-label={`Play ${song.title} by ${song.artist}`}
                       className={cn(
-                        "home-song-row group flex min-h-[68px] w-full items-center gap-3 rounded-lg pe-36 ps-2 py-2 text-start transition-all duration-150 hover:bg-surface-secondary sm:ps-3",
+                        "home-song-row group flex min-h-[68px] w-full items-center gap-3 rounded-lg pe-24 sm:pe-36 ps-2 py-2 text-start transition-all duration-150 hover:bg-surface-secondary sm:ps-3",
                         active && "bg-accent-soft"
                       )}
                     >
@@ -1200,24 +988,30 @@ export default function MusicPage() {
                             : `Like ${song.title}`
                         }
                         title={isLiked(song) ? "Liked" : "Like this song"}
-                        className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+                        className="grid size-11 sm:size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
                       >
                         <Icon
                           name="heart"
                           className={cn("size-4", isLiked(song) && "fill-danger text-danger")}
                         />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => openPicker(song)}
-                        aria-label={`Add ${song.title} to a playlist`}
-                        title="Add to playlist"
-                        className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
-                      >
-                        <Icon name="plus" className="size-4" />
+                      <button type="button" aria-label={`More actions for ${song.title}`} aria-haspopup="dialog"
+                        onClick={() => setActionSong(song)} className="grid size-11 place-items-center rounded-full text-muted hover:bg-surface-secondary sm:hidden">
+                        <Ellipsis aria-hidden className="size-5" />
                       </button>
-                      <ShareSongButton song={song} />
-                      <SaveToDevice song={song} />
+                      <div className="hidden items-center gap-0.5 sm:flex">
+                        <button
+                          type="button"
+                          onClick={() => openPicker(song)}
+                          aria-label={`Add ${song.title} to a playlist`}
+                          title="Add to playlist"
+                          className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+                        >
+                          <Icon name="plus" className="size-4" />
+                        </button>
+                        <ShareSongButton song={song} />
+                        <SaveToDevice song={song} />
+                      </div>
                     </div>
                   </div>
                 );
@@ -1331,6 +1125,79 @@ export default function MusicPage() {
         />
       ) : null}
 
+      {freeText && <PlaylistStrip query={freeText} onOpen={() => openTab("playlists")} />}
+      <Recommendations />
+      <section id="region-library" aria-labelledby="explore-languages" className="mt-7 scroll-mt-4">
+        <h2 id="explore-languages" className="mb-2 text-xl font-bold tracking-tight">Explore languages</h2>
+      <div
+        className="scrollbar-none flex gap-3 overflow-x-auto px-1 py-2 sm:gap-4"
+      >
+        {REGIONS.map((candidate) => {
+          const active = candidate.label === term;
+          return (
+            <button
+              key={candidate.label}
+              type="button"
+              aria-pressed={active}
+              aria-label={`Play ${candidate.label} songs`}
+              onClick={() => openRegion(candidate.label)}
+              className={cn(
+                "group relative aspect-square w-32 flex-none snap-start cursor-pointer overflow-hidden rounded-lg border text-start shadow-field transition-all duration-200 hover:-translate-y-1 hover:shadow-pop sm:w-36",
+                active
+                  ? "border-transparent ring-2 ring-accent ring-offset-2 ring-offset-background"
+                  : "border-separator"
+              )}
+            >
+              {covers[candidate.label] ? (
+                <Image
+                  src={covers[candidate.label]}
+                  alt=""
+                  width={352}
+                  height={352}
+                  sizes="(min-width:1024px) 14vw, (min-width:640px) 30vw, 45vw"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+              ) : (
+                <span
+                  className="absolute inset-0 grid place-items-center text-black/60"
+                  style={{ backgroundColor: candidate.tone }}
+                >
+                  <Icon name="globe" className="size-8" />
+                </span>
+              )}
+              <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+              {/* Play affordance appears on hover / stays for the active card */}
+              <span
+                className={cn(
+                  "absolute end-2.5 top-2.5 grid size-8 place-items-center rounded-full bg-white text-black shadow-field transition-all duration-200",
+                  active
+                    ? "opacity-100"
+                    : "opacity-100 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 group-focus-visible:opacity-100"
+                )}
+              >
+                {active && playing ? (
+                  <span className="eq text-black">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                ) : (
+                  <Icon name="play" size={15} className="fill-black text-black" />
+                )}
+              </span>
+              <span className="absolute inset-x-0 bottom-0 p-3">
+                <span className="block truncate text-sm font-bold text-white drop-shadow">
+                  {candidate.label}
+                </span>
+                {candidate.hint ? <span className="block truncate text-[11px] text-white/80">{candidate.hint}</span> : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      </section>
+
       {/* Label line — the quiet footer, Zomato style. Large but faint, so it
           reads like the wordmark watermark at the top of the page. */}
       <footer className="mt-16 overflow-hidden px-2 pb-4 text-center sm:mt-20">
@@ -1354,6 +1221,8 @@ export default function MusicPage() {
         >
           <PlaylistsView query={playlistQuery} />
         </motion.div>
+      ) : homeTab === "podcasts" || homeTab === "artists" || homeTab === "radio" ? (
+        <DiscoveryView key={homeTab} section={homeTab} />
       ) : homeTab === "liked" ? (
         <motion.div
           key="liked"
@@ -1387,10 +1256,41 @@ export default function MusicPage() {
       ) : null}
       </AnimatePresence>
 
+      {actionSong && <Modal open onClose={() => setActionSong(null)} size="sm" title={actionSong.title} description={actionSong.artist}>
+        <div className="grid gap-2">
+          <button type="button" onClick={() => { setActionSong(null); openPicker(actionSong); }}
+            className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm font-semibold hover:bg-surface-secondary">
+            <Icon name="plus" className="size-5" />Add to playlist
+          </button>
+          <ShareSongButton song={actionSong} showLabel />
+          <SaveToDevice song={actionSong} showLabel />
+        </div>
+      </Modal>}
       <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
       <InstallModal />
-    </div>
+    </main>
   );
+}
+
+function FilterGroup({ label, options, selected, onToggle }: {
+  label: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  onToggle: (value: string) => void;
+}) {
+  return <fieldset>
+    <legend className="mb-2 text-sm font-semibold">{label}</legend>
+    <div className="flex flex-wrap gap-2">
+      {options.map(option => {
+        const checked = selected.includes(option.value);
+        return <button key={option.value} type="button" aria-pressed={checked} onClick={() => onToggle(option.value)}
+          className={cn("inline-flex min-h-10 items-center gap-1 rounded-full border px-3 text-xs font-semibold",
+            checked ? "border-transparent bg-accent text-accent-foreground" : "border-separator hover:bg-surface-secondary")}>
+          {checked && <Icon name="check" className="size-3.5" />}{option.label}
+        </button>;
+      })}
+    </div>
+  </fieldset>;
 }
 
 function formatSeconds(value: number): string {

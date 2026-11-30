@@ -19,7 +19,17 @@ export class ApiError extends Error {
   }
 }
 
+export interface ProfileChanges {
+  name?: string;
+  email?: string;
+  currentPassword?: string;
+  hidePublicProfile?: boolean;
+  hideFromChat?: boolean;
+}
+
 export interface AuthUser {
+  hidePublicProfile?: boolean;
+  hideFromChat?: boolean;
   customization?: import("./customization").AppliedCustomization | null;
   id: string;
   name: string | null;

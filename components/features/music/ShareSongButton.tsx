@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { prepareSongShareFile, songShareUrl, shareSongWithApps, songShareText } from "@/lib/song-share";
 import type { Song } from "@/lib/saavn";
 
-export function ShareSongButton({ song, className }: { song: Song; className?: string }) {
+export function ShareSongButton({ song, className, showLabel }: { song: Song; className?: string; showLabel?: boolean }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<{ song: Song; file: File } | null>(null);
   const sharingRef = useRef(false);
@@ -60,8 +60,10 @@ export function ShareSongButton({ song, className }: { song: Song; className?: s
     <>
       <button ref={buttonRef} type="button" aria-label={`Share ${song.title}`} title="Share song" disabled={sharing} aria-busy={sharing}
         onClick={(event) => { event.stopPropagation(); share(); }}
-        className={cn("grid size-8 flex-none place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground disabled:opacity-50", className)}>
-        <Share2 className="size-4" aria-hidden="true" />
+        className={cn("transition-colors hover:bg-surface-secondary hover:text-foreground disabled:opacity-50",
+          showLabel ? "flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-sm font-semibold" : "grid size-8 flex-none place-items-center rounded-full text-muted",
+          className)}>
+        <Share2 className="size-4" aria-hidden="true" />{showLabel && "Share song"}
       </button>
       {showApps ? (
         <Modal open onClose={() => setShowApps(false)} title="Share with" description="This browser can share the song link through these apps." size="sm">

@@ -83,9 +83,10 @@ export function SearchWithSuggestions({
     <div
       ref={rootRef}
       className={cn("music-search relative", className)}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
       onKeyDown={(event) => {
         if (event.key === "Escape") setOpen(false);
-        if (event.key === "Enter" && query.length >= 2) {
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing && query.length >= 2) {
           setOpen(false);
           onCommit?.(query);
         }
@@ -152,9 +153,10 @@ export function SearchWithSuggestions({
             ))}
           </div>
           {query.length >= 2 ? (
-            <p className="border-t border-separator px-3.5 py-2 text-[10px] text-faint-foreground">
-              Press Enter to search the full catalogue
-            </p>
+            <button type="button" onClick={() => { setOpen(false); onCommit?.(query); }}
+              className="flex min-h-11 w-full items-center gap-2 border-t border-separator px-3.5 text-start text-sm font-semibold text-brand hover:bg-surface-secondary">
+              <Icon name="search" className="size-4 shrink-0" /><span className="truncate">See all results for “{query}”</span>
+            </button>
           ) : null}
         </div>
       ) : null}

@@ -19,6 +19,7 @@ import {
   refreshSession,
   registerRequest,
   type AuthUser,
+  type ProfileChanges,
   type LoginInput,
   type RegisterInput,
 } from "@/lib/api";
@@ -39,7 +40,7 @@ interface AuthContextValue {
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
-  updateProfile: (uploadId: string | null) => Promise<void>;
+  updateProfile: (changes: ProfileChanges | { uploadId: string | null }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -172,8 +173,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await logoutRequest().catch(() => undefined);
   }, []);
 
-  const updateProfile = useCallback(async (uploadId: string | null) => {
-    const result = await apiFetch<{ user: AuthUser }>("/api/profile/avatar", { method: "POST", body: { uploadId } });
+  const updateProfile = useCallback(async (changes: ProfileChanges | { uploadId: string | null }) => {
+    const path = "uploadId" in changes ? "/api/profile/avatar" : "/api/profile/settings";
+    const result = await apiFetch<{ user: AuthUser }>(path, { method: "POST", body: changes });
     setUser(current => current?.id === result.user.id ? result.user : current);
   }, []);
 

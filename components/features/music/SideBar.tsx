@@ -355,7 +355,7 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
           {accountPageOpen && tab === "browse" ? (
             <div className="px-2.5 py-2">
               <SectionLabel>Your listening room</SectionLabel>
-              <p className="text-xs leading-relaxed text-muted">{settingsOpen ? "Update your profile photo and make your conversations feel more personal." : supportOpen ? "A little support helps keep Zyrava growing. Every contribution is optional." : paymentsOpen ? "Review your payments, their status, and what each checkout was for." : "Create a look, review designs made for you, or manage your saved customizations."}</p>
+              <p className="text-xs leading-relaxed text-muted">{settingsOpen ? "Manage your account details and choose who can find you." : supportOpen ? "A little support helps keep Zyrava growing. Every contribution is optional." : paymentsOpen ? "Review your payments, their status, and what each checkout was for." : "Create a look, review designs made for you, or manage your saved customizations."}</p>
               <button type="button" className="mt-4 text-xs font-semibold text-brand" onClick={() => { router.push("/"); if (mobile) setMobileNavOpen(false); }}>Back to music</button>
             </div>
           ) : null}

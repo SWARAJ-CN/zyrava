@@ -67,7 +67,7 @@ export function SongTableHead({ album = true }: { album?: boolean }) {
  * Puts a copy of the track on this device, or takes it back off. Every list
  * offers it, so it lives beside the rows instead of inside one view.
  */
-export function SaveToDevice({ song }: { song: Song }) {
+export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: boolean }) {
   const { savedIds, progress, save, removeSaved } = useOffline();
   const { requireAuth } = useGuestLock();
   const saved = savedIds.has(song.id);
@@ -96,7 +96,7 @@ export function SaveToDevice({ song }: { song: Song }) {
             ? "On this device"
             : "Save on this device"
       }
-      className={cn(ROW_ACTION, (saved || busy) && "text-brand")}
+      className={cn(showLabel ? "flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-sm font-semibold hover:bg-surface-secondary" : ROW_ACTION, (saved || busy) && "text-brand")}
     >
       {busy ? (
         busy.total > 0 ? (
@@ -107,6 +107,7 @@ export function SaveToDevice({ song }: { song: Song }) {
       ) : (
         <Icon name="download" className="size-4" />
       )}
+      {showLabel && (busy ? `Saving… ${percent}%` : saved ? "Remove from device" : "Save on device")}
     </button>
   );
 }

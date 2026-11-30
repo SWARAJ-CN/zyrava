@@ -756,3 +756,78 @@ export async function getSongDetail(id: string): Promise<Song | null> {
   // A healthy source can answer immediately, even if another mirror is down.
   return Promise.any([direct(), ...API_BASES.slice(0, 2).map(mirror)]).catch(() => null);
 }
+
+export type DiscoverySection = "podcasts" | "artists" | "radio";
+export interface DiscoveryItem {
+  id: string;
+  title: string;
+  image: string;
+  subtitle: string;
+  season?: string;
+  language?: string;
+}
+
+type CatalogueRow = Record<string, unknown>;
+
+function catalogueRows(value: unknown): CatalogueRow[] {
+  if (!Array.isArray(value)) throw new MusicApiError("The catalogue is unavailable right now.", 502);
+  return value.filter((row): row is CatalogueRow => !!row && typeof row === "object");
+}
+
+export async function discoverItems(section: DiscoverySection): Promise<DiscoveryItem[]> {
+  let rows: CatalogueRow[];
+  if (section === "artists") {
+    const result = await directApi<{ top_artists?: unknown }>({ __call: "social.getTopArtists", n: "24", p: "0" });
+    rows = catalogueRows(result?.top_artists);
+  } else if (section === "podcasts") {
+    const result = await directApi<{ data?: unknown }>({ __call: "content.getTopShows", n: "24", p: "1" });
+    rows = catalogueRows(result?.data);
+  } else {
+    rows = catalogueRows(await directApi({ __call: "webradio.getFeaturedStations" }));
+  }
+
+  const items = new Map<string, DiscoveryItem>();
+  for (const row of rows) {
+    const more = (row.more_info ?? {}) as CatalogueRow;
+    const title = clean(row.name ?? row.title);
+    let id = String(row.artistid ?? row.id ?? "");
+    let subtitle = clean(row.subtitle);
+    let season: string | undefined;
+    let language: string | undefined;
+    if (section === "podcasts") {
+      id = clean(row.perma_url).split("/").filter(Boolean).pop() ?? "";
+      season = String(more.season_number || "1");
+      subtitle = `Season ${season}`;
+    } else if (section === "radio") {
+      language = clean(more.language);
+    }
+    if (id && title && !items.has(id)) {
+      items.set(id, { id, title, image: artwork(clean(row.image).replace(/^http:/, "https:")), subtitle, season, language });
+    }
+  }
+  return [...items.values()].slice(0, 30);
+}
+
+export async function discoverTracks(section: DiscoverySection, id: string, season: string, language: string): Promise<Song[]> {
+  let rows: CatalogueRow[];
+  if (section === "artists") {
+    const artist = await directApi<{ topSongs?: { songs?: unknown } }>({
+      __call: "artist.getArtistMoreSong", artistId: id, page: "0", category: "popular", sort_order: "desc", n: "20",
+    });
+    rows = catalogueRows(artist?.topSongs?.songs);
+  } else if (section === "podcasts") {
+    const show = await directApi<{ episodes?: unknown }>({
+      __call: "webapi.get", type: "show", token: id, season_number: season, n: "30", p: "1",
+    });
+    rows = catalogueRows(show?.episodes);
+  } else {
+    const station = await directApi<{ stationid?: string }>({ __call: "webradio.createFeaturedStation", name: id, language });
+    if (!station?.stationid) throw new MusicApiError("This station is unavailable right now.", 502);
+    const batch = await directApi<Record<string, { song?: CatalogueRow }>>({
+      __call: "webradio.getSong", stationid: station.stationid, k: "20", next: "1",
+    });
+    if (!batch || batch.error) throw new MusicApiError("Could not load the station’s tracks.", 502);
+    rows = Object.values(batch).flatMap(entry => entry?.song ? [entry.song] : []);
+  }
+  return dedupeSongs(rows.map(toDirectSong).filter((song): song is Song => song !== null));
+}

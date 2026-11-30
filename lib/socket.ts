@@ -28,6 +28,7 @@ export type CommunityEvent =
   | "conversation:read"
   | "request:received"
   | "request:resolved"
+  | "people:changed"
   | "presence:init"
   | "presence:update"
   | "typing"
@@ -65,11 +66,9 @@ function bind(socket: Socket) {
     void refreshSession();
   });
 
-  for (const [event, set] of handlers) {
-    socket.on(event, (payload: unknown) => {
-      set.forEach((handler) => handler(payload as never));
-    });
-  }
+  socket.onAny((event: CommunityEvent, payload: unknown) => {
+    handlers.get(event)?.forEach(handler => handler(payload as never));
+  });
 }
 
 export function connectCommunity(): void {
@@ -120,7 +119,6 @@ export function onCommunityEvent(event: CommunityEvent, handler: Handler): () =>
   const set = handlers.get(event) ?? new Set<Handler>();
   set.add(handler);
   handlers.set(event, set);
-  socket?.on(event, (payload: unknown) => handler(payload as never));
 
   return () => {
     set.delete(handler);

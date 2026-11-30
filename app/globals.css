@@ -772,12 +772,12 @@ button[type="button"] {
 /* Wordmarks size against their own header, not the viewport behind the dock. */
 .home-header-standard { position: relative; container-type: inline-size; }
 .home-wordmark-backdrop {
-  position: absolute; inset-block-start: -1.25rem; inset-inline: 0;
+  position: absolute; inset-block-start: -.5rem; inset-inline: 0;
   display: flex; justify-content: flex-end; pointer-events: none; user-select: none;
 }
 .home-wordmark {
   flex: none; width: max-content; white-space: nowrap;
-  font-size: clamp(3rem, 17cqw, 13rem);
+  font-size: clamp(2.5rem, 7cqw, 5rem);
   padding-inline-end: 0.06em;
 }
 
@@ -1322,4 +1322,45 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
 @media (prefers-reduced-motion: no-preference) {
   .community-shell { animation: community-enter .18s ease-out; }
   @keyframes community-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+}
+
+/* Use the active mix colour on the sleeve and keep text on its light edge. */
+.featured-mix {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--mix-tone) 32%, white), color-mix(in srgb, var(--mix-tone) 76%, white) 62%, var(--mix-tone));
+  color: #101715;
+}
+.featured-mix-content { position: relative; width: 66%; padding: clamp(1.25rem, 3.3vw, 3rem); }
+.featured-mix-art { position: absolute; inset: 0 0 0 auto; width: 42%; overflow: hidden; pointer-events: none; }
+.featured-record {
+  position: absolute; top: 50%; left: 51%; width: clamp(14rem, 31vw, 30rem); aspect-ratio: 1;
+  transform: translate(-42%, -51%) rotate(-12deg); border: 2px solid #212322; border-radius: 50%;
+  display: grid; place-items: center;
+  background: repeating-radial-gradient(circle, transparent 0 2px, #ffffff17 2.5px 3px, transparent 3.5px 5px),
+    conic-gradient(from 110deg, #101211, #353c38 16%, #090a0a 31%, #151816 52%, #505550 67%, #111413 81%, #101211);
+  box-shadow: -.8rem 1rem 2.5rem #12231e45;
+}
+.featured-record-label {
+  position: relative; width: 44%; aspect-ratio: 1; overflow: hidden; border-radius: 50%;
+  background: linear-gradient(125deg, var(--mix-tone) 35%, color-mix(in srgb, var(--mix-tone) 50%, white) 35% 55%, var(--mix-tone) 55%);
+}
+.featured-record-label::after { content: ""; position: absolute; inset: 46%; border-radius: 50%; background: #171917; box-shadow: 0 0 0 2px #ffffff36; }
+.featured-mix-controls { position: absolute; display: flex; bottom: .75rem; right: .75rem; border-radius: 2rem; background: #121715e6; color: white; }
+.featured-mix-controls button { display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: 50%; }
+.featured-mix-controls button:hover { background: #ffffff26; }
+@media (max-width: 600px) {
+  .featured-mix-content { width: 100%; }
+  .featured-mix-content h2, .featured-mix-content p { max-width: 62%; }
+  .featured-mix-art { width: 37%; }
+  .featured-record { width: clamp(8rem, 37vw, 13rem); left: 59%; top: 52%; transform: translate(-50%, -50%) rotate(-12deg); }
+  .featured-mix-controls { right: .45rem; top: .45rem; bottom: auto; }
+  .featured-mix-controls button { width: 2rem; height: 2rem; }
+}
+
+
+@media (min-width: 640px) {
+  .home-header-standard .home-wordmark-backdrop { justify-content: center; }
 }

@@ -188,7 +188,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const activeIdRef = useRef<string | null>(activeId);
   const typingTimers = useRef<Map<string, number>>(new Map());
   const lastTypingSent = useRef(0);
-  const searchTimer = useRef<number | null>(null);
+  const [peopleRevision, setPeopleRevision] = useState(0);
   const readInFlightRef = useRef(new Set<string>());
   const seenIdsRef = useRef(new Set<string>());
 
@@ -324,6 +324,12 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     const off: Array<() => void> = [];
     // This subscription owns these timers, so its cleanup cancels exactly them.
     const timers = typingTimers.current;
+
+    off.push(onCommunityEvent("people:changed", () => {
+      setPeopleRevision(version => version + 1);
+      const owner = userIdRef.current;
+      if (owner && chatOpenRef.current) void refreshThreads(owner).catch(() => undefined);
+    }));
 
     off.push(
       onCommunityEvent("presence:init", (payload) => {
@@ -511,7 +517,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       timers.forEach((timer) => window.clearTimeout(timer));
       timers.clear();
     };
-  }, [authenticated, setMessagesFor, toast, receiveReadReceipt]);
+  }, [authenticated, setMessagesFor, toast, receiveReadReceipt, refreshThreads]);
 
   /* ---------- connect / resync ---------- */
 
@@ -569,14 +575,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     setChatOpen(true);
     setLoading(true);
     setError(null);
-    Promise.all([
-      refreshThreads(currentId),
-      fetchPeople("")
-        .then((rows) => {
-          if (userIdRef.current === currentId) setPeople(rows);
-        })
-        .catch(() => undefined),
-    ])
+    void refreshThreads(currentId)
       .catch((cause: Error) => setError(cause?.message ?? "The community is unreachable."))
       .finally(() => setLoading(false));
   }, [currentId, refreshThreads]);
@@ -634,20 +633,17 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     return () => navigator.serviceWorker?.removeEventListener("message", onNotification);
   }, [currentId, openChat]);
 
-  const searchPeople = useCallback((query: string) => {
-    const owner = userIdRef.current;
-    setPeopleQuery(query);
-    if (searchTimer.current) window.clearTimeout(searchTimer.current);
-    searchTimer.current = window.setTimeout(() => {
-      fetchPeople(query)
-        .then((rows) => {
-          if (userIdRef.current === owner) setPeople(rows);
-        })
-        .catch(() => {
-          if (userIdRef.current === owner) setPeople([]);
-        });
-    }, 280);
-  }, []);
+  const searchPeople = setPeopleQuery;
+  useEffect(() => {
+    if (!currentId || !chatOpen) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void fetchPeople(peopleQuery).then(rows => {
+        if (active) setPeople(rows);
+      }).catch(() => { if (active) setPeople([]); });
+    }, peopleQuery ? 280 : 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [chatOpen, currentId, peopleQuery, peopleRevision, connected]);
 
   const selectConversation = useCallback(
     (conversationId: string | null) => {
@@ -794,7 +790,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         current.some((thread) => thread.id === conversation.id) ? current : [conversation, ...current]
       );
       setPeopleQuery("");
-      void fetchPeople("").then(setPeople).catch(() => undefined);
+      setPeopleRevision(version => version + 1);
       selectConversation(conversation.id);
       return;
     }
@@ -825,7 +821,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         );
         selectConversation(conversation.id);
       }
-      void fetchPeople("").then(setPeople).catch(() => undefined);
+      setPeopleRevision(version => version + 1);
     },
     [selectConversation]
   );

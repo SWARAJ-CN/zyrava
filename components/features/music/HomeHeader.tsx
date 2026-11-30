@@ -13,7 +13,8 @@ const PersonalHeaderAnimation = dynamic(
   { ssr: false, loading: () => null },
 );
 
-export function HomeHeader({ personal, search, getAnalyser, playing, hueSeed, onOpenDock }: {
+export function HomeHeader({ title, personal, search, getAnalyser, playing, hueSeed, onOpenDock }: {
+  title: string;
   personal: boolean;
   search: ReactNode;
   getAnalyser: () => AnalyserNode | null;
@@ -42,12 +43,12 @@ export function HomeHeader({ personal, search, getAnalyser, playing, hueSeed, on
     </header>
   );
   if (!personal) return (
-    <div className="home-header-standard">
+    <header className="home-header-standard z-20">
       <div aria-hidden className="home-wordmark-backdrop">
         <BeatWordmark getAnalyser={getAnalyser} playing={playing} hueSeed={hueSeed} className="home-wordmark font-black leading-none tracking-tighter">ZYRAVA</BeatWordmark>
       </div>
-      <PageHeader title="ZYRAVA" leading={menu} actions={search} />
-    </div>
+      <PageHeader title={title} leading={menu} actions={search} />
+    </header>
   );
   return (
     <header className="home-glass-header">
