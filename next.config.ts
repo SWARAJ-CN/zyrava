@@ -38,6 +38,7 @@ const nextConfig: NextConfig = {
      */
     return [
       { source: "/api/media/:path*", destination: `${accountApi}/api/media/:path*` },
+      { source: "/api/home-feed/:path*", destination: `${accountApi}/api/home-feed/:path*` },
       { source: "/api/push/:path*", destination: `${accountApi}/api/push/:path*` },
       { source: "/api/profile/:path*", destination: `${accountApi}/api/profile/:path*` },
       { source: "/api/appearance", destination: `${accountApi}/api/appearance` },

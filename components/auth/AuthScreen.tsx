@@ -206,7 +206,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
           </div>
           <div className="auth-paper">
             <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs font-semibold text-muted">
-              <span>Zyrava · Ad-free music</span>
+              <span>Zyrava · No audio ads</span>
               {isRegister ? <span>{signUpPrompt}</span> : (
                 <Link href={alternateAuthHref} className="inline-flex min-h-6 items-center text-brand underline underline-offset-2">
                   {signUpPrompt}

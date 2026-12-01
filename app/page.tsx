@@ -17,6 +17,7 @@ import { Icon } from "@/components/ui/icons";
 import { RegionCarousel } from "@/components/features/music/RegionCarousel";
 import { NowPlayingPanel } from "@/components/features/music/NowPlayingPanel";
 import { songHueSeed } from "@/components/features/music/BeatGlow";
+import { HomeFeedOptions } from "@/components/features/music/HomeFeedOptions";
 import { HomeHeader } from "@/components/features/music/HomeHeader";
 import { SearchWithSuggestions } from "@/components/features/music/SearchWithSuggestions";
 import { DiscoveryView } from "@/components/features/music/DiscoveryView";
@@ -25,7 +26,6 @@ import { LikedView } from "@/components/features/music/LikedView";
 import { DownloadsView, OfflineView } from "@/components/features/music/DeviceViews";
 import { SaveToDevice } from "@/components/features/music/SongRows";
 import { ImportSongsModal } from "@/components/features/music/ImportSongsModal";
-import { InstallModal } from "@/components/features/music/InstallModal";
 import { useTaste } from "@/components/providers/TasteProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { LanguagePicker } from "@/components/features/music/LanguagePicker";
@@ -830,6 +830,8 @@ export default function MusicPage() {
         }
       />
 
+      <HomeFeedOptions />
+
       {/* Primary home tabs — everything below switches with them. */}
       <nav
         aria-label="Home sections"
@@ -1267,7 +1269,6 @@ export default function MusicPage() {
         </div>
       </Modal>}
       <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
-      <InstallModal />
     </main>
   );
 }
