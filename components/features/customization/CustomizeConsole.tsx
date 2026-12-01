@@ -438,18 +438,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
           </p>
         </div>
       ) : null}
-      <div className="customize-price-note customize-support-note">
-        <div>
-          <strong>Made with care. Yours to customize.</strong>
-          <p>
-            Saving and sending designs is free. A virtual mug helps me keep
-            Zyrava growing.
-          </p>
-        </div>
-        <Link href="/support" className="support-link-button">
-          Buy A Mug <span aria-hidden="true">↗</span>
-        </Link>
-      </div>
+      <p className="customize-help">Saving and sending designs is free.</p>
       {saveError ? (
         <p className="customize-notice" role="alert">
           {saveError}

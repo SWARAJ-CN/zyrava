@@ -108,7 +108,6 @@ export function PaymentHistory() {
           Payments
         </Link>
         <Link href="/customize">Customize</Link>
-        <Link href="/support">Buy A Mug</Link>
       </nav>
       {notice ? (
         <p role="status" className="customize-notice">
