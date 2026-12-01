@@ -22,6 +22,7 @@ export type CommunityEvent =
   | "message:new"
   | "message:changed"
   | "message:removed"
+  | "contact:removed"
   | "conversation:cleared"
   | "conversation:new"
   | "conversation:update"

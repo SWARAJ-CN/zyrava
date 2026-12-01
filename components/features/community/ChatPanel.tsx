@@ -109,7 +109,7 @@ export function ChatPanel() {
     loadOlder,
     revealMessage,
     sendText,
-    retryMessage, changeMessage, clearChat, blockChat,
+    retryMessage, changeMessage, clearChat, blockChat, removeContact,
     askToChat,
     respondTo,
     reportTyping,
@@ -275,11 +275,11 @@ export function ChatPanel() {
     >
     <div className="community-shell flex h-full min-h-0 flex-col">
       {/* Head */}
-      <header className="community-header flex min-h-20 flex-none items-center gap-3 border-b border-dock-line px-4 py-3 sm:px-6">
+      <header className="community-header flex flex-none items-center gap-3 border-b border-dock-line px-4 py-2 sm:px-6 md:min-h-20 md:py-3">
         <Button variant="secondary" size="icon" onClick={closeChat} aria-label="Back to music" className="size-11 shrink-0 rounded-2xl text-foreground hover:bg-accent-soft">
           <Icon name="chevron-right" className="size-5 rotate-180" />
         </Button>
-        <div className="min-w-0 flex-1">
+        <div className="hidden min-w-0 flex-1 md:block">
           <p className="truncate text-lg font-bold leading-tight tracking-tight text-foreground">
             Community
           </p>
@@ -288,7 +288,7 @@ export function ChatPanel() {
             {connected ? "Connected · Keep the conversation going" : "Connecting to your community…"}
           </p>
         </div>
-        <Button variant="ghost" size="icon" onClick={toggleMessageSound}
+        <Button variant="ghost" size="icon" onClick={toggleMessageSound} className="ms-auto"
           title={messageSoundEnabled ? "Mute message sounds" : "Enable message sounds"}
           aria-label={messageSoundEnabled ? "Mute message sounds" : "Enable message sounds"}
           aria-pressed={messageSoundEnabled}>
@@ -591,7 +591,7 @@ export function ChatPanel() {
                 draft={draft} setDraft={setDraft} reply={replyTarget} onCancelReply={() => setReply(null)} onSend={async (text, attachment) => { const target = replyTarget; setReply(null); return sendText(text, attachment, target ?? undefined); }} onTyping={reportTyping} onStopTyping={reportTypingStop} />}
               {selectedMessage && optionsFor ? <MessageActions key={selectedMessage.id} anchor={optionsFor.anchor} message={selectedMessage} currentUserId={user?.id ?? ""} disabled={!!activeConversation.messagingDisabled}
                 onReply={() => { setReply(selectedMessage); setOptionsFor(null); }} onChange={action => changeMessage(selectedMessage, action)} onClose={() => setOptionsFor(null)} /> : null}
-              {threadOptions?.id === activeConversation.id ? <ConversationActions key={activeConversation.id} anchor={threadOptions.anchor} conversation={activeConversation} onBlock={blocked => blockChat(activeConversation.id, blocked)} onClear={async () => { await clearChat(activeConversation.id); setReply(null); }} onClose={() => setThreadOptions(null)} /> : null}
+              {threadOptions?.id === activeConversation.id ? <ConversationActions key={activeConversation.id} anchor={threadOptions.anchor} conversation={activeConversation} onRemove={() => removeContact(activeConversation.id)} onBlock={blocked => blockChat(activeConversation.id, blocked)} onClear={async () => { await clearChat(activeConversation.id); setReply(null); }} onClose={() => setThreadOptions(null)} /> : null}
             </>
           ) : (
             <div className="hidden flex-1 flex-col items-center justify-center gap-3 px-6 text-center md:flex">

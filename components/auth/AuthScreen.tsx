@@ -1,19 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { PersonalDedication } from "@/components/PersonalDedication";
 import { matchesPersonalWelcome, forgetPersonalWelcome } from "@/lib/personal-welcome";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Headphones, Lock, Mail, Phone, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Headphones, Mail, Phone } from "lucide-react";
 import { ClickButton } from "@/components/ui/ClickButton";
 import { Input } from "@/components/ui/Input";
-import { Icon } from "@/components/ui/icons";
-import { TrendingCarousel } from "@/components/auth/TrendingCarousel";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import type { TrendingSlide } from "@/lib/trending";
 
 type Mode = "login" | "register";
 type Method = "email" | "phone";
@@ -40,18 +38,14 @@ function subscribeNextPath(onChange: () => void) {
   return () => window.removeEventListener("popstate", onChange);
 }
 
-export function AuthScreen({
-  mode,
-  initialSlides = [],
-}: {
-  mode: Mode;
-  initialSlides?: TrendingSlide[];
-}) {
+export function AuthScreen({ mode }: { mode: Mode }) {
   const router = useRouter();
   const { status, login, register, returningPersonalEmail } = useAuth();
   const isRegister = mode === "register";
   // Preserve the destination on auth links without a server/client mismatch.
   const nextPath = useSyncExternalStore(subscribeNextPath, readNextPath, () => "/");
+  const alternateAuthHref = `${isRegister ? "/login" : "/register"}${nextPath !== "/" ? `?next=${encodeURIComponent(nextPath)}` : ""}`;
+  const signUpPrompt = "Sign up to start listening";
 
   const [method, setMethod] = useState<Method>("email");
   const [name, setName] = useState("");
@@ -68,6 +62,33 @@ export function AuthScreen({
   const [capsLock, setCapsLock] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
+
+  // Fit the entire mobile form to the area above the keyboard, including when the browser pans it.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const updateViewport = () => {
+      const style = stageRef.current?.style;
+      if (!style) return;
+      if (viewport.scale !== 1) {
+        style.removeProperty("--auth-visible-height");
+        style.removeProperty("--auth-visible-top");
+        return;
+      }
+      style.setProperty("--auth-visible-height", `${viewport.height}px`);
+      style.setProperty("--auth-visible-top", `${viewport.offsetTop}px`);
+    };
+    updateViewport();
+    viewport.addEventListener("resize", updateViewport);
+    viewport.addEventListener("scroll", updateViewport);
+    window.addEventListener("resize", updateViewport);
+    return () => {
+      viewport.removeEventListener("resize", updateViewport);
+      viewport.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("resize", updateViewport);
+    };
+  }, []);
 
   const clearError = (key: string) => {
     setErrors((current) => {
@@ -79,10 +100,10 @@ export function AuthScreen({
     setFormError(null);
   };
 
-  // A signed-in visitor has no business on the auth screens.
+  const destination = isRegister ? nextPath : "/";
   useEffect(() => {
-    if (status === "authenticated") router.replace(nextPath);
-  }, [status, router, nextPath]);
+    if (status === "authenticated") router.replace(destination);
+  }, [status, router, destination]);
 
   const validate = (): boolean => {
     const next: Record<string, string> = {};
@@ -137,7 +158,6 @@ export function AuthScreen({
         const value = identifier.trim();
         await login({ identifier: value.includes("@") ? value : cleanPhone(value), password, remember });
       }
-      router.replace(nextPath);
     } catch (error) {
       if (error instanceof ApiError) {
         setFormError(error.message);
@@ -164,50 +184,53 @@ export function AuthScreen({
 
 
   return (
-    <main data-personal-welcome={personalWelcome || undefined} className="relative min-h-dvh bg-background text-foreground">
-      <div className="mx-auto grid min-h-dvh w-full max-w-[96rem] lg:grid-cols-[1fr_1fr]">
-        <section className="flex min-h-dvh min-w-0 flex-col px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-12 lg:px-16">
-          <div className="flex items-center justify-between gap-3">
-            <Link href="/" aria-label="ZYRAVA home" className="flex min-h-11 items-center gap-2.5 text-sm font-bold tracking-[0.2em] text-foreground">
-              <span className="grid size-7 place-items-center rounded-[0.55rem] bg-accent text-accent-foreground">
-                <Icon name="music" className="size-3.5" strokeWidth={2.2} />
-              </span>
-              ZYRAVA
-            </Link>
-            <Link href="/" className="flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-foreground">
-              <ArrowLeft aria-hidden className="size-3.5" /> Back to music
-            </Link>
+    <main ref={stageRef} data-personal-welcome={personalWelcome || undefined} className="auth-stage">
+      <div className="auth-flowers" aria-hidden="true"><i /><i /><i /><i /></div>
+      {isRegister && <Link href="/" className="auth-home"><ArrowLeft className="size-4" aria-hidden /> Back to music</Link>}
+      <section className="auth-card" aria-labelledby="auth-title">
+        <div className="auth-content">
+          <div className={cn("auth-art", isRegister && "auth-art-register")}>
+            {isRegister ? (
+              <Image
+                src={method === "phone" ? "/auth/register-phone.jpg" : "/auth/register.webp"}
+                width={method === "phone" ? 1200 : 735}
+                height={method === "phone" ? 1200 : 919}
+                alt={method === "phone" ? "A DJ in a green jacket mixing music at a turntable" : "A musician holding golden notes above a saxophone"}
+                loading="eager"
+              />
+            ) : (
+              <picture>
+                <source media="(prefers-reduced-motion: no-preference)" srcSet="/auth/login-loop.webp" />
+                <Image src="/auth/login-still.webp" width={760} height={760} unoptimized loading="eager" alt="An illustrated hand playing a record on a phone" />
+              </picture>
+            )}
           </div>
-
-          <div className="my-auto w-full max-w-[25rem] self-center py-8 sm:py-12">
-            <div aria-hidden className="mb-6 grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent-soft-foreground">
-              <Headphones className="size-6" strokeWidth={1.6} />
-            </div>
-
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-brand">
-              {isRegister ? "Create your account" : personalWelcome ? "Welcome back, Vimitha" : "Welcome back"}
+          <div className="auth-paper">
+            <p className="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs font-semibold text-muted">
+              <span>Zyrava · Ad-free music</span>
+              {isRegister ? <span>{signUpPrompt}</span> : (
+                <Link href={alternateAuthHref} className="inline-flex min-h-6 items-center text-brand underline underline-offset-2">
+                  {signUpPrompt}
+                </Link>
+              )}
             </p>
-            <h1 className="mt-2 text-[2rem] font-bold leading-[1.1] tracking-tight sm:text-[2.4rem]">
-              {isRegister ? "Join the studio." : personalWelcome ? "Your music is waiting, Baava." : "Good to have you back."}
+            <h1 id="auth-title" className="text-[2rem] font-bold leading-tight tracking-[-0.045em]">
+              {isRegister ? "Sign up" : personalWelcome ? "Welcome back, Vimitha" : "Login"}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              {isRegister
-                ? "Save your favourites and make yourself at home."
-                : personalWelcome ? "A little love, your favourite songs, and a space made just for you." : "Sign in to pick up where you left off. Your music, liked songs and people are waiting."}
-            </p>
-
+            {personalWelcome && <p className="mt-1 text-sm text-muted">Your music is waiting, Baava.</p>}
             {personalWelcome ? (
               <button type="button" onClick={() => { forgetPersonalWelcome(); setIdentifier(""); }} className="mt-3 text-xs text-muted underline underline-offset-4 hover:text-foreground">
                 Use another account
               </button>
             ) : null}
 
-            <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy} className="mt-8">
-              <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5 border-0 p-0 disabled:opacity-70">
-                <legend className="sr-only">{isRegister ? "Create account" : "Sign in"} details</legend>
+            <form id="auth-form" ref={formRef} onSubmit={submit} noValidate aria-busy={busy} className="mt-4">
+              <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3 border-0 p-0 disabled:opacity-70">
+                <legend className="sr-only">{isRegister ? "Create account" : "Login"} details</legend>
                 {isRegister ? (
                   <>
-                    <div className="grid grid-cols-2 gap-1 rounded-xl border border-separator bg-surface p-1">
+                    <div role="group" aria-label="Registration method" data-method={method}
+                      className="auth-methods grid grid-cols-2 gap-1 rounded-xl border border-separator bg-surface p-1">
                       {(["email", "phone"] as const).map((option) => (
                         <button
                           key={option}
@@ -218,9 +241,10 @@ export function AuthScreen({
                             setErrors({});
                           }}
                           className={cn(
-                            "flex h-9 items-center justify-center gap-2 rounded-lg text-xs font-semibold transition-colors",
+                            "relative row-start-1 flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold motion-safe:transition-colors",
+                            option === "email" ? "col-start-1" : "col-start-2",
                             method === option
-                              ? "bg-accent text-accent-foreground"
+                              ? "text-accent-foreground"
                               : "text-muted hover:text-foreground"
                           )}
                         >
@@ -231,18 +255,17 @@ export function AuthScreen({
                     </div>
 
                     <label className="flex flex-col gap-1.5">
-                      <span className="text-sm font-medium text-foreground">
+                      <span className="sr-only">
                         Name <span className="normal-case tracking-normal text-faint-foreground">(optional)</span>
                       </span>
                       <div className="relative">
-                        <User className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint-foreground" />
                         <Input
                           type="text"
                           value={name}
                           onChange={(event) => { setName(event.target.value); clearError("name"); }}
                           autoComplete="name"
-                          placeholder="Your name"
-                          className="h-13 w-full rounded-xl ps-10 text-base!"
+                          placeholder="Name (optional)"
+                          className="auth-input w-full"
                           name="name"
                           aria-describedby={errors.name ? "auth-name-error" : undefined}
                           aria-invalid={Boolean(errors.name)}
@@ -253,19 +276,18 @@ export function AuthScreen({
 
                     {method === "email" ? (
                       <label className="flex flex-col gap-1.5">
-                        <span className="text-sm font-medium text-foreground">
+                        <span className="sr-only">
                           Email
                         </span>
                         <div className="relative">
-                          <Mail className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint-foreground" />
                           <Input
                             type="email"
                             value={email}
                             onChange={(event) => { setEmail(event.target.value); clearError("email"); }}
                             autoComplete="email"
                             inputMode="email"
-                            placeholder="you@example.com"
-                            className="h-13 w-full rounded-xl ps-10 text-base!"
+                            placeholder="Email address"
+                            className="auth-input w-full"
                             name="email"
                           aria-describedby={errors.email ? "auth-email-error" : undefined}
                           aria-invalid={Boolean(errors.email)}
@@ -275,19 +297,18 @@ export function AuthScreen({
                       </label>
                     ) : (
                       <label className="flex flex-col gap-1.5">
-                        <span className="text-sm font-medium text-foreground">
+                        <span className="sr-only">
                           Phone number
                         </span>
                         <div className="relative">
-                          <Phone className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint-foreground" />
                           <Input
                             type="tel"
                             value={phone}
                             onChange={(event) => { setPhone(event.target.value); clearError("phone"); }}
                             autoComplete="tel"
                             inputMode="tel"
-                            placeholder="+91 98765 43210"
-                            className="h-13 w-full rounded-xl ps-10 text-base!"
+                            placeholder="Phone number (+country code)"
+                            className="auth-input w-full"
                             name="phone"
                           aria-describedby={errors.phone ? "auth-phone-error" : undefined}
                           aria-invalid={Boolean(errors.phone)}
@@ -299,11 +320,10 @@ export function AuthScreen({
                   </>
                 ) : (
                   <label className="flex flex-col gap-1.5">
-                    <span className="text-sm font-medium text-foreground">
+                    <span className="sr-only">
                       Email or phone
                     </span>
                     <div className="relative">
-                      <Mail className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint-foreground" />
                       <Input
                         type="text"
                         value={identifier}
@@ -313,8 +333,8 @@ export function AuthScreen({
                         autoCorrect="off"
                         spellCheck={false}
                         enterKeyHint="next"
-                        placeholder="Email address or phone number"
-                        className="h-13 w-full rounded-xl ps-10 text-base!"
+                        placeholder="Email or phone"
+                        className="auth-input w-full"
                         name="identifier"
                           aria-describedby={errors.identifier ? "auth-identifier-error" : undefined}
                           aria-invalid={Boolean(errors.identifier)}
@@ -325,11 +345,10 @@ export function AuthScreen({
                 )}
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-sm font-medium text-foreground">
+                  <span className="sr-only">
                     Password
                   </span>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-faint-foreground" />
                     <Input
                       type={showPassword ? "text" : "password"}
                       value={password}
@@ -339,8 +358,8 @@ export function AuthScreen({
                       onKeyDown={(event) => setCapsLock(event.getModifierState("CapsLock"))}
                       onKeyUp={(event) => setCapsLock(event.getModifierState("CapsLock"))}
                       onBlur={() => setCapsLock(false)}
-                      placeholder={isRegister ? "At least 8 characters" : "Your password"}
-                      className="h-13 w-full rounded-xl ps-10 pe-13 text-base!"
+                      placeholder={isRegister ? "Password (at least 8 characters)" : "Password"}
+                      className="auth-input w-full pe-12!"
                       name="password"
                           aria-describedby={errors.password ? "auth-password-error" : undefined}
                           aria-invalid={Boolean(errors.password)}
@@ -360,20 +379,10 @@ export function AuthScreen({
                   {capsLock ? <span role="status" className="text-xs text-warning">Caps Lock is on.</span> : null}
                 </label>
 
-                <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl py-1 text-sm text-foreground">
-                  <span className="relative flex size-5 shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={remember}
-                      onChange={(event) => setRemember(event.target.checked)}
-                      className="peer size-5 cursor-pointer appearance-none rounded-md border-2 border-emerald-500 bg-transparent checked:border-emerald-500 checked:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-500"
-                    />
-                    <Check aria-hidden className="pointer-events-none absolute inset-0 size-5 p-0.5 text-emerald-950 opacity-0 peer-checked:opacity-100" strokeWidth={3} />
-                  </span>
-                  <span>
-                    <span className="block font-medium">Remember me for 30 days</span>
-                    <span className="mt-0.5 block text-xs text-muted">Best on your personal device.</span>
-                  </span>
+                <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs">
+                  <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
+                    className="size-4 accent-brand" />
+                  Remember me for 30 days
                 </label>
               </fieldset>
 
@@ -388,35 +397,30 @@ export function AuthScreen({
                 </p>
               ) : null}
 
-              <ClickButton
-                type="submit"
-                loading={busy}
-                disabled={status === "loading"}
-                className="mt-5 h-13 w-full rounded-xl text-sm font-semibold"
-              >
-                {busy ? (personalWelcome ? "One moment, Baava…" : isRegister ? "Creating your account…" : "Signing you in…") : status === "loading" ? "Checking your session…" : isRegister ? "Create account" : "Sign in"}
-                {!busy && status !== "loading" ? <ArrowRight aria-hidden className="size-4" /> : null}
-              </ClickButton>
             </form>
 
-            <p className="mt-7 flex flex-wrap items-center justify-center gap-x-1.5 border-t border-separator pt-5 text-sm text-muted">
-              {isRegister ? "Already have an account?" : "New to ZYRAVA?"}{" "}
+            {isRegister && <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 text-xs text-muted">
+              Already have an account?{" "}
               <Link
-                href={`${isRegister ? "/login" : "/register"}${nextPath !== "/" ? `?next=${encodeURIComponent(nextPath)}` : ""}`}
+                href={alternateAuthHref}
                 className="inline-flex min-h-11 items-center font-semibold text-brand underline-offset-4 hover:underline"
               >
-                {isRegister ? "Sign in" : "Create an account"}
+                Sign in
               </Link>
-            </p>
+            </p>}
+            {personalWelcome && <PersonalDedication className="pt-2 text-xs" />}
           </div>
-          {personalWelcome ? <PersonalDedication className="px-2 pb-2 text-xs" /> : null}
-        </section>
-
-        {/* Trending panel — what the catalogue is playing right now. */}
-        <aside className="relative hidden p-5 lg:block">
-          <TrendingCarousel initialSlides={initialSlides} />
-        </aside>
-      </div>
+        </div>
+        <div className="auth-actions">
+          <ClickButton form="auth-form" type="submit" loading={busy} disabled={status === "loading"} className="auth-submit w-full font-bold">
+            <span aria-hidden="true" className={cn("auth-button-art", !isRegister && "auth-button-record")}>
+              {isRegister && <Headphones size={21} strokeWidth={2.25} />}
+            </span>
+            <span>{busy ? (personalWelcome ? "One moment, Baava…" : isRegister ? "Creating your account…" : "Signing you in…") : status === "loading" ? "Checking your session…" : isRegister ? "Create account" : "Login"}</span>
+            <ArrowRight aria-hidden="true" className="auth-button-arrow" size={18} />
+          </ClickButton>
+        </div>
+      </section>
     </main>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { ShareSongButton } from "@/components/features/music/ShareSongButton";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -28,11 +28,12 @@ import { ImportSongsModal } from "@/components/features/music/ImportSongsModal";
 import { InstallModal } from "@/components/features/music/InstallModal";
 import { useTaste } from "@/components/providers/TasteProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
+import { LanguagePicker } from "@/components/features/music/LanguagePicker";
 import { QuickAccess, type Shortcut } from "@/components/features/music/QuickAccess";
 import { PlaylistStrip } from "@/components/features/music/PlaylistStrip";
 import { AnimatePresence, motion } from "framer-motion";
 import { VIBES } from "@/components/features/music/filters";
-import { REGIONS } from "@/components/features/music/regions";
+import { REGIONS, addCatalogueLanguages } from "@/components/features/music/regions";
 import { rankSongs } from "@/lib/recommend";
 import { mixFeedPools, pickFreshTrending, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
 import { Waveform } from "@/components/features/music/Waveform";
@@ -50,7 +51,7 @@ const FEED_ROTATION = 12;
 const MAX_CHAIN_PAGES = 12;
 /** The carousel re-cuts itself every calendar day, so the feed is never a rerun. */
 const DAY_MS = 86_400_000;
-let carouselDay = 0;
+const MIX_POOLS_PER_PAGE = 4;
 
 type ViewMode = "small" | "large" | "list";
 
@@ -99,14 +100,28 @@ type PagePayload = { songs?: Song[]; total?: number };
 type PageResult = PagePayload | { error: string } | null;
 
 export default function MusicPage() {
+  const [regions, setRegions] = useState(REGIONS);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/music/languages", { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return;
+        const { languages } = await response.json();
+        if (Array.isArray(languages) && !controller.signal.aborted) {
+          setRegions(current => addCatalogueLanguages(current, languages));
+        }
+      }).catch(() => { /* The bundled catalogues remain available offline. */ });
+    return () => controller.abort();
+  }, []);
   const { personalThemeEnabled } = useAuth();
   const { active:customization } = useCustomization();
   const [input, setInput] = useState("");
-  const [term, setTerm] = useState<string>(REGIONS[0].label);
+  const [term, setTerm] = useState<string>(regions[0].label);
   /** Pages skipped before the feed opens — drawn once per visit. */
   const [feedOffset, setFeedOffset] = useState(() =>
     Math.floor(Math.random() * FEED_ROTATION)
   );
+  const mixQueries = useMemo(() => mixFeedPools([regions[0].queries]), [regions]);
   const [batch, setBatch] = useState(0);
   /** Bumped by "Retry" to force a refetch without changing the query. */
   const [attempt, setAttempt] = useState(0);
@@ -205,19 +220,19 @@ export default function MusicPage() {
   };
 
   const baseRegion = useMemo(
-    () => REGIONS.find((candidate) => candidate.label === term) ?? REGIONS[0],
-    [term]
+    () => regions.find((candidate) => candidate.label === term) ?? regions[0],
+    [term, regions]
   );
 
   /** A region chip was picked (or nothing was typed) — otherwise this is a
    *  free-text search, and the typed phrase becomes the query itself. */
   const isRegion = useMemo(
-    () => REGIONS.some((candidate) => candidate.label === term),
-    [term]
+    () => regions.some((candidate) => candidate.label === term),
+    [term, regions]
   );
   const freeText = isRegion ? "" : term.trim();
   /** Catalogue playlist query: the typed phrase, or the region's own opener. */
-  const playlistQuery = freeText || baseRegion.queries[0] || "top playlists";
+  const playlistQuery = freeText || (baseRegion.label === "Mix" ? "global hits" : baseRegion.queries[0]);
   /** Tracks per numbered page: ten songs, then next. */
   const pageSize = PAGE_SIZE;
   /** The browse feed opens on a fresh spot each visit; a typed search starts
@@ -228,9 +243,9 @@ export default function MusicPage() {
   const activeRegions = useMemo(
     () =>
       selectedLangs.length
-        ? REGIONS.filter((candidate) => selectedLangs.includes(candidate.label))
+        ? regions.filter((candidate) => selectedLangs.includes(candidate.label))
         : [baseRegion],
-    [selectedLangs, baseRegion]
+    [selectedLangs, baseRegion, regions]
   );
   /** The checked vibes, resolved to full definitions (preserving chip order). */
   const activeVibes = useMemo(
@@ -311,6 +326,7 @@ export default function MusicPage() {
     pendingRegion.current = play ? label : null;
     setInput("");
     setTerm(label);
+    if (label !== "Mix") setFeedOffset(0);
     setBatch(0);
     setSelectedLangs([label]);
     setSelectedVibes([]);
@@ -331,6 +347,10 @@ export default function MusicPage() {
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const restoreBrowseTerm = useEffectEvent(() => {
+    setTerm(current => regions.some(region => region.label === current) ? current : regions[0].label);
+  });
+
   // Debounced search — clearing the box returns to the region you were
   // browsing instead of snapping back to the first region.
   useEffect(() => {
@@ -345,50 +365,42 @@ export default function MusicPage() {
           recordSearch("search", undefined, { q: value });
         }
       } else if (!value) {
-        setTerm((current) =>
-          REGIONS.some((candidate) => candidate.label === current)
-            ? current
-            : REGIONS[0].label
-        );
+        restoreBrowseTerm();
         setBatch(0);
       }
     }, 450);
     return () => clearTimeout(timer);
   }, [input, recordSearch]);
 
-  /* Region card covers: one quiet search per region. The page and the artwork
-   * index both come from the calendar day, so the carousel opens on fresh
-   * songs every day instead of the same first row of the same first page. */
+  const requestedCovers = useRef(new Set<string>());
+  /* Limit background cover requests so the track list can load first. */
   useEffect(() => {
-    let cancelled = false;
-    carouselDay = Math.floor(Date.now() / DAY_MS);
-    for (const candidate of REGIONS) {
-      const index = REGIONS.indexOf(candidate);
-      const params = new URLSearchParams({
-        q: candidate.queries[0],
-        page: String(1 + ((carouselDay + index * 5) % 12)),
-        limit: "12",
-        mode: "browse",
-      });
-      fetch(`/api/music/search?${params.toString()}`)
-        .then((response) => response.json())
-        .then((payload: { songs?: Song[] } | null) => {
-          if (cancelled) return;
-          const songs = payload?.songs ?? [];
-          const pick = songs.length ? songs[(carouselDay + index) % songs.length] : null;
-          const image = pick?.imageLarge ?? pick?.image;
-          if (image) {
-            setCovers((prev) => ({ ...prev, [candidate.label]: image }));
-          }
-        })
-        .catch(() => {
-          // A missing cover just means the card falls back to its tone block.
+    const controller = new AbortController();
+    const day = Math.floor(Date.now() / DAY_MS);
+    let next = 0;
+    async function loadCovers() {
+      while (!controller.signal.aborted && next < regions.length) {
+        const index = next++;
+        const region = regions[index];
+        if (requestedCovers.current.has(region.label)) continue;
+        const params = new URLSearchParams({
+          q: region.queries[day % region.queries.length], page: "1", limit: "12", mode: "browse",
         });
+        try {
+          const response = await fetch(`/api/music/search?${params}`, { signal: controller.signal });
+          if (!response.ok) continue;
+          const { songs = [] }: { songs?: Song[] } = await response.json();
+          if (controller.signal.aborted) return;
+          requestedCovers.current.add(region.label);
+          const pick = songs[(day + index) % songs.length];
+          const image = pick?.imageLarge || pick?.image;
+          if (image && !controller.signal.aborted) setCovers(prev => ({ ...prev, [region.label]: image }));
+        } catch { /* The tile keeps its fallback artwork. */ }
+      }
     }
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    for (let worker = 0; worker < 3; worker++) void loadCovers();
+    return () => controller.abort();
+  }, [regions]);
 
   useEffect(() => {
     const requestId = requestRef.current + 1;
@@ -408,7 +420,16 @@ export default function MusicPage() {
       combos.push({ query: freeText, page: firstPage + batch });
     } else {
       for (const activeRegion of activeRegions) {
-        if (!activeVibes.length) {
+        if (activeVibes.length) continue;
+        if (activeRegion.label === "Mix") {
+          // Rotate through every catalogue before requesting deeper pages.
+          const start = batch * MIX_POOLS_PER_PAGE;
+          for (let slot = 0; slot < Math.min(MIX_POOLS_PER_PAGE, mixQueries.length); slot++) {
+            const position = start + slot;
+            const query = mixQueries[(feedOffset + position) % mixQueries.length];
+            combos.push({ query, page: 1 + Math.floor(position / mixQueries.length) });
+          }
+        } else {
           for (const query of activeRegion.queries) {
             combos.push({ query, page: firstPage + batch });
           }
@@ -489,6 +510,11 @@ export default function MusicPage() {
           }
         });
 
+        if (freeText) {
+          const tags = usableByPosition.flatMap(pool => pool.map(song => song.language));
+          setRegions(current => addCatalogueLanguages(current, tags));
+        }
+
         if (!trendingSongs.length && !usableByPosition.some((list) => list.length > 0) && failure) {
           throw new Error(failure);
         }
@@ -497,7 +523,7 @@ export default function MusicPage() {
         // checked vibes, then the language mix. An artist cap spreads the page
         // across voices so one singer cannot own the whole list.
         const regionLabels = freeText
-          ? REGIONS.filter((candidate) => selectedLangs.includes(candidate.label)).map(
+          ? regions.filter((candidate) => selectedLangs.includes(candidate.label)).map(
               (candidate) => candidate.label
             )
           : activeRegions.map((candidate) => candidate.label);
@@ -511,10 +537,14 @@ export default function MusicPage() {
         let recent: string[] = [];
         try { recent = readMixHistory(window.localStorage.getItem(MIX_HISTORY_KEY)); } catch { /* storage unavailable */ }
         const freshTrends = pickFreshTrending(trendingSongs, recent, pageSize);
+        // Give discovery room even when the editorial charts can fill a whole page.
+        const chartSlots = Math.ceil(pageSize / 2);
+        const selected = dedupeSongs([
+          ...freshTrends.slice(0, chartSlots), ...discovery, ...freshTrends.slice(chartSlots),
+        ]).slice(0, pageSize);
         if (freshTrends.length) {
-          try { window.localStorage.setItem(MIX_HISTORY_KEY, JSON.stringify(freshTrends.map(song => song.id))); } catch { /* storage unavailable */ }
+          try { window.localStorage.setItem(MIX_HISTORY_KEY, JSON.stringify(selected.map(song => song.id))); } catch { /* storage unavailable */ }
         }
-        const selected = dedupeSongs([...freshTrends, ...discovery]).slice(0, pageSize);
 
         // The catalogue had nothing at this visit's opening spot — an unusual
         // query with fewer results than the pages skipped. Fall back to its
@@ -560,7 +590,8 @@ export default function MusicPage() {
   const listLoading = fetching && songs.length === 0;
   /** Pages left to walk, counted from wherever this visit opened. */
   const pageCount = Math.max(
-    1,
+    !freeText && !activeVibes.length && activeRegions.some(region => region.label === "Mix")
+      ? Math.ceil(mixQueries.length / MIX_POOLS_PER_PAGE) : 1,
     Math.ceil((library.total - (firstPage - 1) * pageSize) / pageSize)
   );
 
@@ -756,7 +787,7 @@ export default function MusicPage() {
         pendingShortcut.current = null;
       }
     }}>
-      <QuickAccess active={shortcut} onChange={setShortcut} covers={covers}
+      <QuickAccess regions={regions} active={shortcut} onChange={setShortcut} covers={covers}
         nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} />
     </div>
   );
@@ -834,7 +865,7 @@ export default function MusicPage() {
           transition={{ duration: 0.18, ease: "easeOut" }}
         >
       {!freeText && <div className="mt-4 sm:mt-5">
-        <RegionCarousel covers={covers} nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} onSelect={label => openRegion(label, false)} />
+        <RegionCarousel regions={regions} covers={covers} nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} onSelect={label => openRegion(label, false)} />
       </div>}
       {!freeText && quickAccess}
 
@@ -895,8 +926,10 @@ export default function MusicPage() {
       </div>
 
       <div id="home-filters" hidden={!filtersOpen} className="home-filters mt-3 space-y-4 rounded-2xl border border-separator bg-surface p-4">
-        <FilterGroup label="Language" options={REGIONS.map(region => ({ value: region.label, label: region.label }))}
-          selected={selectedLangs.length ? selectedLangs : [baseRegion.label]} onToggle={toggleLang} />
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">Language</legend>
+          <LanguagePicker regions={regions} covers={covers} selected={selectedLangs.length ? selectedLangs : [baseRegion.label]} onPick={toggleLang} />
+        </fieldset>
         <FilterGroup label="Vibe" options={VIBES} selected={selectedVibes} onToggle={toggleVibe} />
         {(selectedLangs.length > 0 || selectedVibes.length > 0) && <button type="button" onClick={clearFilters}
           className="min-h-10 rounded-full px-3 text-sm font-semibold text-brand hover:bg-accent-soft">Clear filters</button>}

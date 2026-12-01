@@ -1,10 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { Icon } from "@/components/ui/icons";
-import { REGIONS, type Region } from "./regions";
+import type { Region } from "./regions";
 
 interface RegionCarouselProps {
   covers: Record<string, string>;
@@ -13,8 +13,8 @@ interface RegionCarouselProps {
   onSelect: (label: string) => void;
 }
 
-const mixTitle = "Language mix";
-const mixDescription = "English, Hindi, Tamil & Malayalam";
+const mixTitle = "Worldwide mix";
+const mixDescription = "Discover tracks from around the world.";
 
 const slide = {
   enter: (direction: number) => ({ x: direction > 0 ? "100%" : "-100%" }),
@@ -54,7 +54,7 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
           <span>{mixed ? mixDescription : region.hint}</span>
         </p>
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => onPlay(region.label)} aria-label={mixed ? "Play the language mix" : `Play ${region.label} mix`}
+          <button type="button" onClick={() => onPlay(region.label)} aria-label={mixed ? "Play the worldwide mix" : `Play ${region.label} mix`}
             className="inline-flex min-h-11 items-center gap-2 rounded-full bg-neutral-950 px-5 text-sm font-semibold text-white hover:bg-neutral-800">
             <Icon name="play" className="size-4 fill-current" />{nowPlaying === region.label ? "Play again" : "Play mix"}
           </button>
@@ -66,22 +66,22 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
   );
 }
 
-export function RegionCarousel(props: RegionCarouselProps) {
+export function RegionCarousel({ regions, ...props }: RegionCarouselProps & { regions: Region[] }) {
   const [[index, direction], setSlide] = useState([0, 1]);
   const [rotating, setRotating] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const reduceMotion = useReducedMotion();
 
-  function browse(step: number) {
-    setSlide(([current]) => [(current + step + REGIONS.length) % REGIONS.length, step]);
-  }
+  const browse = useCallback((step: number) => {
+    setSlide(([current]) => [(current + step + regions.length) % regions.length, step]);
+  }, [regions.length]);
 
   useEffect(() => {
     if (!rotating || hovered || focused || reduceMotion) return;
     const timer = window.setInterval(() => { if (!document.hidden) browse(1); }, 8000);
     return () => window.clearInterval(timer);
-  }, [rotating, hovered, focused, reduceMotion]);
+  }, [rotating, hovered, focused, reduceMotion, browse]);
 
   return (
     <section aria-label="Featured mixes" aria-roledescription="carousel" className="featured-mix" data-paused={!rotating}
@@ -96,7 +96,7 @@ export function RegionCarousel(props: RegionCarouselProps) {
         browse(next ? 1 : -1);
       }}>
       <AnimatePresence initial={false} custom={direction}>
-        <MixSlide key={index} {...props} region={REGIONS[index]} direction={direction} reduceMotion={!!reduceMotion} />
+        <MixSlide key={index} {...props} region={regions[index]} direction={direction} reduceMotion={!!reduceMotion} />
       </AnimatePresence>
       <div className="featured-mix-controls">
         {!reduceMotion && <button type="button" aria-label={rotating ? "Pause mix rotation" : "Resume mix rotation"}

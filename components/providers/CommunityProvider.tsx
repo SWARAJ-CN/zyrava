@@ -18,7 +18,7 @@ import { createMessageChime } from "@/lib/message-chime";
 import { mergeMessage, applyReadReceipt, applyMessageChange, removeMessage } from "@/lib/community-messages";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
-  mutateMessage, clearConversation, blockConversation, type MessageAction,
+  mutateMessage, removeChatContact, clearConversation, blockConversation, type MessageAction,
   MAX_CHAT_MESSAGE,
   fetchConversations,
   fetchMessages,
@@ -94,6 +94,7 @@ interface CommunityContextValue {
   revealMessage: (messageId: string, signal: AbortSignal) => Promise<boolean>;
   sendText: (text: string, attachment?: MediaAttachment, reply?: MessageItem) => Promise<boolean>;
   changeMessage: (message: MessageItem, action: MessageAction) => Promise<void>;
+  removeContact: (conversationId: string) => Promise<void>;
   clearChat: (conversationId: string) => Promise<void>;
   blockChat: (conversationId: string, blocked: boolean) => Promise<void>;
   retryMessage: (clientId: string) => void;
@@ -299,10 +300,12 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     };
   }, [ready, chatOpen, viewActiveId, currentId, connected, setMessagesFor]);
 
+  const threadRevision = useRef(0);
   const refreshThreads = useCallback(async (owner: string) => {
+    const revision = threadRevision.current;
     const [threads, inbox] = await Promise.all([fetchConversations(), fetchRequests()]);
     // A read that lands after an account switch belongs to nobody here.
-    if (userIdRef.current !== owner) return threads;
+    if (userIdRef.current !== owner || revision !== threadRevision.current) return threads;
     setConversations(threads);
     setRequests(inbox);
     setRemoteUnread(0);
@@ -315,6 +318,23 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     setOwnerId(owner);
     return threads;
   }, []);
+
+  const forgetContact = useCallback((id: string) => {
+    threadRevision.current++;
+    if (activeIdRef.current === id && window.history.state?.zyravaCommunity?.threadId === id) {
+      activeIdRef.current = null;
+      window.history.back();
+    }
+    setConversations(current => current.filter(thread => thread.id !== id));
+    setActiveId(current => current === id ? null : current);
+    setPeopleRevision(version => version + 1);
+  }, []);
+
+  const removeContact = useCallback(async (id: string) => {
+    const owner = userIdRef.current;
+    await removeChatContact(id);
+    if (owner === userIdRef.current) forgetContact(id);
+  }, [forgetContact]);
 
   /* ---------- socket wiring ---------- */
 
@@ -421,6 +441,9 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       visibilityVersion.current[conversationId] = (visibilityVersion.current[conversationId] ?? 0) + 1;
       setMessagesFor(conversationId, list => removeMessage(list, messageId));
     }));
+    off.push(onCommunityEvent("contact:removed", payload => {
+      forgetContact((payload as { conversationId: string }).conversationId);
+    }));
     off.push(onCommunityEvent("conversation:cleared", payload => {
       const { conversationId, clearedAt } = payload as { conversationId: string; clearedAt: string };
       visibilityVersion.current[conversationId] = (visibilityVersion.current[conversationId] ?? 0) + 1;
@@ -517,7 +540,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       timers.forEach((timer) => window.clearTimeout(timer));
       timers.clear();
     };
-  }, [authenticated, setMessagesFor, toast, receiveReadReceipt, refreshThreads]);
+  }, [authenticated, setMessagesFor, toast, receiveReadReceipt, refreshThreads, forgetContact]);
 
   /* ---------- connect / resync ---------- */
 
@@ -879,7 +902,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       revealMessage,
       sendText,
       retryMessage,
-      changeMessage, clearChat, blockChat,
+      changeMessage, clearChat, blockChat, removeContact,
       askToChat,
       respondTo,
       reportTyping,
@@ -900,7 +923,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       peopleQuery,
       ready,
       retryMessage,
-      changeMessage, clearChat, blockChat,
+      changeMessage, clearChat, blockChat, removeContact,
       searchPeople,
       selectConversation,
       sendText,

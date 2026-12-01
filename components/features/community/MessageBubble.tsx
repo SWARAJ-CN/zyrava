@@ -5,6 +5,9 @@ import { Check, CheckCheck, MoreHorizontal, Reply } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAT_REACTIONS, type MessageItem } from "@/lib/community";
 import { ChatText } from "./ChatText";
+import Image from "next/image";
+import { stickerFromText } from "@/lib/chat-stickers";
+import { StickerSound } from "./StickerSound";
 import { ChatMedia } from "./ChatMedia";
 
 export function MessageBubble({ message, currentUserId, name, onOptions, optionsOpen, onReplyJump, onRetry, onMediaLoad }: {
@@ -16,9 +19,10 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
   const canAct = !message.pending && !message.failed;
   const cancel = () => { if (hold.current) clearTimeout(hold.current); hold.current = null; };
   useEffect(() => () => { if (hold.current) clearTimeout(hold.current); }, []);
+  const sticker = message.deleted ? undefined : stickerFromText(message.text);
   const time = new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return <div className={cn("flex", message.mine ? "justify-end" : "justify-start")}>
-    <div data-message-id={message.id} tabIndex={-1} className={cn("relative max-w-[min(34rem,90%)] rounded-2xl px-3.5 py-2.5 outline-none data-[reply-highlight=true]:outline-2 data-[reply-highlight=true]:outline-offset-4 data-[reply-highlight=true]:outline-accent", message.mine ? "rounded-br-md bg-accent text-accent-foreground" : "rounded-bl-md border border-dock-line bg-background text-foreground")}
+    <div data-message-id={message.id} tabIndex={-1} className={cn("relative min-w-0 max-w-[min(34rem,90%)] rounded-2xl px-3.5 py-2.5 outline-none data-[reply-highlight=true]:outline-2 data-[reply-highlight=true]:outline-offset-4 data-[reply-highlight=true]:outline-accent", message.mine ? "rounded-br-sm bg-accent text-accent-foreground" : "rounded-bl-sm border border-dock-line bg-background text-foreground")}
       style={{ WebkitTouchCallout: "none" }}
       onContextMenu={event => { if (canAct && !(event.target as HTMLElement).closest("a")) { event.preventDefault(); cancel(); onOptions(event.currentTarget); } }}
       onPointerDown={event => { suppressClick.current = false; if (!canAct || event.button !== 0 || (event.target as HTMLElement).closest("button,a,input,video")) return; origin.current = { x: event.clientX, y: event.clientY }; cancel(); const anchor = event.currentTarget; hold.current = setTimeout(() => { hold.current = null; suppressClick.current = true; onOptions(anchor); }, 500); }}
@@ -27,7 +31,10 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
       {message.reply ? <Button variant="ghost" isDisabled={message.reply.deleted} aria-label={message.reply.deleted ? "Original message unavailable" : "Go to original message"} onPress={() => { if (message.reply) onReplyJump(message.reply.id); }} className="mb-2 flex h-auto w-full justify-start items-start whitespace-normal gap-2 text-inherit rounded-lg border-l-2 border-current bg-black/10 p-2.5 text-left text-xs transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-65"><Reply className="mt-0.5 size-3.5 shrink-0 opacity-70" /><div className="min-w-0"><p className="font-semibold">{message.reply.from === currentUserId ? "You" : name}</p><p className="line-clamp-2 break-words opacity-80">{message.reply.deleted ? "Message unavailable" : message.reply.text || (message.reply.kind === "image" ? "Photo" : message.reply.kind === "video" ? "Video" : "Voice message")}</p></div></Button> : null}
       {message.deleted ? <p className="py-1 text-xs italic opacity-65">Message deleted</p> : <>
         {message.attachment ? <ChatMedia attachment={message.attachment} onLoad={onMediaLoad} /> : null}
-        {message.text ? <p className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed"><ChatText text={message.text} /></p> : null}
+        {sticker ? <div className="relative w-[min(12rem,56vw)]">
+          <Image unoptimized src={sticker.image} alt={sticker.label} width={192} height={192} className="aspect-square w-full rounded-xl object-contain" onLoad={onMediaLoad} />
+          {sticker.audio && <StickerSound key={sticker.audio} src={sticker.audio} />}
+        </div> : message.text ? <p className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed"><ChatText text={message.text} /></p> : null}
       </>}
       <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px]">
         {message.editedAt && !message.deleted ? <span className="opacity-65">edited</span> : null}<time className="opacity-70" dateTime={message.createdAt}>{time}</time>

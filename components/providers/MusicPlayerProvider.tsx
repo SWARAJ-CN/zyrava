@@ -2219,7 +2219,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, [clearRecovery, recoverPlayback]);
 
   useEffect(() => {
-    const pauseForChat = () => pausePlayback();
+    const pauseForChat = (event: Event) => {
+      // Keep playback independent of outgoing messages and chat playback.
+      const activity = (event as CustomEvent<string>).detail;
+      if (activity === "voice-recording" || activity === "capture") pausePlayback();
+    };
     window.addEventListener("zyrava:media-focus", pauseForChat);
     return () => window.removeEventListener("zyrava:media-focus", pauseForChat);
   }, [pausePlayback]);

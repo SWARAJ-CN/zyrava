@@ -164,6 +164,9 @@ export function mutateMessage(conversationId: string, messageId: string, change:
   const { action, ...values } = change;
   return apiFetch<{ message?: MessageItem; removed?: boolean; messageId?: string }>(`/api/community/message/${action}`, { method: "POST", body: { conversationId, messageId, ...values } });
 }
+export function removeChatContact(conversationId: string) {
+  return apiFetch<{ conversationId: string }>("/api/community/contact/remove", { method: "POST", body: { conversationId } });
+}
 export function clearConversation(conversationId: string) {
   return apiFetch<{ conversationId: string; clearedAt: string }>("/api/community/clear", { method: "POST", body: { conversationId } });
 }

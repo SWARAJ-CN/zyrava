@@ -1,8 +1,9 @@
 "use client";
 import { ProgressBar, TextArea } from "@heroui/react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { Paperclip, X, Send, Loader2, Reply } from "lucide-react";
+import { Paperclip, X, Send, Loader2, Reply, Smile } from "lucide-react";
 import { AttachmentPicker } from "./AttachmentPicker";
 import { AudioMessagePlayer } from "./AudioMessagePlayer";
 import { VoiceRecorder } from "./VoiceRecorder";
@@ -11,6 +12,12 @@ import { focusMedia } from "@/lib/media-focus";
 import { discardMedia, uploadMedia, validateFile, type MediaAttachment } from "@/lib/media";
 import { MAX_CHAT_MESSAGE, type MessageItem } from "@/lib/community";
 
+import { CHAT_STICKERS, stickerText, type ChatSticker } from "@/lib/chat-stickers";
+
+const ChatEmojiPicker = dynamic(() => import("./ChatEmojiPicker"), {
+  loading: () => <p role="status" className="p-2 text-sm text-muted">Loading emoji…</p>,
+});
+
 export function MessageComposer({ conversationId, name, draft, setDraft, onSend, onTyping, onStopTyping, reply, onCancelReply }: {
   conversationId: string; name: string; draft: string; setDraft: (value: string) => void;
   onSend: (text: string, attachment?: MediaAttachment) => Promise<boolean>; onTyping: () => void; onStopTyping: () => void;
@@ -18,6 +25,7 @@ export function MessageComposer({ conversationId, name, draft, setDraft, onSend,
 }) {
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null);
   const attachmentButton = useRef<HTMLButtonElement>(null);
+  const [palette, setPalette] = useState<"Emoji" | "Stickers" | null>(null);
   const [recording, setRecording] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const controller = useRef<AbortController | null>(null);
@@ -40,14 +48,32 @@ export function MessageComposer({ conversationId, name, draft, setDraft, onSend,
     try { const kind = validateFile(file); setSelected({ file, preview: URL.createObjectURL(file), kind, duration }); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Choose a supported file."); }
   };
+  const insertEmoji = (emoji: string) => {
+    const start = textarea.current?.selectionStart ?? draft.length;
+    const end = textarea.current?.selectionEnd ?? start;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    if (next.length > MAX_CHAT_MESSAGE) return;
+    setDraft(next); onTyping();
+    requestAnimationFrame(() => {
+      textarea.current?.focus();
+      textarea.current?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+  const sendSticker = async (sticker: ChatSticker) => {
+    if (sendingRef.current || selected || recording) return;
+    sendingRef.current = true; setSending(true); setPalette(null); setError(""); onStopTyping();
+    try { await onSend(stickerText(sticker)); }
+    catch { setError("Couldn't send this sticker. Try again."); }
+    finally { sendingRef.current = false; setSending(false); }
+  };
   const submit = async () => {
     if (sendingRef.current || recording || !draft.trim() && !selected) return;
-    sendingRef.current = true; setSending(true); setError("");
+    sendingRef.current = true; setSending(true); setPalette(null); setError("");
     const abort = new AbortController(); controller.current = abort;
     try {
       let media: MediaAttachment | undefined;
       if (selected) {
-        focusMedia("send-attachment"); setUploading(true); setProgress(0);
+        setUploading(true); setProgress(0);
         media = await uploadMedia(selected.file, { purpose: "chat", conversation: conversationId, signal: abort.signal, onProgress: setProgress });
         if (abort.signal.aborted || controller.current !== abort) { void discardMedia(media.id); return; }
         readyRef.current = media;
@@ -72,8 +98,28 @@ export function MessageComposer({ conversationId, name, draft, setDraft, onSend,
     </div> : null}
     {error ? <p role="alert" className="mb-2 text-xs text-danger-soft-foreground">{error}</p> : null}
     {pickerAnchor ? <AttachmentPicker anchor={pickerAnchor} onClose={() => setPickerAnchor(null)} onChoose={(file, duration) => { setPickerAnchor(null); choose(file, duration); }} /> : null}
-    <div className="flex items-end gap-2">
-      <Button ref={attachmentButton} variant="ghost" size="icon" hidden={recording} disabled={sending} onClick={() => setPickerAnchor(current => current ? null : attachmentButton.current)} aria-haspopup="dialog" aria-expanded={!!pickerAnchor} aria-label="Attach image, video or audio" title="Attach image, video or audio" className={`${recording ? "hidden" : ""} size-11 shrink-0 rounded-xl text-muted hover:bg-surface-secondary hover:text-foreground`}><Paperclip className="size-5" /></Button>
+    {palette && !recording ? <div className="mb-2 rounded-xl border border-dock-line bg-surface p-2">
+      <div className="mb-2 flex items-center gap-1">
+        {(["Emoji", "Stickers"] as const).map(tab => <button type="button" key={tab} aria-pressed={palette === tab}
+          className="min-h-10 rounded-full px-3 text-sm font-semibold aria-pressed:bg-accent-soft" onClick={() => setPalette(tab)}>{tab}</button>)}
+        <button type="button" className="ms-auto grid size-10 place-items-center" aria-label="Close picker" onClick={() => setPalette(null)}><X className="size-4" /></button>
+      </div>
+      {palette === "Emoji" ? <ChatEmojiPicker disabled={sending} onPick={insertEmoji} /> : (
+        <div className="scrollbar-none flex max-h-40 flex-wrap gap-1 overflow-y-auto" role="group" aria-label="Stickers">
+          {CHAT_STICKERS.map(sticker => <button type="button" key={sticker.id} disabled={sending || !!selected}
+            aria-label={`Send ${sticker.label} sticker`} title={`Send ${sticker.label} sticker`}
+            className="rounded-lg p-1 hover:bg-surface-secondary disabled:opacity-40" onClick={() => void sendSticker(sticker)}>
+            <Image src={sticker.image} alt="" width={64} height={64} unoptimized className="size-16 rounded-md object-contain" />
+          </button>)}
+        </div>
+      )}
+    </div> : null}
+    <div className="flex items-end gap-1 sm:gap-2">
+      {!recording && <Button variant="ghost" size="icon" disabled={sending} aria-label="Emoji and stickers" aria-expanded={!!palette}
+        onClick={() => { setPickerAnchor(null); setPalette(palette ? null : "Emoji"); }} className="size-10 shrink-0 rounded-xl">
+        <Smile className="size-5" />
+      </Button>}
+      <Button ref={attachmentButton} variant="ghost" size="icon" hidden={recording} disabled={sending} onClick={() => { setPalette(null); setPickerAnchor(current => current ? null : attachmentButton.current); }} aria-haspopup="dialog" aria-expanded={!!pickerAnchor} aria-label="Attach image, video or audio" title="Attach image, video or audio" className={`${recording ? "hidden" : ""} size-11 shrink-0 rounded-xl text-muted hover:bg-surface-secondary hover:text-foreground`}><Paperclip className="size-5" /></Button>
       <TextArea ref={textarea} value={draft} rows={1} hidden={recording} disabled={sending} maxLength={MAX_CHAT_MESSAGE} aria-label={`Message to ${name}`} placeholder={selected ? "Add a caption…" : "Write a message…"}
         onChange={event => { setDraft(event.target.value); onTyping(); }} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }}
         className={`${recording ? "hidden" : ""} max-h-32 min-h-11 min-w-0 flex-1 resize-y rounded-2xl border border-dock-line bg-surface-secondary/50 px-3 py-2.5 text-base text-foreground outline-none focus:border-brand`} />

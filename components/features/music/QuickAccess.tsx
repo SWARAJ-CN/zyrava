@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import { Icon } from "@/components/ui/icons";
 import { Recommendations } from "./Recommendations";
-import { REGIONS } from "./regions";
+import type { Region } from "./regions";
+import { LanguagePicker } from "./LanguagePicker";
 import { cn } from "@/lib/cn";
 
 const shortcuts = [
@@ -14,13 +14,16 @@ const shortcuts = [
 
 export type Shortcut = typeof shortcuts[number]["id"];
 
-export function QuickAccess({ active, onChange, covers, nowPlaying, onPlay }: {
+interface QuickAccessProps {
+  regions: Region[];
   active: Shortcut | null;
   onChange: (id: Shortcut | null) => void;
   covers: Record<string, string>;
   nowPlaying: string;
   onPlay: (label: string) => void;
-}) {
+}
+
+export function QuickAccess({ regions, active, onChange, covers, nowPlaying, onPlay }: QuickAccessProps) {
   return (
     <section aria-labelledby="quick-access-heading" className="mt-5">
       <h2 id="quick-access-heading" className="mb-2 text-lg font-bold tracking-tight">Quick access</h2>
@@ -41,18 +44,7 @@ export function QuickAccess({ active, onChange, covers, nowPlaying, onPlay }: {
       <div id="quick-access-panel" hidden={!active} role="region" aria-labelledby={active ?? undefined}
         className="mt-2 rounded-xl border border-separator bg-surface p-3 sm:p-4">
         {active === "region-library" ? (
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
-            {REGIONS.map(region => (
-              <button type="button" key={region.label} onClick={() => onPlay(region.label)} aria-label={`Play ${region.label} songs`}
-                className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-1.5 text-start hover:bg-surface-secondary">
-                <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-md text-black/70" style={{ backgroundColor: region.tone }}>
-                  {covers[region.label] ? <Image src={covers[region.label]} alt="" fill sizes="36px" className="object-cover" /> : <Icon name="globe" className="size-4" />}
-                </span>
-                <span className="truncate text-sm font-medium">{region.label}</span>
-                {nowPlaying === region.label && <span aria-label="Now playing" className="eq text-brand"><span /><span /><span /></span>}
-              </button>
-            ))}
-          </div>
+          <LanguagePicker regions={regions} covers={covers} nowPlaying={nowPlaying} onPick={onPlay} />
         ) : active && <Recommendations key={active} view={active} />}
       </div>
     </section>

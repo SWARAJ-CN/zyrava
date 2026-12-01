@@ -156,7 +156,9 @@ test('home defaults to Mix and shuffles across language pools without changing c
   const { REGIONS } = loader()('components/features/music/regions.ts');
   const { mixFeedPools } = loader()('lib/feed-mix.ts');
   assert.equal(REGIONS[0].label, 'Mix');
-  assert.ok(REGIONS[0].queries.length > 1);
+  assert.deepEqual(REGIONS[0].queries, REGIONS.slice(1).flatMap(region => region.queries));
+  assert.ok(REGIONS[0].queries.includes('japanese songs'));
+  assert.ok(REGIONS[0].queries.includes('spanish songs'));
   const pools = [['en1', 'en2', 'en3'], ['hi1', 'hi2'], [], ['ta1', 'ta2']];
   const before = structuredClone(pools);
   const mixed = mixFeedPools(pools, () => 0);
@@ -167,6 +169,15 @@ test('home defaults to Mix and shuffles across language pools without changing c
   assert.deepEqual(mixFeedPools([]), []);
 });
 
+
+test('catalogue additions are searchable regions and join the mix once', () => {
+  const { REGIONS, addCatalogueLanguages } = loader()('components/features/music/regions.ts');
+  const expanded = addCatalogueLanguages(REGIONS, [' Icelandic ', 'ICELANDIC', 'hindi', 'korean', 'unknown', null]);
+  assert.equal(expanded.length, REGIONS.length + 1);
+  assert.equal(expanded.at(-1).label, 'Icelandic');
+  assert.deepEqual(expanded[0].queries, expanded.slice(1).flatMap(region => region.queries));
+  assert.equal(addCatalogueLanguages(expanded, ['icelandic']), expanded);
+});
 
 test('shared song lookup retrieves the exact id, ignoring a mirror’s unrelated recording', async () => {
   const calls = [];

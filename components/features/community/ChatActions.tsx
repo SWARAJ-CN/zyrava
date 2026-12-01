@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Ban, Eraser, Pencil, Reply, Trash2, ArrowLeft } from "lucide-react";
+import { Ban, Eraser, Pencil, Reply, Trash2, UserMinus, ArrowLeft } from "lucide-react";
 import { Menu, TextArea } from "@heroui/react";
 import { ChatDropdown } from "./ChatDropdown";
 import { Button } from "@/components/ui/Button";
@@ -49,21 +49,22 @@ export function MessageActions({ anchor, message, currentUserId, disabled, onRep
   </ChatDropdown>;
 }
 
-export function ConversationActions({ anchor, conversation, onBlock, onClear, onClose }: { anchor: HTMLElement; conversation: ConversationItem; onBlock: (blocked: boolean) => Promise<void>; onClear: () => Promise<void>; onClose: () => void }) {
-  const [confirmation, setConfirmation] = useState<"block" | "clear" | null>(null);
+export function ConversationActions({ anchor, conversation, onBlock, onClear, onRemove, onClose }: { anchor: HTMLElement; conversation: ConversationItem; onBlock: (blocked: boolean) => Promise<void>; onClear: () => Promise<void>; onRemove: () => Promise<void>; onClose: () => void }) {
+  const [confirmation, setConfirmation] = useState<"block" | "clear" | "remove" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const act = async () => {
     if (busy) return;
     setBusy(true); setError("");
-    try { if (confirmation === "clear") await onClear(); else await onBlock(!conversation.blockedByMe); onClose(); }
+    try { if (confirmation === "remove") await onRemove(); else if (confirmation === "clear") await onClear(); else await onBlock(!conversation.blockedByMe); onClose(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Please try again."); } finally { setBusy(false); }
   };
   const blockLabel = conversation.blockedByMe ? "Unblock user" : "Block user";
-  return <ChatDropdown anchor={anchor} compact={!confirmation} title={confirmation === "clear" ? "Clear this chat?" : confirmation === "block" ? `${blockLabel}?` : "Chat options"} onClose={() => { if (!busy) onClose(); }}>
-    {confirmation ? <><p className="mb-4 px-2 pt-2 text-xs leading-relaxed text-muted">{confirmation === "clear" ? "This removes the messages from your chat history. The other person's history stays unchanged. This cannot be undone." : conversation.blockedByMe ? "You'll be able to exchange messages again once neither person has the other blocked." : "You won't exchange messages or voice notes with this person until you unblock them. Your existing messages stay in the chat."}</p><Button loading={busy} onClick={() => void act()} className="h-11 w-full rounded-xl">{confirmation === "clear" ? "Clear for me" : blockLabel}</Button><Button variant="ghost" disabled={busy} onClick={() => setConfirmation(null)} className="mt-2 w-full">Cancel</Button></> : <>
+  return <ChatDropdown anchor={anchor} compact={!confirmation} title={confirmation === "remove" ? "Remove contact?" : confirmation === "clear" ? "Clear this chat?" : confirmation === "block" ? `${blockLabel}?` : "Chat options"} onClose={() => { if (!busy) onClose(); }}>
+    {confirmation ? <><p className="mb-4 px-2 pt-2 text-xs leading-relaxed text-muted">{confirmation === "remove" ? `Remove ${conversation.user.name} from your chat list? You can add them again from People. A new message will also bring this chat back.` : confirmation === "clear" ? "This removes the messages from your chat history. The other person's history stays unchanged. This cannot be undone." : conversation.blockedByMe ? "You'll be able to exchange messages again once neither person has the other blocked." : "You won't exchange messages or voice notes with this person until you unblock them. Your existing messages stay in the chat."}</p><Button loading={busy} onClick={() => void act()} className="h-11 w-full rounded-xl">{confirmation === "remove" ? "Remove contact" : confirmation === "clear" ? "Clear for me" : blockLabel}</Button><Button variant="ghost" disabled={busy} onClick={() => setConfirmation(null)} className="mt-2 w-full">Cancel</Button></> : <>
       <Menu aria-label="Chat options" autoFocus="first" shouldCloseOnSelect={false} className="p-0">
         <Menu.Item id="block" textValue={blockLabel} onAction={() => setConfirmation("block")} className={actionClass}><Ban className="size-4" /><span>{blockLabel}</span></Menu.Item>
+        <Menu.Item id="remove" textValue="Remove contact" onAction={() => setConfirmation("remove")} className={actionClass}><UserMinus className="size-4" /><span>Remove contact</span></Menu.Item>
         <Menu.Item id="clear" textValue="Clear chat" onAction={() => setConfirmation("clear")} className={`${actionClass} text-danger`}><Eraser className="size-4" /><span>Clear chat</span></Menu.Item>
       </Menu>
     </>}
