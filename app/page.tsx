@@ -9,7 +9,8 @@ import { CustomizationCredit } from "@/components/features/customization/Customi
 import { PersonalDedication } from "@/components/PersonalDedication";
 import { Pagination, SegmentedControl } from "@/components/ui/Controls";
 import { Card, CardContent } from "@/components/ui/Card";
-import { Ellipsis } from "lucide-react";
+import { useRegionalFeed } from "@/components/features/music/useRegionalFeed";
+import { Ellipsis, LoaderCircle, MapPin } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Notice, Skeleton } from "@/components/ui/Feedback";
@@ -34,6 +35,8 @@ import { PlaylistStrip } from "@/components/features/music/PlaylistStrip";
 import { AnimatePresence, motion } from "framer-motion";
 import { VIBES } from "@/components/features/music/filters";
 import { REGIONS, addCatalogueLanguages } from "@/components/features/music/regions";
+import { availableForDiscovery } from "@/lib/stream-recovery";
+import { selectDiscoveryTracks } from "@/lib/discovery-feed";
 import { rankSongs } from "@/lib/recommend";
 import { mixFeedPools, pickFreshTrending, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
 import { Waveform } from "@/components/features/music/Waveform";
@@ -122,7 +125,12 @@ export default function MusicPage() {
     Math.floor(Math.random() * FEED_ROTATION)
   );
   const mixQueries = useMemo(() => mixFeedPools([regions[0].queries]), [regions]);
-  const [batch, setBatch] = useState(0);
+  const regional = useRegionalFeed();
+  const area = regional.area;
+  const [browseBatch, setBrowseBatch] = useState(0);
+  const [regionalBatch, setRegionalBatch] = useState(0);
+  const batch = area ? regionalBatch : browseBatch;
+  const setBatch = area ? setRegionalBatch : setBrowseBatch;
   /** Bumped by "Retry" to force a refetch without changing the query. */
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<ViewMode>(DEFAULT_VIEW);
@@ -237,7 +245,7 @@ export default function MusicPage() {
   const pageSize = PAGE_SIZE;
   /** The browse feed opens on a fresh spot each visit; a typed search starts
    *  at its own first page, where the user expects it. */
-  const firstPage = freeText ? 1 : feedOffset + 1;
+  const firstPage = area || freeText ? 1 : feedOffset + 1;
 
   /** The regions the filter bar currently counts — selected, or the active one. */
   const activeRegions = useMemo(
@@ -253,7 +261,7 @@ export default function MusicPage() {
     [selectedVibes]
   );
   /** Signature of the whole filter selection — any change is a new library. */
-  const filterKey = `${selectedLangs.join(">")}|${selectedVibes.join(">")}`;
+  const filterKey = area ? "nearby:" + (area.state || area.country) : `${selectedLangs.join(">")}|${selectedVibes.join(">")}`;
 
   const requestKey = `${term}|${filterKey}|${batch}|${attempt}|${feedOffset}`;
   const termKey = `${term}|${filterKey}|${attempt}|${feedOffset}`;
@@ -277,6 +285,8 @@ export default function MusicPage() {
 
   /** Toggles a language chip — any change resets the page counter. */
   const toggleLang = (label: string) => {
+    regional.turnOff();
+    setBrowseBatch(0);
     pendingRegion.current = null;
     setSelectedLangs((prev) =>
       label === "Mix"
@@ -285,23 +295,24 @@ export default function MusicPage() {
           ? prev.filter((value) => value !== label)
           : [...prev.filter((value) => value !== "Mix"), label]
     );
-    setBatch(0);
   };
 
   /** Toggles a vibe chip — same reset, new query shape. */
   const toggleVibe = (value: string) => {
+    regional.turnOff();
+    setBrowseBatch(0);
     pendingRegion.current = null;
     setSelectedVibes((prev) =>
       prev.includes(value) ? prev.filter((entry) => entry !== value) : [...prev, value]
     );
-    setBatch(0);
   };
 
   /** Clears every filter chip in one tap. */
   const clearFilters = () => {
+    regional.turnOff();
+    setBrowseBatch(0);
     setSelectedLangs([]);
     setSelectedVibes([]);
-    setBatch(0);
   };
 
   const searchScrollPending = useRef(false);
@@ -318,16 +329,24 @@ export default function MusicPage() {
    * a single-language pick, so it also pins the language chips to just that
    * region — chips and cards never disagree about what should load. */
   const pendingRegion = useRef<string | null>(null);
+  const toggleRegionalFeed = () => {
+    pendingRegion.current = null;
+    setRegionalBatch(0);
+    setError(null);
+    regional.toggle();
+  };
   const changeSearch = (value: string) => {
+    regional.turnOff();
     pendingRegion.current = null;
     setInput(value);
   };
   const openRegion = (label: string, play = true) => {
+    regional.turnOff();
+    setBrowseBatch(0);
     pendingRegion.current = play ? label : null;
     setInput("");
     setTerm(label);
     if (label !== "Mix") setFeedOffset(0);
-    setBatch(0);
     setSelectedLangs([label]);
     setSelectedVibes([]);
     setAttempt((value) => value + 1);
@@ -358,7 +377,7 @@ export default function MusicPage() {
     const timer = setTimeout(() => {
       if (value.length >= 2) {
         setTerm(value);
-        setBatch(0);
+        setBrowseBatch(0);
         // Only the committed phrase is a signal, never the keystrokes that led to it.
         if (value !== lastSearchRef.current) {
           lastSearchRef.current = value;
@@ -366,7 +385,7 @@ export default function MusicPage() {
         }
       } else if (!value) {
         restoreBrowseTerm();
-        setBatch(0);
+        setBrowseBatch(0);
       }
     }, 450);
     return () => clearTimeout(timer);
@@ -407,6 +426,24 @@ export default function MusicPage() {
     requestRef.current = requestId;
 
     const controller = new AbortController();
+    if (area) {
+      const params = new URLSearchParams({ country: area.country, page: String(batch + 1) });
+      if (area.state) params.set("state", area.state);
+      void fetch("/api/music/regional?" + params, { signal: controller.signal }).then(async response => {
+        if (!response.ok) throw new Error("Regional tracks are temporarily unavailable.");
+        const data: PagePayload = await response.json();
+        if (controller.signal.aborted) return;
+        const available = (data.songs ?? []).filter(availableForDiscovery);
+        setLibrary({ termKey, songs: available, total: data.total ?? 0, drained: !available.length });
+        setError(null);
+        setLoadedKey(requestKey);
+      }).catch((reason: Error) => {
+        if (controller.signal.aborted) return;
+        setError(reason.message);
+        setLoadedKey(requestKey);
+      });
+      return () => controller.abort();
+    }
 
     // Combos, cheapest meaningful set per selection:
     // · vibes: several angles per vibe — one rooted in the first language
@@ -539,11 +576,13 @@ export default function MusicPage() {
         const freshTrends = pickFreshTrending(trendingSongs, recent, pageSize);
         // Give discovery room even when the editorial charts can fill a whole page.
         const chartSlots = Math.ceil(pageSize / 2);
-        const selected = dedupeSongs([
-          ...freshTrends.slice(0, chartSlots), ...discovery, ...freshTrends.slice(chartSlots),
-        ]).slice(0, pageSize);
-        if (freshTrends.length) {
-          try { window.localStorage.setItem(MIX_HISTORY_KEY, JSON.stringify(selected.map(song => song.id))); } catch { /* storage unavailable */ }
+        const candidates = [...freshTrends.slice(0, chartSlots), ...discovery, ...freshTrends.slice(chartSlots)];
+        const selected = freeText ? dedupeSongs(candidates).slice(0, pageSize) : selectDiscoveryTracks(candidates.filter(availableForDiscovery), pageSize, recent);
+        if (!freeText && selected.length) {
+          try {
+            const history = [...new Set([...selected.map(song => song.id), ...recent])].slice(0, 30);
+            window.localStorage.setItem(MIX_HISTORY_KEY, JSON.stringify(history));
+          } catch { /* storage unavailable */ }
         }
 
         // The catalogue had nothing at this visit's opening spot — an unusual
@@ -590,7 +629,7 @@ export default function MusicPage() {
   const listLoading = fetching && songs.length === 0;
   /** Pages left to walk, counted from wherever this visit opened. */
   const pageCount = Math.max(
-    !freeText && !activeVibes.length && activeRegions.some(region => region.label === "Mix")
+    !area && !freeText && !activeVibes.length && activeRegions.some(region => region.label === "Mix")
       ? Math.ceil(mixQueries.length / MIX_POOLS_PER_PAGE) : 1,
     Math.ceil((library.total - (firstPage - 1) * pageSize) / pageSize)
   );
@@ -644,7 +683,7 @@ export default function MusicPage() {
       setBatch((value) => value + 1);
     });
     return () => cancelAnimationFrame(frame);
-  }, [playing, shuffle, repeat, queue, index, termKey, batch, fetching, error, songs.length, pageCount]);
+  }, [playing, shuffle, repeat, queue, index, termKey, batch, fetching, error, songs.length, pageCount, setBatch]);
 
   useEffect(() => {
     const active = chain.current;
@@ -672,7 +711,7 @@ export default function MusicPage() {
     active.page = batch;
     active.empties = landed.some((song) => !held.has(song.id)) ? 0 : active.empties + 1;
     if (active.empties >= 2) chain.current = null;
-  }, [batch, fetching, error, termKey, queue, library, appendQueue]);
+  }, [batch, fetching, error, termKey, queue, library, appendQueue, setBatch]);
 
   /* Backstop for the chain above: when the last track of the run ends, ask for
    * its next page instead of looping the same ten or sitting silent. */
@@ -691,10 +730,10 @@ export default function MusicPage() {
       return true;
     });
     return () => setQueueEnd(null);
-  }, [batch, error, fetching, pageCount, setQueueEnd, termKey, queue, queueLabel]);
+  }, [batch, error, fetching, pageCount, setQueueEnd, termKey, queue, queueLabel, setBatch]);
 
   /** Card heading: a typed phrase leads, then vibes, then the region mix. */
-  const libraryTitle = freeText
+  const libraryTitle = area ? `${area.name} tracks` : freeText
     ? `${freeText}${activeVibes.length ? ` · ${activeVibes.map((vibe) => vibe.label).join(" + ")}` : ""}`
     : activeVibes.length
       ? activeRegions.length > 1 || activeVibes.length > 1
@@ -723,7 +762,7 @@ export default function MusicPage() {
         empties: 0,
       };
     }
-    startQueue(songs, term, songIndex);
+    startQueue(songs, area?.name ?? term, songIndex);
   };
 
   useEffect(() => {
@@ -749,12 +788,19 @@ export default function MusicPage() {
       [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
     }
     if (!shuffle) toggleShuffle();
-    startQueue(mixed, term, 0);
+    startQueue(mixed, area?.name ?? term, 0);
   };
 
   /** Another spot in the catalogue, so the list is never the one you just saw.
    *  A typed search keeps its own ordering — only the browse feed moves. */
   const refreshFeed = () => {
+    if (area) {
+      // Paging stays behind the existing guest gate.
+      if (!isGuest && pageCount > 1) setRegionalBatch((batch + 1) % pageCount);
+      else setAttempt(value => value + 1);
+      setError(null);
+      return;
+    }
     const step = 1 + Math.floor(Math.random() * (FEED_ROTATION - 1));
     setFeedOffset((value) => (value + step) % FEED_ROTATION);
     setBatch(0);
@@ -819,8 +865,9 @@ export default function MusicPage() {
               onChange={changeSearch}
               onPick={(song) => startQueue([song], song.title, 0)}
               onCommit={query => {
+                regional.turnOff();
+                setBrowseBatch(0);
                 setTerm(query);
-                setBatch(0);
                 setHomeTab("songs");
                 searchScrollPending.current = true;
                 requestAnimationFrame(scrollToSearchResults);
@@ -872,9 +919,19 @@ export default function MusicPage() {
       {!freeText && quickAccess}
 
       <div id="library-list" ref={node => { if (node) scrollToSearchResults(); }} className="mt-6 flex scroll-mt-4 flex-wrap items-center justify-between gap-3">
-        <h2 tabIndex={-1} className="min-w-0 break-words text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-          {freeText ? `Results for “${freeText}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
-        </h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 tabIndex={-1} className="min-w-0 break-words text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            {freeText ? `Results for “${freeText}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
+          </h2>
+          {(libraryTitle === "Mix" || area || regional.locating) && <button
+            type="button" aria-label="Regional tracks" aria-pressed={!!area || regional.locating}
+            title={area ? "Turn off regional tracks" : regional.locating ? "Cancel location lookup" : "Show tracks for my region"}
+            onClick={toggleRegionalFeed}
+            className={cn("grid size-11 shrink-0 place-items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
+              area || regional.locating ? "border-brand bg-accent-soft text-brand" : "border-separator text-muted hover:text-foreground")}>
+            {regional.locating ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" /> : <MapPin aria-hidden className="size-4" />}
+          </button>}
+        </div>
         <div role="group" aria-label="Track controls"
           className="scrollbar-none relative flex w-full min-w-0 max-w-full items-center gap-2 overflow-x-auto overscroll-x-contain whitespace-nowrap p-1 sm:w-auto [&>*]:shrink-0 [&>button]:h-11">
           <button type="button" aria-expanded={filtersOpen} aria-controls="home-filters" onClick={() => setFiltersOpen(open => !open)}
@@ -927,6 +984,9 @@ export default function MusicPage() {
         </div>
       </div>
 
+      <p role="status" className={regional.notice ? "mt-2 text-sm text-muted" : "sr-only"}>
+        {regional.notice || (regional.locating ? "Finding your region…" : area ? "Showing tracks for " + area.name : "")}
+      </p>
       <div id="home-filters" hidden={!filtersOpen} className="home-filters mt-3 space-y-4 rounded-2xl border border-separator bg-surface p-4">
         <fieldset>
           <legend className="mb-2 text-sm font-semibold">Language</legend>
@@ -941,7 +1001,7 @@ export default function MusicPage() {
         <div className="mt-4">
           <Notice
             tone="warning"
-            title="Music search is unavailable"
+            title={area ? "Regional tracks are unavailable" : "Music search is unavailable"}
             action={
               <Button
                 variant="outline"
@@ -1171,12 +1231,12 @@ export default function MusicPage() {
                 <Icon name={activeVibes.length ? "sliders" : "search"} className="size-5" />
               }
               title={
-                activeVibes.length
+                area ? "No regional tracks on this page" : activeVibes.length
                   ? "No songs matched the selected filters"
                   : "Nothing matched that search"
               }
               description={
-                activeVibes.length
+                area ? "Tap the location pin to return to Mix tracks." : activeVibes.length
                   ? "Even the mixed vibe-and-language pool came back empty — untick a vibe or language and retry."
                   : "Try a shorter phrase, an artist name, or one of the regions above."
               }
@@ -1186,7 +1246,7 @@ export default function MusicPage() {
       </Card>
 
       {/* Numbered pages: 1 · 2 · 3 … next — each next lists ten more. */}
-      {pageCount > 1 && songs.length ? (
+      {pageCount > 1 && (songs.length || (area && !fetching && library.termKey === termKey)) ? (
         <Pagination
           page={batch + 1}
           pageCount={pageCount}

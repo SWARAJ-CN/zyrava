@@ -13,6 +13,7 @@ import {
 import type { Song } from "@/lib/saavn";
 import { LAST_PLAYED_KEY, readLastPlayed, serializeLastPlayed } from "@/lib/player-memory";
 import { searchSongs } from "@/lib/saavn";
+import { clearStreamFailure, createStreamRecovery, refreshRecordingUrls, rememberStreamFailure } from "@/lib/stream-recovery";
 import { playbackKind, buildRadioFor, type FetchPool } from "@/lib/taste";
 import { useTaste } from "@/components/providers/TasteProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
@@ -589,12 +590,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   /** Any DJ feature engaged — the mirror that decides the rack gets built. */
   const djEngagedRef = useRef(false);
   /** The loader for the active track — the stall watchdog re-runs it. */
-  const startStreamRef = useRef<(() => void) | null>(null);
+  const startStreamRef = useRef<((restart?: boolean) => void) | null>(null);
   /** Automatic re-arms the active track has already burned. */
   const streamFailuresRef = useRef(0);
-  /** A freshly resolved stream URL for one whose link went bad. */
-  const freshUrlRef = useRef<string | null>(null);
-  const refreshingRef = useRef(false);
+  const refreshStreamRef = useRef<(() => Promise<boolean>) | null>(null);
   /** The active row as a render-stable mirror for interval callbacks. */
   const currentRef = useRef<Song | null>(null);
   /** The element opened by an in-gesture silent start (autoplay locks). */
@@ -1634,7 +1633,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const attempt = () => {
       recoveryRef.current = null;
       const audio = audioRef.current;
-      if (!audio || !shouldPlayRef.current || userPausedRef.current) return;
+      if (!audio || audio.error || !shouldPlayRef.current || userPausedRef.current) return;
       audioContextRef.current?.resume().catch(() => {});
       // Still decoding, so whatever stalled has already worked itself out.
       if (!audio.paused) {
@@ -1642,7 +1641,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       audio.play().catch(() => {
-        if (!shouldPlayRef.current || userPausedRef.current) return;
+        if (audio.error || !shouldPlayRef.current || userPausedRef.current) return;
         const wait = PLAYBACK_RETRY_AFTER[attemptsRef.current];
         attemptsRef.current += 1;
         if (wait === undefined) {
@@ -1841,6 +1840,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       if (envelope)
         envelope.gain.setTargetAtTime(1, envelope.context.currentTime, 0.02);
       audio.play().catch(() => {
+        if (cancelled || audio.error) return;
         // A hand-off while the page is off screen commonly refuses the first
         // try and takes a later one, so this is a retry rather than a failure.
         swapUntilRef.current = 0;
@@ -1886,13 +1886,17 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     };
     activateGraphRef.current = activateGraph;
 
-    const startStream = async () => {
-      // A stream re-resolved during this track's session wins — CDN links
-      // expire, and "plays a while then dies" is usually the link, not the
-      // decoder.
-      const refreshed = freshUrlRef.current;
-      freshUrlRef.current = null;
-
+    let activeUrl = current.streamUrl;
+    let nextUrl = createStreamRecovery(current, refreshRecordingUrls);
+    let recovery: Promise<boolean> | null = null;
+    const startStream = async (restart = false) => {
+      if (restart) {
+        if (recovery) return;
+        nextUrl = createStreamRecovery(current, refreshRecordingUrls);
+        activeUrl = current.streamUrl;
+        streamFailuresRef.current = 0;
+        setPlayerError(null);
+      }
       // A copy held on this device is an object URL: no handshake, no probe,
       // and being same-origin it is analyserable too.
       if (current.offline) {
@@ -1911,7 +1915,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
 
       let hostname = "";
       try {
-        hostname = new URL(current.streamUrl).hostname;
+        hostname = new URL(activeUrl).hostname;
       } catch {
         // Unusual but possible; treat as non-analyserable.
       }
@@ -1921,7 +1925,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         // only works with crossorigin="anonymous" on the element.
         audio.crossOrigin = "anonymous";
         setVisualizerReady(Boolean(latestEnsureGraphRef.current()));
-        arm(refreshed ?? current.streamUrl);
+        arm(activeUrl);
         return;
       }
 
@@ -1933,14 +1937,30 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       // Without CORS the wave falls back to its CSS mimic; the probe running
       // below warms the cache so the following tracks take the full graph.
       setVisualizerReady(false);
-      arm(refreshed ?? current.streamUrl);
-      if (hostname && refreshed === null) activateGraph();
+      arm(activeUrl);
+      if (hostname) activateGraph();
     };
+    const refresh = () => {
+      recovery ??= (async () => {
+        const url = await nextUrl();
+        if (!url || cancelled || !shouldPlayRef.current || userPausedRef.current) return false;
+        if (pendingUpgrade) audio.removeEventListener("canplay", pendingUpgrade);
+        pendingUpgrade = null;
+        const position = audio.currentTime || tastePositionRef.current;
+        if (position > 0) restoredPositionRef.current = { id: current.id, position };
+        activeUrl = url;
+        await startStream();
+        return true;
+      })().finally(() => { recovery = null; });
+      return recovery;
+    };
+    refreshStreamRef.current = refresh;
     startStreamRef.current = startStream;
 
     void startStream();
     return () => {
       cancelled = true;
+      if (refreshStreamRef.current === refresh) refreshStreamRef.current = null;
       if (pendingUpgrade) audio.removeEventListener("canplay", pendingUpgrade);
       if (activateGraphRef.current === activateGraph) activateGraphRef.current = null;
       if (startStreamRef.current === startStream) startStreamRef.current = null;
@@ -1949,42 +1969,6 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     // switch time and re-running on its change would restart finished tracks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
-
-  /**
-   * Re-resolves the active stream. A link that went stale mid-track gets a
-   * fresh copy of the same recording by search: the queue keeps it, and the
-   * loader re-arms from it. This is the fix for devices that stop a few
-   * minutes into a song and never come back.
-   */
-  const refreshStream = useCallback(async (): Promise<boolean> => {
-    const song = currentRef.current;
-    if (!song || song.offline || refreshingRef.current) return false;
-    refreshingRef.current = true;
-    try {
-      const result = await searchSongs(`${song.title} ${song.artist}`.trim(), 6, 1);
-      const key = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
-      const fresh =
-        result.songs.find((candidate) => candidate.id === song.id && candidate.streamUrl) ??
-        result.songs.find(
-          (candidate) =>
-            candidate.streamUrl &&
-            key(candidate.title) === key(song.title) &&
-            key(candidate.artist) === key(song.artist)
-        );
-      if (!fresh || fresh.streamUrl === song.streamUrl) return false;
-      const url = fresh.streamUrl;
-      freshUrlRef.current = url;
-      setQueue((previous) =>
-        previous.map((row) => (row.id === song.id ? { ...row, streamUrl: url } : row))
-      );
-      startStreamRef.current?.();
-      return true;
-    } catch {
-      return false;
-    } finally {
-      refreshingRef.current = false;
-    }
-  }, []);
 
   /**
    * The stall watchdog. Nobody in the background is around to press play
@@ -2015,7 +1999,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
           streamFailuresRef.current += 1;
           if (streamFailuresRef.current >= 3) {
             streamFailuresRef.current = 0;
-            void refreshStream();
+            void refreshStreamRef.current?.();
           } else {
             startStreamRef.current?.();
           }
@@ -2026,7 +2010,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       }
     }, WATCHDOG_EVERY);
     return () => window.clearInterval(watch);
-  }, [playing, recoverPlayback, refreshStream]);
+  }, [playing, recoverPlayback]);
 
   /* A queue that ran out while waiting for more tracks moves the moment they
    * arrive, so the listener hears one short beat instead of a stopped player. */
@@ -2212,6 +2196,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     userPausedRef.current = false;
     clearRecovery();
     audioContextRef.current?.resume().catch(() => {});
+    if (audio.error && startStreamRef.current) {
+      startStreamRef.current(true);
+      return;
+    }
     audio.play().catch(() => {
       swapUntilRef.current = 0;
       recoverPlayback();
@@ -2972,6 +2960,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
           clearRecovery();
           setPlaying(true);
         }}
+        onPlaying={() => { if (current) clearStreamFailure(current.id); }}
         onPause={handlePause}
         onStalled={recoverPlayback}
         onWaiting={recoverPlayback}
@@ -2997,18 +2986,24 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
             setPlaying(false);
             return;
           }
-          /* A stream error gets one silent re-arm under the recovery chain;
-             failing twice in a row is a dead link, so the message shows. */
-          streamFailuresRef.current += 1;
-          if (streamFailuresRef.current <= 2 && shouldPlayRef.current && !userPausedRef.current) {
-            window.setTimeout(() => {
-              if (shouldPlayRef.current && !userPausedRef.current) startStreamRef.current?.();
-            }, 1500);
-            return;
-          }
-          shouldPlayRef.current = false;
-          setPlayerError("This track could not be streamed — try another one.");
-          setPlaying(false);
+          const refresh = refreshStreamRef.current;
+          if (!refresh || !shouldPlayRef.current || userPausedRef.current) return;
+          clearRecovery();
+          void refresh().then(recovered => {
+            if (recovered || refreshStreamRef.current !== refresh || !shouldPlayRef.current || userPausedRef.current) return;
+            // A transient disconnect can also affect the last good source.
+            if (streamFailuresRef.current++ === 0) {
+              window.setTimeout(() => {
+                if (refreshStreamRef.current === refresh && shouldPlayRef.current && !userPausedRef.current) startStreamRef.current?.();
+              }, 1000);
+              return;
+            }
+            shouldPlayRef.current = false;
+            clearRecovery();
+            setPlaying(false);
+            if (navigator.onLine) rememberStreamFailure(current.id);
+            setPlayerError("Audio is unavailable for this recording. Try again later.");
+          });
         }}
       />
     </MusicPlayerContext.Provider>

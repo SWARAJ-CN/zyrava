@@ -248,3 +248,27 @@ test('refreshing Trending Mix changes the selection without losing language vari
   assert.deepEqual(readMixHistory('{}'), []);
   assert.equal(pickFreshTrending(pool.slice(0, 2), pool.map(song => song.id), 10).length, 2);
 });
+
+test('discovery promotes originals, spreads artists and skips unusable sources', () => {
+  const { selectDiscoveryTracks } = loader()('lib/discovery-feed.ts');
+  const sample = (id, title, artist) => ({ ...song(id, title, artist), album: title });
+  const tracks = [
+    sample('remix', 'Kalyani (Remix)', 'Artist A'), sample('1', 'Kalyani', 'Artist A'),
+    sample('2', 'Another song', 'Artist A'), sample('3', 'Other artist', 'Artist B'),
+    { ...sample('4', 'Dead link', 'Artist C'), streamUrl: '' },
+    sample('5', 'Kalyani', 'Artist A, Guest'), sample('6', 'Recent song', 'Artist D'),
+  ];
+  assert.deepEqual(selectDiscoveryTracks(tracks, 3, ['6']).map(s => s.id), ['1', '3', '2']);
+});
+
+test('recovery exhausts distinct encodes before refreshing the exact recording once', async () => {
+  const {createStreamRecovery} = loader()('lib/stream-recovery.ts');
+  let lookups = 0;
+  const next = createStreamRecovery({id:'song1', streamUrl:'https://cdn/320',
+    streamAlternates:['https://cdn/320', 'https://cdn/160', 'https://cdn/96']}, async id => {
+    assert.equal(id,'song1'); lookups++; return ['https://cdn/160','https://cdn/fresh'];
+  });
+  assert.deepEqual(await Promise.all([next(),next()]), ['https://cdn/160','https://cdn/160']);
+  assert.equal(await next(),'https://cdn/96'); assert.equal(lookups,0);
+  assert.equal(await next(),'https://cdn/fresh'); assert.equal(await next(),null); assert.equal(lookups,1);
+});

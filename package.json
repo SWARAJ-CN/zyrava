@@ -14,6 +14,7 @@
     "@internationalized/date": "^3.12.4",
     "@lottiefiles/dotlottie-react": "^0.21.1",
     "@lottiefiles/dotlottie-web": "^0.82.1",
+    "@rapideditor/country-coder": "^6.0.0",
     "@react-aria/ssr": "^3.10.1",
     "@react-aria/utils": "^3.34.1",
     "framer-motion": "^14.6.0",

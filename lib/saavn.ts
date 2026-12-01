@@ -43,6 +43,7 @@ export interface Song {
   imageLarge: string;
   /** Direct playable stream URL from the CDN. */
   streamUrl: string;
+  streamAlternates?: string[];
   /** Canonical JioSaavn page, used for the "open externally" affordance. */
   pageUrl: string;
   /**
@@ -162,6 +163,8 @@ function toSong(raw: Record<string, unknown>): Song | null {
     });
   const streamUrl = pickTier(media, ["320kbps", "160kbps", "96kbps", "48kbps", "12kbps"]);
   if (!streamUrl) return null;
+  const streamAlternates = [...new Set(media.map(tierUrl).reverse())]
+    .filter(url => /^https?:\/\//i.test(url) && url !== streamUrl);
 
   const durationRaw = raw.duration ?? raw.song_duration;
   const duration =
@@ -194,6 +197,7 @@ function toSong(raw: Record<string, unknown>): Song | null {
       imageUrl(raw.image ?? raw.song_image, ["500x500", "150x150"]) ||
       clean(raw.song_image),
     streamUrl,
+    streamAlternates,
     pageUrl: clean(raw.url) || clean(raw.link) || clean(raw.song_link),
   };
 }
@@ -368,6 +372,7 @@ function toDirectSong(raw: Record<string, unknown>): Song | null {
     image,
     imageLarge,
     streamUrl,
+    streamAlternates: encrypted !== streamUrl ? [encrypted] : [],
     pageUrl: clean(raw.perma_url),
   };
   return song.id ? song : null;
