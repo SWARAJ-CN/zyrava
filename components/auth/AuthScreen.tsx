@@ -6,7 +6,7 @@ import { PersonalDedication } from "@/components/PersonalDedication";
 import { matchesPersonalWelcome, forgetPersonalWelcome } from "@/lib/personal-welcome";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Headphones, Mail, Phone } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Headphones, Mail, Phone } from "lucide-react";
 import { ClickButton } from "@/components/ui/ClickButton";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -186,7 +186,6 @@ export function AuthScreen({ mode }: { mode: Mode }) {
   return (
     <main ref={stageRef} data-personal-welcome={personalWelcome || undefined} className="auth-stage">
       <div className="auth-flowers" aria-hidden="true"><i /><i /><i /><i /></div>
-      {isRegister && <Link href="/" className="auth-home"><ArrowLeft className="size-4" aria-hidden /> Back to music</Link>}
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-content">
           <div className={cn("auth-art", isRegister && "auth-art-register")}>
