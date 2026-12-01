@@ -24,6 +24,7 @@ import {
   type RegisterInput,
 } from "@/lib/api";
 
+import { detachPushDevice } from "@/lib/push-notifications";
 import { readPersonalWelcome, subscribePersonalWelcome, rememberPersonalWelcome } from "@/lib/personal-welcome";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
@@ -170,6 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setStatus("anonymous");
     setExpired(true);
+    await detachPushDevice().catch(() => undefined);
     await logoutRequest().catch(() => undefined);
   }, []);
 

@@ -30,21 +30,3 @@ export function createOnlineNoticeGate(selfId: string) {
     },
   };
 }
-
-/** Use the phone's notification tray only with an existing permission grant. */
-export async function showOnlineSystemNotice(): Promise<boolean> {
-  if (!("Notification" in window) || Notification.permission !== "granted") return false;
-  try {
-    const registration = await navigator.serviceWorker?.getRegistration();
-    if (!registration) return false;
-    await registration.showNotification(ONLINE_NOTICE.title, {
-      body: ONLINE_NOTICE.description,
-      icon: "/icons/pwa-192x192.png",
-      badge: "/icons/pwa-192x192.png",
-      tag: "zyrava-community-online",
-      // No identity, email, name or contact details in the payload.
-      data: { action: OPEN_COMMUNITY_MESSAGE },
-    });
-    return true;
-  } catch { return false; }
-}

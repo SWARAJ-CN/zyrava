@@ -10,12 +10,14 @@
  * so the old copies have to go the same way. /icons/* keeps its file names,
  * which is what the version above is for.
  */
+const development = self.location?.search === "?dev";
 const SHELL = "zyrava-shell-v5";
 const ASSETS = "zyrava-assets-v5";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
+      if (development) return;
       // A stamped copy of the shell, so a launched app with no network still
       // opens on its first run rather than staring at a dinosaur.
       try {
@@ -38,7 +40,7 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => key !== SHELL && key !== ASSETS).map((key) => caches.delete(key))
+          keys.filter((key) => key.startsWith("zyrava-") && (development || (key !== SHELL && key !== ASSETS))).map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
@@ -47,7 +49,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return;
+  if (development || request.method !== "GET") return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
@@ -85,9 +87,22 @@ self.addEventListener("fetch", (event) => {
 });
 
 
+self.addEventListener("push", (event) => {
+  let payload;
+  try { payload = event.data?.json(); } catch { /* Use a generic alert for an older payload. */ }
+  const community = ["online", "message", "request"].includes(payload?.kind);
+  event.waitUntil(self.registration.showNotification(payload?.title || "ZYRAVA", {
+    body: payload?.body || "You have a notification from ZYRAVA.",
+    icon: "/icons/pwa-192x192.png",
+    badge: "/icons/pwa-192x192.png",
+    tag: payload?.tag,
+    data: { action: community ? "zyrava:open-community" : "zyrava:open-app" },
+  }));
+});
+
 // Online alerts carry only a generic Community action, never a person's data.
 self.addEventListener("notificationclick", (event) => {
-  if (event.notification.data?.action !== "zyrava:open-community") return;
+  const community = event.notification.data?.action === "zyrava:open-community";
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -95,10 +110,10 @@ self.addEventListener("notificationclick", (event) => {
     if (client) {
       try {
         await client.focus();
-        client.postMessage({ type: "zyrava:open-community" });
+        if (community) client.postMessage({ type: "zyrava:open-community" });
         return;
       } catch { /* If the old window is gone, open the app below. */ }
     }
-    await self.clients.openWindow("/?community=1");
+    await self.clients.openWindow(community ? "/?community=1" : "/");
   })());
 });

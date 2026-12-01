@@ -1,5 +1,6 @@
 "use client";
 
+import { workerUrl } from "@/lib/push-notifications";
 import {
   createContext,
   useCallback,
@@ -105,10 +106,8 @@ function readInstalled(): boolean {
 }
 
 /**
- * Makes the app installable and keeps the offline shell registered. The
- * manifest and icons carry installability on their own; the service worker is
- * only what lets a launched app open without a connection, so it is skipped in
- * development where it would fight the dev server over module caching.
+ * Registers the worker for push delivery and manages the install prompt.
+ * The worker also caches the offline shell in production.
  */
 export function PwaProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<InstallPromptEvent | null>(null);
@@ -129,17 +128,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production") {
-      // A worker left over from an installed build would keep serving its
-      // frozen shell against the dev server — remove it and its caches.
-      navigator.serviceWorker?.getRegistrations().then((regs) => {
-        for (const reg of regs) void reg.unregister();
-      });
-      void caches?.keys().then((keys) => keys.map((key) => caches.delete(key)));
-      return;
-    }
     if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+    navigator.serviceWorker.register(workerUrl, { scope: "/" }).catch(() => {
       /* An unavailable worker costs offline only, never the app itself. */
     });
   }, []);

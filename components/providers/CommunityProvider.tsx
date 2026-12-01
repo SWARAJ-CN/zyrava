@@ -13,7 +13,7 @@ import {
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
 import type { MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE, showOnlineSystemNotice } from "@/lib/community-online-notice";
+import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE } from "@/lib/community-online-notice";
 import { createMessageChime } from "@/lib/message-chime";
 import { mergeMessage, applyReadReceipt, applyMessageChange, removeMessage } from "@/lib/community-messages";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -375,7 +375,6 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
             variant: "info",
             action: { label: "Open Community", onPress: () => openChatActionRef.current() },
           });
-          if (document.hidden) void showOnlineSystemNotice();
         }
         setOnlineIds((current) => {
           const next = new Set(current);

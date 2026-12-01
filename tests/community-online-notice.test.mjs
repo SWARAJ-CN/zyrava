@@ -28,13 +28,17 @@ test('notices are limited across people and each repeated arrival',()=>{
  gate.update('a',false,false,200000);
  assert.equal(gate.update('a',true,false,900001),true);
 });
-test('system notice contains only anonymous copy and a generic action; denied permission stays silent',async()=>{
- const notices=[];
- const ctx={window:{Notification:{}},Notification:{permission:'granted'},navigator:{serviceWorker:{getRegistration:async()=>({showNotification:async(...args)=>notices.push(args)})}}};
- const api=load(ctx);assert.equal(await api.showOnlineSystemNotice(),true);
- assert.equal(notices.length,1);assert.equal(notices[0][0],api.ONLINE_NOTICE.title);
- assert.equal(JSON.stringify(notices[0][1].data),JSON.stringify({action:'zyrava:open-community'}));
- ctx.Notification.permission='denied';assert.equal(await api.showOnlineSystemNotice(),false);assert.equal(notices.length,1);
+test('a push displays the admin message verbatim and opens Community only for community alerts',async()=>{
+ const handlers={},notices=[];
+ const self={addEventListener:(name,fn)=>handlers[name]=fn,registration:{showNotification:async(title,options)=>notices.push({title,...options})}};
+ vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self});
+ for(const kind of ['admin','idle','online','message']){
+   let pending;
+   handlers.push({data:{json:()=>({kind,title:'ZYRAVA',body:'this is the test notification from zyrava team'})},waitUntil:promise=>{pending=promise}});
+   await pending;
+   assert.equal(notices.at(-1).body,'this is the test notification from zyrava team');
+   assert.equal(notices.at(-1).data.action,['message','online'].includes(kind)?'zyrava:open-community':'zyrava:open-app');
+ }
 });
 test('tapping a tray alert focuses the existing player and opens Community without navigating it',async()=>{
  const handlers={};const events=[];

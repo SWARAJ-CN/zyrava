@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { PushSettings } from "./PushSettings";
 import { useEffect, useRef, useState } from "react";
 import { Camera, Check, LockKeyhole, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -162,6 +163,7 @@ export function ProfileSettings() {
           <PrivacyOption label="Hide my public profile" description="Remove me from listener and gift recipient searches." checked={hidePublicProfile} onChange={setHidePublicProfile} />
           <PrivacyOption label="Hide me from public chat" description="Hide me from the People list, online status, and new chat requests. Existing conversations stay available." checked={hideFromChat} onChange={setHideFromChat} />
         </fieldset>
+        <PushSettings />
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-separator px-5 py-4 sm:px-8">
           {settingsError && <p role="alert" className="mr-auto text-sm text-danger-soft-foreground">{settingsError}</p>}
           {settingsSaved && <p role="status" className="mr-auto flex items-center gap-2 text-sm text-brand"><Check className="size-4" aria-hidden />Settings saved.</p>}

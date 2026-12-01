@@ -13,7 +13,7 @@ import { TasteProvider } from "@/components/providers/TasteProvider";
 import { OfflineProvider } from "@/components/providers/OfflineProvider";
 import { PlaybackSessionGuard } from "@/components/providers/PlaybackSessionGuard";
 import { PwaProvider } from "@/components/providers/PwaProvider";
-import { IdleNotifier } from "@/components/providers/IdleNotifier";
+import { PushNotificationsProvider } from "@/components/providers/PushNotificationsProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
 import { ToastProvider } from "@/components/providers/ToastProvider";
 import { CommunityProvider } from "@/components/providers/CommunityProvider";
@@ -131,9 +131,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <I18nProvider initialLocale={locale}>
           <PwaProvider>
             <VisitBeacon />
-            <IdleNotifier />
             <ThemeProvider>
               <AuthProvider>
+                <PushNotificationsProvider>
                 <CustomizationProvider>
                 <GuestLockProvider>
                   <ToastProvider>
@@ -153,6 +153,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                   </ToastProvider>
                 </GuestLockProvider>
                 </CustomizationProvider>
+                </PushNotificationsProvider>
               </AuthProvider>
             </ThemeProvider>
           </PwaProvider>
