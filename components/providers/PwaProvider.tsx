@@ -51,13 +51,12 @@ export function usePwa(): PwaApi {
  * Whether the app itself is running — its own window, icon and lifecycle —
  * rather than a page inside a browser tab. Every engine says it differently.
  */
-function readsAsApp(): boolean {
+const appDisplayModes = "(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)";
+
+export function readsAsApp(): boolean {
   if (typeof window === "undefined") return false;
   if ((window.navigator as Navigator & { standalone?: boolean }).standalone === true) return true;
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    window.matchMedia("(display-mode: minimal-ui)").matches
-  );
+  return !document.fullscreenElement && window.matchMedia(appDisplayModes).matches;
 }
 
 /**
@@ -161,13 +160,13 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       setInstalled(true);
     };
 
-    const standalone = window.matchMedia("(display-mode: standalone)");
+    const appDisplay = window.matchMedia(appDisplayModes);
     const onMode = () => setInstalled(readInstalled());
-    standalone.addEventListener("change", onMode);
+    appDisplay.addEventListener("change", onMode);
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
-      standalone.removeEventListener("change", onMode);
+      appDisplay.removeEventListener("change", onMode);
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
     };

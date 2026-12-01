@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
-import { usePwa } from "@/components/providers/PwaProvider";
+import { readsAsApp, usePwa } from "@/components/providers/PwaProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 
 /** The app gets a moment on screen before it asks anything. */
@@ -165,10 +165,7 @@ function OpenAppModal() {
 
   useEffect(() => {
     if (!installed) return;
-    const app = (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-    const display = window.matchMedia("(display-mode: standalone)").matches
-      || window.matchMedia("(display-mode: minimal-ui)").matches;
-    if (app || display) return;
+    if (readsAsApp()) return;
     let dismissed = false;
     try {
       dismissed = window.sessionStorage.getItem(OPEN_APP_MARK) === "1";

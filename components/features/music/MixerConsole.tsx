@@ -163,7 +163,7 @@ export function MixerConsole() {
       className="fixed inset-0 z-50 overflow-y-auto bg-[radial-gradient(120%_90%_at_50%_0%,#0d1018_0%,#05070b_58%,#020305_100%)]"
     >
       {/* Console head — sticky so the room, the reset and the exit stay put. */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#05070b]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#05070b]/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex w-full max-w-[120rem] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-6 lg:px-8">
           <span
             className={cn(

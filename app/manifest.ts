@@ -1,9 +1,7 @@
 import type { MetadataRoute } from "next";
 
 /**
- * Install manifest. Chrome needs the name, a standalone display, a start_url
- * and both a 192px and a 512px icon before it will offer an install; the
- * maskable copy is the one Android pads into its launcher shape.
+ * The maskable icon lets Android fit the artwork to its launcher shape.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -14,10 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     start_url: "/",
     scope: "/",
-    display: "standalone",
-    /* Where the OS allows it, standalone; the fallbacks keep the app windowed
-       rather than falling all the way back to a plain browser tab. */
-    display_override: ["standalone", "minimal-ui"],
+    display: "fullscreen",
     orientation: "any",
     launch_handler: {
       client_mode: ["focus-existing", "auto"],
