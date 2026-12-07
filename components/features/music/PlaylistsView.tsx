@@ -1,428 +1,182 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
+import Image from "next/image";
+import { ArrowUpRight, Library, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/icons";
-import { ClickButton } from "@/components/ui/ClickButton";
-import { SongRows, SongTableHead } from "@/components/features/music/SongRows";
-import { CollectionHero, RoundPlay } from "@/components/features/music/CollectionHero";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { SongRows, SongTableHead } from "./SongRows";
+import { cataloguePlaylistCover, PlaylistCover, PlaylistCoverCaption, playlistImages } from "./PlaylistCover";
 import { formatRuntime } from "@/lib/format";
-import { useLibrary } from "@/components/providers/LibraryProvider";
+import { useLibrary, type Playlist } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import { cn } from "@/lib/cn";
 import type { Song } from "@/lib/saavn";
 
 interface ApiPlaylist {
   id: string;
   title: string;
-  image: string;
   songCount: number;
   language: string;
 }
 
-interface DetailState {
-  title: string;
-  image: string;
-  songs: Song[];
-  songCount: number;
-  playlistId?: string;
+type Selection = { mine: string } | { catalogue: ApiPlaylist };
+const grid = "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 xl:grid-cols-4";
+const trackCount = (n: number) => n + (n === 1 ? " track" : " tracks");
+
+function Catalogue({ query, onOpen }: { query: string; onOpen: (p: ApiPlaylist) => void }) {
+  const [lists, setLists] = useState<ApiPlaylist[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/music/playlists?q=" + encodeURIComponent(query) + "&limit=8", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Could not load catalogue playlists.");
+        const data = await response.json();
+        if (!controller.signal.aborted) setLists(Array.isArray(data.playlists) ? data.playlists : []);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not load catalogue playlists.");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [query, attempt]);
+
+  return <section aria-labelledby="catalogue-playlists">
+    <h3 id="catalogue-playlists" className="text-xl font-bold tracking-tight sm:text-2xl">Explore playlists</h3>
+    <p className="mb-4 mt-1 break-words text-sm text-muted">Catalogue results for “{query}”</p>
+    {error ? <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-separator p-4">
+      <p role="status" className="text-sm text-muted">{error}</p>
+      <Button variant="secondary" size="sm" onClick={() => { setError(""); setAttempt(n => n + 1); }}>Retry</Button>
+    </div> : !lists ? <div className={grid} aria-busy="true" aria-label="Loading catalogue playlists">
+      {Array.from({ length: 4 }, (_, i) => <div key={i} className="motion-safe:animate-pulse">
+        <div className="aspect-square rounded-2xl bg-surface-secondary" />
+        <div className="mt-3 h-3 w-2/3 rounded bg-surface-secondary" />
+      </div>)}
+    </div> : lists.length ? <div className={grid}>{lists.map(p => (
+      <button key={p.id} type="button" onClick={() => onOpen(p)} aria-label={`Open playlist ${p.title}`}
+        className="group flex min-w-0 flex-col items-stretch rounded-2xl text-start focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
+        <span className="relative overflow-hidden rounded-2xl">
+          <PlaylistCover images={[cataloguePlaylistCover]} sizes="(min-width: 1024px) 20vw, 45vw"
+            className="aspect-square w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.035]" />
+          <span className="absolute top-2 end-2 grid size-8 place-items-center rounded-full bg-black/65 text-white"><ArrowUpRight aria-hidden size={16} /></span>
+          <PlaylistCoverCaption title={p.title} />
+        </span>
+        <span className="mt-1 text-xs text-muted">{trackCount(p.songCount)}{p.language && <> · <span className="capitalize">{p.language}</span></>}</span>
+      </button>
+    ))}</div> : <p className="rounded-2xl bg-surface-secondary p-5 text-sm text-muted">No playlists found for “{query}”. Try another search.</p>}
+  </section>;
+}
+
+function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalogue?: ApiPlaylist; onClose: () => void }) {
+  const { removeFromPlaylist, deletePlaylist } = useLibrary();
+  const { startQueue } = useMusicPlayer();
+  const { toast } = useToast();
+  const [remote, setRemote] = useState<(Partial<ApiPlaylist> & { songs: Song[] }) | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const id = catalogue?.id;
+
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    const path = "/api/music/playlists/" + encodeURIComponent(id);
+    async function load() {
+      try {
+        const res = await fetch(path, { cache: "no-store", signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!data.playlist) throw new Error();
+        if (!controller.signal.aborted) setRemote({ ...data.playlist, songs: data.playlist.songs ?? [] });
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [id, attempt]);
+
+  const title = mine?.name ?? remote?.title ?? catalogue?.title ?? "";
+  const songs = mine?.songs ?? remote?.songs;
+  const covers = catalogue ? [cataloguePlaylistCover] : playlistImages(mine?.songs ?? []);
+  const runtime = songs?.length ? formatRuntime(songs.reduce((sum, s) => sum + (s.duration || 0), 0)) : "";
+  const count = mine?.songs.length ?? remote?.songCount ?? catalogue?.songCount ?? 0;
+  return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{title}</span>}>
+    <div className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
+      <PlaylistCover images={covers} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
+        <p className="mt-1 text-xs text-muted">{trackCount(count)}{runtime && " · " + runtime}</p>
+        {!!songs?.length && <Button className="mt-3" size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>}
+      </div>
+    </div>
+    {failed ? <div className="flex items-center gap-3 py-4"><p role="status" className="text-sm text-muted">Could not load tracks.</p><Button variant="secondary" size="sm" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry</Button></div>
+      : !songs ? <p role="status" className="py-6 text-sm text-muted">Loading tracks…</p>
+      : songs.length ? <div className="playlist-tracks mt-4"><SongTableHead /><SongRows table songs={songs} label={title}
+        onRemove={mine ? song => { removeFromPlaylist(mine.id, song.id); toast({ title: "Removed from playlist", description: song.title }); } : undefined} /></div>
+      : <p className="py-6 text-sm text-muted">{mine ? "Use the + on any track to add it to this playlist." : "This playlist has no playable tracks."}</p>}
+    {mine && <div className="mt-2 border-t border-separator pt-3">
+      {confirmDelete ? <div className="flex flex-wrap items-center gap-2"><p className="w-full text-sm font-medium">Delete “{mine.name}”?</p>
+        <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+        <Button variant="danger" size="sm" onClick={() => { deletePlaylist(mine.id); onClose(); }}>Delete playlist</Button>
+      </div> : <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(true)}><Icon name="trash" className="size-4" />Delete playlist</Button>}
+    </div>}
+  </Modal>;
 }
 
 export function PlaylistsView({ query }: { query: string }) {
-  const { playlists, createPlaylist, deletePlaylist, removeFromPlaylist } = useLibrary();
-  const { startQueue } = useMusicPlayer();
-  const { toast } = useToast();
-
-  const [apiLists, setApiLists] = useState<ApiPlaylist[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<DetailState | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const { playlists, playPlaylist, createPlaylist } = useLibrary();
+  const [selection, setSelection] = useState<Selection | null>(null);
   const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [createError, setCreateError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const frame = requestAnimationFrame(() => {
-      setLoading(true);
-      setError(null);
-      setDetail(null);
-    });
-
-    fetch(`/api/music/playlists?q=${encodeURIComponent(query)}&limit=8`, { cache: "no-store" })
-      .then(async (response) => {
-        const data = (await response.json().catch(() => null)) as
-          | { playlists?: ApiPlaylist[]; error?: string }
-          | null;
-        if (!response.ok) throw new Error(data?.error ?? "Could not load playlists.");
-        return data;
-      })
-      .then((data) => {
-        if (alive) setApiLists(Array.isArray(data?.playlists) ? data.playlists : []);
-      })
-      .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : "Could not load playlists.");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-
-    return () => {
-      alive = false;
-      cancelAnimationFrame(frame);
-    };
-  }, [query]);
-
-  const openApiPlaylist = async (playlist: ApiPlaylist) => {
-    setDetailLoading(true);
-    setDetail(null);
-    try {
-      const response = await fetch(`/api/music/playlists/${playlist.id}`, { cache: "no-store" });
-      const data = (await response.json().catch(() => null)) as
-        | {
-            playlist?: {
-              title: string;
-              image: string;
-              songCount?: number;
-              songs?: Song[];
-            };
-            error?: string;
-          }
-        | null;
-      if (!response.ok || !data?.playlist) {
-        throw new Error(data?.error ?? "Could not open that playlist.");
-      }
-      setDetail({
-        title: data.playlist.title,
-        image: data.playlist.image,
-        songs: data.playlist.songs ?? [],
-        songCount: data.playlist.songCount ?? data.playlist.songs?.length ?? 0,
-      });
-    } catch (cause) {
-      toast({
-        title: cause instanceof Error ? cause.message : "Could not open that playlist.",
-        variant: "error",
-      });
-    } finally {
-      setDetailLoading(false);
-    }
-  };
-
-  const openMine = (id: string) => {
-    const playlist = playlists.find((entry) => entry.id === id);
-    if (!playlist) return;
-    setDetail({
-      title: playlist.name,
-      image: playlist.songs[0]?.image ?? "",
-      songs: playlist.songs,
-      songCount: playlist.songs.length,
-      playlistId: playlist.id,
-    });
-  };
-
-  const removeSong = (song: Song) => {
-    if (!detail?.playlistId) return;
-    removeFromPlaylist(detail.playlistId, song.id);
-    setDetail((current) =>
-      current
-        ? {
-            ...current,
-            songs: current.songs.filter((entry) => entry.id !== song.id),
-            songCount: Math.max(0, current.songCount - 1),
-          }
-        : current
-    );
-    toast({ title: "Removed from playlist", description: song.title });
-  };
-
-  const submitNew = () => {
-    const id = createPlaylist(newName);
-    if (!id) {
-      setCreateError("That name is empty or already used.");
-      return;
-    }
-    setNewName("");
-    setCreateError(null);
-    setCreating(false);
-  };
-
-  const detailRuntime = detail
-    ? formatRuntime(detail.songs.reduce((sum, song) => sum + (song.duration || 0), 0))
-    : "";
-
-  return (
-    <section className="mt-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-brand">
-            Playlists
-          </p>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Your mixes & the catalogue
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm text-muted">
-            Catalogue playlists for <span className="font-medium text-foreground">“{query}”</span>
-            , plus every playlist you have built here.
-          </p>
-        </div>
-        <ClickButton
-          square
-          onClick={() => {
-            setCreating((value) => !value);
-            setCreateError(null);
-          }}
-          className="h-10 gap-2 px-4 text-[12px] font-semibold"
-        >
-          <Icon name="plus" className="size-3.5" />
-          New playlist
-        </ClickButton>
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const mine = selection && "mine" in selection ? playlists.find(p => p.id === selection.mine) : undefined;
+  const catalogue = selection && "catalogue" in selection ? selection.catalogue : undefined;
+  return <section className="mt-6 min-w-0 space-y-8 sm:mt-8">
+    <section className="overflow-hidden rounded-3xl border border-separator bg-surface">
+      <div className="relative isolate flex min-h-52 flex-col items-start justify-end overflow-hidden bg-[#060622] px-5 py-6 text-white sm:min-h-60 sm:px-7 sm:py-8">
+        <picture className="pointer-events-none absolute inset-y-0 end-0 -z-20 w-[90%] sm:w-4/5">
+          <source media="(prefers-reduced-motion: reduce)" srcSet="/playlist-hero.webp" />
+          <Image src="/playlist-hero-loop.webp" unoptimized alt="" fill
+            className="object-cover object-[48%_48%]" />
+        </picture>
+        <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#060622] from-10% via-[#060622]/80 via-38% to-transparent to-80% rtl:bg-gradient-to-l" />
+        <h2 className="max-w-[62%] text-3xl font-bold tracking-tight sm:text-4xl">Your playlists</h2>
+        <p className="mt-2 max-w-[56%] text-sm text-white/90">{playlists.length ? playlists.length + (playlists.length === 1 ? " playlist" : " playlists") : "Save songs together in your first playlist."}</p>
+        <Button className="mt-4" onClick={() => { setName(""); setError(""); setCreating(true); }}><Plus aria-hidden size={17} />New playlist</Button>
       </div>
-
-      {creating ? (
-        <div className="mt-4 rounded-xl border border-separator bg-surface p-3">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-              Playlist name
-            </span>
-            <div className="flex gap-2">
-              <input
-                value={newName}
-                onChange={(event) => {
-                  setNewName(event.target.value);
-                  setCreateError(null);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") submitNew();
-                }}
-                maxLength={40}
-                placeholder="Late-night drive"
-                className="compact-select h-10 min-w-0 flex-1 rounded-lg border border-separator bg-surface-secondary/50 px-3 text-foreground placeholder:text-faint-foreground"
-              />
-              <ClickButton square onClick={submitNew} className="h-10 px-4 text-[12px] font-semibold">
-                Create
-              </ClickButton>
-            </div>
-            {createError ? (
-              <span className="text-[11px] text-danger-soft-foreground">{createError}</span>
-            ) : null}
-          </label>
-        </div>
-      ) : null}
-
-      {playlists.length ? (
-        <div className="mt-6">
-          <h3 className="pb-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
-            Your playlists
-          </h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {playlists.map((playlist) => (
-              <div key={playlist.id} className="group relative">
-                <button
-                  type="button"
-                  onClick={() => openMine(playlist.id)}
-                  className="block w-full text-start"
-                >
-                  <span className="relative block aspect-square overflow-hidden rounded-xl border border-separator bg-[radial-gradient(120%_100%_at_30%_0%,var(--surface-secondary),var(--background))]">
-                    {playlist.songs[0]?.image ? (
-                      <Image
-                        src={playlist.songs[0].image}
-                        alt=""
-                        fill
-                        sizes="(min-width: 1024px) 20vw, 40vw"
-                        className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <Icon
-                        name="list"
-                        className="absolute start-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-faint-foreground"
-                      />
-                    )}
-                    <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
-                    <span className="absolute bottom-2 start-2 text-[10px] font-semibold uppercase tracking-wider text-white/75">
-                      {playlist.songs.length} {playlist.songs.length === 1 ? "track" : "tracks"}
-                    </span>
-                    {/* Spotify's card play button — rests under the tile, lifts
-                        on hover and queues the list without opening it. */}
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute bottom-2 end-2 grid size-10 translate-y-2 place-items-center rounded-full bg-accent text-accent-foreground opacity-0 shadow-pop transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
-                    >
-                      <Icon name="play" size={15} className="fill-current" />
-                    </span>
-                  </span>
-                  <span className="mt-2 block truncate text-sm font-semibold text-foreground">
-                    {playlist.name}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    deletePlaylist(playlist.id);
-                    if (detail?.playlistId === playlist.id) setDetail(null);
-                  }}
-                  aria-label={`Delete playlist ${playlist.name}`}
-                  title="Delete playlist"
-                  className="absolute end-2 top-2 grid size-8 place-items-center rounded-full bg-black/50 text-white/80 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
-                >
-                  <Icon name="trash" className="size-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <p className="mt-6 rounded-xl border border-dashed border-separator px-4 py-6 text-center text-xs text-muted">
-          No playlists yet. Create one above, then add songs with the + on any track.
-        </p>
-      )}
-
-      <div className="mt-9">
-        <div className="flex items-baseline justify-between gap-3 pb-3">
-          <h3 className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
-            From the catalogue
-          </h3>
-          <span className="truncate text-[10px] text-faint-foreground">“{query}”</span>
-        </div>
-
-        {loading ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="animate-pulse">
-                <div className="aspect-square rounded-xl bg-surface-secondary" />
-                <div className="mt-2 h-3 w-3/4 rounded bg-surface-secondary" />
-              </div>
-            ))}
-          </div>
-        ) : error ? (
-          <div className="rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-xs text-warning-soft-foreground">
-            {error} Try another search.
-          </div>
-        ) : apiLists.length ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {apiLists.map((playlist) => (
-              <button
-                key={playlist.id}
-                type="button"
-                onClick={() => openApiPlaylist(playlist)}
-                className="group text-start"
-                aria-label={`Open playlist ${playlist.title}`}
-              >
-                <span className="relative block aspect-square overflow-hidden rounded-xl border border-separator bg-surface-secondary">
-                  {playlist.image ? (
-                    <Image
-                      src={playlist.image}
-                      alt=""
-                      fill
-                      sizes="(min-width: 1024px) 20vw, 40vw"
-                      className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <Icon
-                      name="music"
-                      className="absolute start-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-faint-foreground"
-                    />
-                  )}
-                  <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
-                  <span className="absolute bottom-2 start-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/80">
-                    <Icon name="list" className="size-3" />
-                    {playlist.songCount} tracks
-                  </span>
-                </span>
-                <span className="mt-2 block truncate text-sm font-semibold text-foreground">
-                  {playlist.title}
-                </span>
-                <span className="block truncate text-[11px] capitalize text-muted">
-                  {playlist.language || "playlist"}
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="rounded-xl border border-dashed border-separator px-4 py-8 text-center text-xs text-muted">
-            No catalogue playlists for this search.
-          </p>
-        )}
-      </div>
-
-      {detail || detailLoading ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={detail ? `Playlist ${detail.title}` : "Loading playlist"}
-          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={() => {
-            setDetail(null);
-            setDetailLoading(false);
-          }}
-        >
-          <div
-            className="relative flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-separator bg-surface shadow-pop"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setDetail(null);
-                setDetailLoading(false);
-              }}
-              aria-label="Close playlist"
-              className="absolute end-3 top-3 z-10 grid size-9 place-items-center rounded-full text-muted backdrop-blur transition-colors hover:bg-surface-secondary hover:text-foreground"
-            >
-              <Icon name="x" className="size-4" />
-            </button>
-
-            <CollectionHero
-              flush
-              eyebrow="Playlist"
-              title={detail?.title ?? "Loading…"}
-              image={detail?.image}
-              meta={
-                detail
-                  ? [
-                      `${detail.songCount} ${detail.songCount === 1 ? "song" : "songs"}`,
-                      detailRuntime,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : "Fetching tracks…"
-              }
-            >
-              {detail?.songs.length ? (
-                <RoundPlay
-                  onClick={() => startQueue(detail.songs, detail.title, 0)}
-                  label="Play playlist"
-                >
-                  <Icon name="play" size={18} className="fill-current" />
-                </RoundPlay>
-              ) : null}
-            </CollectionHero>
-
-            <div className={cn("min-h-0 flex-1 overflow-y-auto p-2 sm:p-3", !detail && "grid place-items-center py-16")}>
-              {detail ? (
-                detail.songs.length ? (
-                  <>
-                    <SongTableHead />
-                    <SongRows
-                      songs={detail.songs}
-                      label={detail.title}
-                      onRemove={detail.playlistId ? removeSong : undefined}
-                      table
-                    />
-                  </>
-                ) : (
-                  <p className="px-4 py-10 text-center text-xs text-muted">
-                    This playlist has no playable tracks.
-                  </p>
-                )
-              ) : (
-                <p className="text-xs text-muted">Loading tracks…</p>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {!!playlists.length && <div className="grid gap-2 border-t border-separator p-3 sm:grid-cols-2 sm:p-4">
+        {playlists.map(p => <div key={p.id} className="flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
+          <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open playlist ${p.name}`}
+            className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
+            <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />
+            <span className="min-w-0"><span className="block truncate text-sm font-bold group-hover:text-brand">{p.name}</span>
+              <span className="mt-1 block text-xs text-muted">{trackCount(p.songs.length)}</span></span>
+          </button>
+          {!!p.songs.length && <Button size="icon" variant="secondary" aria-label={`Play playlist ${p.name}`} title={`Play ${p.name}`} onClick={() => playPlaylist(p.id)}><Icon name="play" className="size-4 fill-current" /></Button>}
+        </div>)}
+      </div>}
     </section>
-  );
+    <Catalogue key={query} query={query} onOpen={p => setSelection({ catalogue: p })} />
+    {(mine || catalogue) && <PlaylistDetails key={mine?.id ?? catalogue?.id} mine={mine} catalogue={catalogue} onClose={() => setSelection(null)} />}
+    {creating && <Modal open onClose={() => setCreating(false)} size="sm" title="New playlist">
+      <form className="grid gap-4" onSubmit={event => {
+        event.preventDefault();
+        if (createPlaylist(name)) { setCreating(false); return; }
+        setError(playlists.some(p => p.name.toLowerCase() === name.trim().toLowerCase()) ? "That playlist name is already in use." : "Could not create this playlist.");
+      }}>
+        <label className="grid gap-2 text-sm font-semibold">Playlist name
+          <input autoFocus required maxLength={40} value={name} onChange={event => { setName(event.target.value); setError(""); }}
+            placeholder="Late-night drive" className="w-full rounded-xl border border-separator bg-surface-secondary px-3 py-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-brand" />
+        </label>
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        <Button type="submit" disabled={!name.trim()}><Library aria-hidden size={16} />Create playlist</Button>
+      </form>
+    </Modal>}
+  </section>;
 }

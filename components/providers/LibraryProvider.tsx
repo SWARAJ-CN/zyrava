@@ -10,6 +10,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
+import { PlaylistCover, playlistImages } from "@/components/features/music/PlaylistCover";
 import { Icon } from "@/components/ui/icons";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
@@ -456,92 +459,41 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     >
       {children}
 
-      {pickerSong ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Add to playlist"
-          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
-          onClick={closePicker}
-        >
-          <div
-            className="w-full max-w-sm rounded-xl border border-separator bg-surface p-4 shadow-pop"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground">Add to playlist</p>
-                <p className="truncate pt-0.5 text-xs text-muted">
-                  {pickerSong.title} · {pickerSong.artist}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closePicker}
-                aria-label="Close"
-                className="grid size-8 flex-none place-items-center rounded-lg text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
-              >
-                <Icon name="x" className="size-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 max-h-56 overflow-y-auto">
-              {state.playlists.map((playlist) => {
-                const has = playlist.songs.some((song) => song.id === pickerSong.id);
-                return (
-                  <button
-                    key={playlist.id}
-                    type="button"
-                    disabled={has}
-                    onClick={() => {
-                      addToPlaylist(playlist.id, pickerSong);
-                      setPickerSong(null);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-xs transition-colors",
-                      has
-                        ? "text-faint-foreground"
-                        : "text-foreground hover:bg-surface-secondary"
-                    )}
-                  >
-                    <Icon name="list" className="size-4 flex-none text-muted" />
-                    <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
-                    <span className="flex-none text-[10px] text-faint-foreground">
-                      {has ? "Added" : `${playlist.songs.length}`}
-                    </span>
-                  </button>
-                );
-              })}
-              {!state.playlists.length ? (
-                <p className="px-2 py-3 text-xs text-muted">
-                  No playlists yet — name one below and it is created with this song.
-                </p>
-              ) : null}
-            </div>
-
-            <form onSubmit={submitPlaylist} className="mt-3 flex gap-1.5">
-              <input
-                value={newName}
-                onChange={(event) => {
-                  setNewName(event.target.value);
-                  setNameError(null);
-                }}
-                maxLength={MAX_NAME}
-                placeholder="New playlist name"
-                aria-label="New playlist name"
-                className="compact-select h-9 min-w-0 flex-1 rounded-lg border border-separator bg-surface-secondary/50 px-2.5 text-foreground placeholder:text-faint-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]"
-              />
-              <button
-                type="submit"
-                className="h-9 flex-none rounded-lg bg-accent px-3 text-xs font-semibold text-accent-foreground transition-colors hover:bg-accent-hover"
-              >
-                Create
-              </button>
-            </form>
-            {nameError ? <p className="pt-1.5 text-[11px] text-danger-soft-foreground">{nameError}</p> : null}
+      {pickerSong && <Modal open onClose={closePicker} title="Add to playlist" size="sm">
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl bg-surface-secondary p-3">
+          <PlaylistCover images={pickerSong.image ? [pickerSong.image] : []} sizes="48px" className="size-12 rounded-lg" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{pickerSong.title}</p>
+            <p className="truncate text-xs text-muted">{pickerSong.artist}</p>
           </div>
         </div>
-      ) : null}
+        <div className="my-3 grid max-h-[32dvh] gap-1 overflow-y-auto">
+          {state.playlists.map(playlist => {
+            const has = playlist.songs.some(song => song.id === pickerSong.id);
+            return <button key={playlist.id} type="button" disabled={has}
+              onClick={() => { addToPlaylist(playlist.id, pickerSong); setPickerSong(null); }}
+              className={cn("flex w-full items-center gap-3 rounded-xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand", has ? "text-muted" : "hover:bg-surface-secondary")}>
+              <PlaylistCover images={playlistImages(playlist.songs)} sizes="40px" className="size-10 rounded-lg" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{playlist.name}</span>
+                <span className="block text-xs text-muted">{playlist.songs.length} {playlist.songs.length === 1 ? "track" : "tracks"}</span>
+              </span>
+              {has ? <span className="text-xs text-brand">Added</span> : <Icon name="plus" className="size-4 text-muted" />}
+            </button>;
+          })}
+          {!state.playlists.length && <p className="py-2 text-sm text-muted">Create your first playlist with this song.</p>}
+        </div>
+        <form onSubmit={submitPlaylist} className="border-t border-separator pt-3">
+          <label htmlFor="picker-playlist-name" className="text-sm font-semibold">New playlist name</label>
+          <div className="mt-2 flex gap-2">
+            <input id="picker-playlist-name" value={newName} maxLength={MAX_NAME} placeholder="Late-night drive"
+              onChange={event => { setNewName(event.target.value); setNameError(null); }}
+              className="min-w-0 flex-1 rounded-xl border border-separator bg-surface-secondary px-3 text-base focus-visible:outline-2 focus-visible:outline-brand" />
+            <Button type="submit" disabled={!newName.trim()}>Create</Button>
+          </div>
+          {nameError && <p role="alert" className="mt-1 text-xs text-danger">{nameError}</p>}
+        </form>
+      </Modal>}
     </LibraryContext.Provider>
   );
 }

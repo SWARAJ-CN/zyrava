@@ -148,6 +148,7 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
       /* storage off keeps the asking standing */
     }
     const timer = window.setTimeout(() => {
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
       setReason("browse");
       setLoginOpen(true);
     }, ARRIVE_DELAY);

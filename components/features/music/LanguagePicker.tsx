@@ -22,7 +22,7 @@ export function LanguagePicker({ regions, covers, nowPlaying, onPick, selected }
 
   return (
     <div>
-      <label className="music-language-search flex items-center gap-2 rounded-lg border border-separator bg-surface-secondary px-3">
+      <label className="music-search-field flex items-center gap-2 rounded-lg border border-separator bg-surface-secondary px-3">
         <Icon name="search" className="size-4 shrink-0 text-muted" />
         <input type="search" aria-label="Search music languages" placeholder="Search languages" value={search}
           onChange={event => {

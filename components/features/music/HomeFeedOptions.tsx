@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { MessageSquare, Star } from "lucide-react";
+import { MessageSquare, Share2, Star } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useGuestLock } from "@/components/providers/GuestLockProvider";
+import { ShareAppModal } from "./ShareAppModal";
 import { InstallModal } from "./InstallModal";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -11,10 +13,10 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 type Ad = { id: string; message: string; impression: string };
-type HomeOptions = { ad: Ad | null; round: string | null };
+type HomeOptions = { ad: Ad | null; round: string | null; share: { round: string; artworkVersion: string | null } | null };
 
 function InitialAd({ ad, onEnd }: { ad: Ad; onEnd: () => void }) {
-  const card = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -64,16 +66,18 @@ function InitialAd({ ad, onEnd }: { ad: Ad; onEnd: () => void }) {
     };
   }, [ad.id, ad.impression, onEnd, ready]);
 
-  return <aside ref={card} aria-label="Advertisement" className="mt-4 flex items-center gap-4 overflow-hidden rounded-2xl border border-separator bg-surface p-3 sm:gap-5">
-    <Image src={'/api/home-feed/thumbnail/' + ad.id} alt="" width={112} height={80} loading="eager"
-      className="h-20 w-24 shrink-0 rounded-xl object-cover sm:w-28" onLoad={() => setReady(true)} onError={onEnd} />
-    <div className="min-w-0"><span className="text-xs font-semibold text-muted">Advertisement</span>
-      <p className="mt-1 whitespace-pre-line break-words text-sm font-medium sm:text-base">{ad.message}</p>
+  return <Modal open onClose={onEnd} title="Advertisement" size="sm">
+    <div className="grid gap-3">
+      <div ref={card} className="overflow-hidden rounded-2xl bg-surface-secondary">
+        <Image src={'/api/home-feed/thumbnail/' + ad.id} alt="" width={720} height={480} loading="eager"
+          className="h-[clamp(7rem,26dvh,12rem)] w-full object-contain" onLoad={() => setReady(true)} onError={onEnd} />
+      </div>
+      <p className="whitespace-pre-line break-words text-sm font-medium">{ad.message}</p>
     </div>
-  </aside>;
+  </Modal>;
 }
 
-function FeedbackCard({ round, userId }: { round: string; userId: string }) {
+function FeedbackCard({ round, userId, suspended }: { round: string; userId: string; suspended: boolean }) {
   const dismissKey = 'zyrava:feedback:' + userId + ':' + round;
   const [open, setOpen] = useState(() => {
     try { return !sessionStorage.getItem(dismissKey); } catch { return true; }
@@ -107,7 +111,7 @@ function FeedbackCard({ round, userId }: { round: string; userId: string }) {
       <span className="flex items-center gap-2 font-medium"><MessageSquare className="size-4 text-brand" />How is Zyrava?</span>
       <Button variant="secondary" onClick={() => setOpen(true)}>Give feedback</Button>
     </div>
-    <Modal open={open} onClose={close} title="How is your listening experience?" size="sm">
+    <Modal open={open && !suspended} onClose={close} title="How is your listening experience?" size="sm">
       <form className="grid gap-5" onSubmit={submit}>
         <fieldset><legend className="text-sm font-medium">Your rating</legend>
           <div className="mt-2 flex gap-1">{[1, 2, 3, 4, 5].map(value => <label key={value} className="cursor-pointer">
@@ -129,7 +133,32 @@ function FeedbackCard({ round, userId }: { round: string; userId: string }) {
   </>;
 }
 
+function HomePrompts({ options, userId }: { options: HomeOptions; userId?: string }) {
+  const share = options.share;
+  const dismissKey = share && "zyrava:share:" + (userId ?? "guest") + ":" + share.round;
+  const [shareOpen, setShareOpen] = useState(() => {
+    if (!dismissKey) return false;
+    try { return !sessionStorage.getItem(dismissKey); } catch { return true; }
+  });
+  function closeShare() {
+    setShareOpen(false);
+    if (dismissKey) {
+      try { sessionStorage.setItem(dismissKey, "1"); } catch { /* Keep dismissal in memory. */ }
+    }
+  }
+  return <>
+    {share && <div className="mt-4">
+      <Button variant="secondary" onClick={() => setShareOpen(true)}><Share2 aria-hidden className="size-4" />Share with your friends</Button>
+      {shareOpen && <ShareAppModal artworkVersion={share.artworkVersion} onClose={closeShare} />}
+    </div>}
+    {options.round && userId
+      ? <FeedbackCard key={options.round} round={options.round} userId={userId} suspended={shareOpen} />
+      : !shareOpen && <InstallModal />}
+  </>;
+}
+
 function FeedContent({ userId }: { userId?: string }) {
+  const { loginOpen } = useGuestLock();
   const [options, setOptions] = useState<HomeOptions | null>(null);
   const [adEnded, setAdEnded] = useState(false);
   const endAd = useCallback(() => setAdEnded(true), []);
@@ -142,9 +171,9 @@ function FeedContent({ userId }: { userId?: string }) {
       try {
         const result = await apiFetch<HomeOptions>("/api/home-feed", { auth: !!userId });
         // Returning to the tab refreshes feedback eligibility. Ads only play on arrival.
-        if (current) setOptions(previous => previous ? { ...previous, round: result.round } : result);
+        if (current) setOptions(previous => previous ? { ...result, ad: previous.ad } : result);
       } catch {
-        if (current) setOptions(previous => previous ?? { ad: null, round: null });
+        if (current) setOptions(previous => previous ?? { ad: null, round: null, share: null });
       } finally { pending = false; }
     }
     void refresh();
@@ -156,9 +185,9 @@ function FeedContent({ userId }: { userId?: string }) {
       window.removeEventListener("online", refresh);
     };
   }, [userId]);
-  if (!options) return null;
+  if (!options || (!userId && loginOpen)) return null;
   if (options.ad && !adEnded) return <InitialAd ad={options.ad} onEnd={endAd} />;
-  return options.round && userId ? <FeedbackCard key={options.round} round={options.round} userId={userId} /> : <InstallModal />;
+  return <HomePrompts key={options.share?.round ?? "no-share"} options={options} userId={userId} />;
 }
 
 export function HomeFeedOptions() {

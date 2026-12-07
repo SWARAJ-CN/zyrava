@@ -1,13 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
-import { Icon } from "@/components/ui/icons";
+import { cataloguePlaylistCover, PlaylistCover, PlaylistCoverCaption } from "./PlaylistCover";
 
 interface ApiPlaylist {
   id: string;
   title: string;
-  image: string;
   songCount: number;
 }
 
@@ -61,10 +59,7 @@ export function PlaylistStrip({ query, onOpen }: { query: string; onOpen: () => 
       <div className="scrollbar-none flex gap-3 overflow-x-auto pb-1">
         {loading
           ? Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="w-28 flex-none animate-pulse">
-                <div className="aspect-square rounded-lg bg-surface-secondary" />
-                <div className="mt-2 h-2.5 w-3/4 rounded bg-surface-secondary" />
-              </div>
+              <div key={index} className="aspect-square w-32 flex-none rounded-lg bg-surface-secondary motion-safe:animate-pulse" />
             ))
           : playlists.map((playlist) => (
               <button
@@ -72,30 +67,16 @@ export function PlaylistStrip({ query, onOpen }: { query: string; onOpen: () => 
                 type="button"
                 onClick={onOpen}
                 title={`Open ${playlist.title}`}
-                className="group w-28 flex-none text-start"
+                aria-label={`Open playlist ${playlist.title}`}
+                className="group w-32 flex-none text-start"
               >
                 <span className="relative block aspect-square overflow-hidden rounded-lg border border-separator bg-surface-secondary">
-                  {playlist.image ? (
-                    <Image
-                      src={playlist.image}
-                      alt=""
-                      fill
-                      sizes="112px"
-                      className="object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-                    />
-                  ) : (
-                    <Icon
-                      name="list"
-                      className="absolute start-1/2 top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 text-faint-foreground"
-                    />
-                  )}
-                  <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-                  <span className="absolute bottom-1.5 start-1.5 rounded bg-black/45 px-1.5 py-0.5 text-[9px] font-semibold text-white/80 backdrop-blur">
+                  <PlaylistCover images={[cataloguePlaylistCover]} sizes="128px"
+                    className="size-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.04]" />
+                  <span className="absolute top-1.5 end-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                     {playlist.songCount}
                   </span>
-                </span>
-                <span className="mt-1.5 block truncate text-[11px] font-semibold text-foreground">
-                  {playlist.title}
+                  <PlaylistCoverCaption title={playlist.title} />
                 </span>
               </button>
             ))}

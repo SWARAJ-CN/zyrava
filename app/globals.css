@@ -216,13 +216,13 @@ button,
 }
 
 /* The search icon and input share one focus indicator on their enclosing field. */
-.music-language-search:focus-within {
+.music-search-field:focus-within {
   border-color: transparent;
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.music-language-search input,
-.music-language-search input:focus-visible {
+.music-search-field input,
+.music-search-field input:focus-visible {
   appearance: none;
   border: 0;
   outline: none;
@@ -1521,4 +1521,21 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   }
   .auth-paper::before { content: none; }
   .auth-actions { grid-column: 2; grid-row: 2; }
+}
+
+.playlist-record {
+  background: repeating-radial-gradient(circle at center, #283336 0 1px, #111a1c 2px 5px);
+}
+
+@media (max-width: 640px) {
+  .playlist-tracks .home-song-row {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+    row-gap: 0.25rem;
+  }
+
+  .playlist-tracks .home-song-row > :last-child {
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
 }

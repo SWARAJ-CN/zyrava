@@ -6,7 +6,7 @@ import { Input, Tabs } from "@heroui/react";
 import { MessageBubble } from "./MessageBubble";
 import { MessageActions, ConversationActions } from "./ChatActions";
 import { MessageComposer } from "./MessageComposer";
-import { MoreVertical, Loader2, X } from "lucide-react";
+import { Loader2, MessagesSquare, MoreVertical, UserPlus, Users, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/Button";
@@ -15,7 +15,12 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { useCommunity } from "@/components/providers/CommunityProvider";
 import { type ChatPerson, type MessageItem } from "@/lib/community";
 
-type Rail = "threads" | "people" | "requests";
+const COMMUNITY_TABS = [
+  { id: "threads", label: "Chats", icon: MessagesSquare },
+  { id: "people", label: "People", icon: Users },
+  { id: "requests", label: "Requests", icon: UserPlus },
+] as const;
+type Rail = (typeof COMMUNITY_TABS)[number]["id"];
 
 const ROW =
   "flex w-full items-start gap-3 rounded-2xl px-3 py-3.5 text-start text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent";
@@ -315,7 +320,7 @@ export function ChatPanel() {
         >
           <Tabs selectedKey={rail} onSelectionChange={key => setRail(key as Rail)} className="min-h-0 flex-1 gap-0">
           <Tabs.List aria-label="Community sections" className="community-tabs mx-4 mb-2 mt-4 flex w-auto flex-none self-stretch gap-1 rounded-2xl bg-surface-secondary p-1.5">
-            {(["threads", "people", "requests"] as Rail[]).map((entry) => (
+            {COMMUNITY_TABS.map(({ id: entry, label, icon: TabIcon }) => (
               <Tabs.Tab
                 key={entry}
                 id={entry}
@@ -326,7 +331,10 @@ export function ChatPanel() {
                     : "text-muted hover:bg-background hover:text-foreground"
                 )}
               >
-                {entry === "threads" ? "Chats" : entry === "people" ? "People" : "Requests"}
+                <span title={label} className="inline-flex items-center">
+                  <TabIcon aria-hidden="true" className="size-5" />
+                  <span className="sr-only">{label}</span>
+                </span>
                 {railCounts[entry] ? (
                   <span className="ms-1.5 tabular-nums">{railCounts[entry]}</span>
                 ) : null}
