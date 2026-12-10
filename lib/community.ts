@@ -22,7 +22,7 @@ export interface ChatPerson {
   lastSeenAt: string | null;
   online: boolean;
   /** Only set on the discover list. */
-  relation?: "none" | "incoming" | "outgoing" | "conversation";
+  relation?: "none" | "incoming" | "outgoing" | "direct" | "conversation";
 }
 
 export interface ConversationItem {
@@ -111,6 +111,10 @@ export async function fetchMessages(conversationId: string, before?: string): Pr
 
 export async function sendChatRequest(userId: string): Promise<RequestResult> {
   return apiFetch<RequestResult>("/api/community/request", { method: "POST", body: { userId } });
+}
+
+export function cancelChatRequest(requestId: string) {
+  return apiFetch<{ canceled: boolean }>("/api/community/request/cancel", { method: "POST", body: { requestId } });
 }
 
 export async function respondToRequest(

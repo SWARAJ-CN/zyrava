@@ -29,6 +29,7 @@ export type CommunityEvent =
   | "conversation:read"
   | "request:received"
   | "request:resolved"
+  | "request:canceled"
   | "people:changed"
   | "presence:init"
   | "presence:update"

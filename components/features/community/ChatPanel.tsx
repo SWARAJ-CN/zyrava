@@ -10,10 +10,11 @@ import { Loader2, MessagesSquare, MoreVertical, UserPlus, Users, X } from "lucid
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Feedback";
 import { ImagePreview } from "@/components/ui/ImagePreview";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useCommunity } from "@/components/providers/CommunityProvider";
-import { type ChatPerson, type MessageItem } from "@/lib/community";
+import { type ChatPerson, type MessageItem, type RequestItem } from "@/lib/community";
 
 const COMMUNITY_TABS = [
   { id: "threads", label: "Chats", icon: MessagesSquare },
@@ -24,6 +25,54 @@ type Rail = (typeof COMMUNITY_TABS)[number]["id"];
 
 const ROW =
   "flex w-full items-start gap-3 rounded-2xl px-3 py-3.5 text-start text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent";
+
+const loadingLabels = {
+  threads: "Loading chats",
+  people: "Loading people",
+  incoming: "Loading incoming requests",
+  outgoing: "Loading sent requests",
+};
+
+function ChatListSkeleton({ variant }: { variant: keyof typeof loadingLabels }) {
+  const outgoing = variant === "outgoing";
+  const rows = variant === "incoming" || outgoing ? 2 : 4;
+  return (
+    <div role="status" className="motion-reduce:[&_.skeleton]:animate-none motion-reduce:[&_.skeleton::after]:animate-none">
+      <span className="sr-only">{loadingLabels[variant]}</span>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} aria-hidden="true" className={cn(ROW, "items-center")}>
+          <Skeleton className={outgoing ? "size-2 shrink-0 rounded-full" : "size-11 shrink-0 rounded-2xl"} />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className={cn("h-3", index % 2 ? "w-1/2" : "w-2/3")} />
+            <Skeleton className={outgoing ? "h-2 w-10" : "h-2 w-3/4"} />
+            {variant === "incoming" && <div className="flex gap-2"><Skeleton className="h-7 w-14 rounded-lg" /><Skeleton className="h-7 w-14 rounded-lg" /></div>}
+          </div>
+          {variant !== "incoming" && <Skeleton className={variant === "threads" ? "h-2 w-8" : "h-8 w-16 rounded-lg"} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OutgoingRequest({ request, onCancel }: { request: RequestItem; onCancel: (id: string) => Promise<void> }) {
+  const [canceling, setCanceling] = useState(false);
+  return (
+    <div className={cn(ROW, "items-center text-muted")}>
+      <Presence online={request.user.online} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold text-foreground">{request.user.name}</p>
+        <p className="text-[11px]">Pending</p>
+      </div>
+      <Button variant="outline" size="sm" loading={canceling} aria-label={`Cancel request to ${request.user.name}`}
+        onClick={async () => {
+          setCanceling(true);
+          try { await onCancel(request.id); } finally { setCanceling(false); }
+        }}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
 
 /** The presence dot every list shares, so green means the same thing anywhere. */
 function Presence({ online, size = "md" }: { online: boolean; size?: "sm" | "md" }) {
@@ -98,6 +147,9 @@ export function ChatPanel() {
     closeChat,
     connected,
     loading,
+    inboxLoading,
+    peopleLoading,
+    peopleError,
     error,
     conversations,
     requests,
@@ -116,6 +168,7 @@ export function ChatPanel() {
     sendText,
     retryMessage, changeMessage, clearChat, blockChat, removeContact,
     askToChat,
+    cancelRequest,
     respondTo,
     reportTyping,
     reportTypingStop,
@@ -361,7 +414,12 @@ export function ChatPanel() {
                     className="h-12 w-full rounded-xl border border-dock-line bg-surface-secondary/40 ps-9 pe-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-faint-foreground focus:border-brand"
                   />
                 </label>
-                <SectionTitle>Find your people</SectionTitle>
+                {peopleLoading && (
+                  <>
+                    <SectionTitle>Find your people</SectionTitle>
+                    <ChatListSkeleton variant="people" />
+                  </>
+                )}
                 {people.map((person) => (
                   <div key={person.id} className={cn(ROW, "text-foreground")}>
                     <Avatar person={person} />
@@ -397,13 +455,14 @@ export function ChatPanel() {
                             void askToChat(person.id).finally(() => setAskBusy(null));
                           }}
                         >
-                          Ask to chat
+                          {person.relation === "direct" ? "Message" : "Ask to chat"}
                         </Button>
                       )}
                     </div>
                   </div>
                 ))}
-                {!people.length && !loading ? (
+                {peopleError && <p role="alert" className="px-2.5 py-4 text-sm text-danger">{peopleError}</p>}
+                {!people.length && !peopleLoading && !peopleError ? (
                   <p className="px-2.5 py-6 text-center text-[12px] text-muted">
                     No other listeners here yet. Ask a friend to sign up — the community is only as
                     good as its company.
@@ -416,7 +475,7 @@ export function ChatPanel() {
               <div className="flex flex-col gap-4">
                 <section>
                   <SectionTitle>Waiting for you</SectionTitle>
-                  {requests.incoming.length ? (
+                  {inboxLoading ? <ChatListSkeleton variant="incoming" /> : requests.incoming.length ? (
                     requests.incoming.map((request) => (
                       <div key={request.id} className={cn(ROW, "text-foreground")}>
                         <Avatar person={request.user} />
@@ -450,13 +509,9 @@ export function ChatPanel() {
 
                 <section>
                   <SectionTitle>Asked by you</SectionTitle>
-                  {requests.outgoing.length ? (
+                  {inboxLoading ? <ChatListSkeleton variant="outgoing" /> : requests.outgoing.length ? (
                     requests.outgoing.map((request) => (
-                      <div key={request.id} className={cn(ROW, "text-muted")}>
-                        <Presence online={request.user.online} />
-                        <span className="min-w-0 flex-1 truncate">{request.user.name}</span>
-                        <span className="flex-none text-[11px]">Pending</span>
-                      </div>
+                      <OutgoingRequest key={request.id} request={request} onCancel={cancelRequest} />
                     ))
                   ) : (
                     <p className="px-2.5 py-4 text-[12px]">You have not asked anyone yet.</p>
@@ -473,7 +528,7 @@ export function ChatPanel() {
                 </label>
                 <SectionTitle>Your conversations</SectionTitle>
                 {conversations.length > 0 && !conversations.some((thread) => thread.user.name.toLowerCase().includes(threadQuery.trim().toLowerCase())) ? <p className="px-3 py-6 text-sm text-muted">No chats match “{threadQuery}”.</p> : null}
-                {conversations.length ? (
+                {inboxLoading ? <ChatListSkeleton variant="threads" /> : conversations.length ? (
                   conversations.filter((thread) => thread.user.name.toLowerCase().includes(threadQuery.trim().toLowerCase())).map((thread) => (
                     <Button
                       key={thread.id}
@@ -611,7 +666,7 @@ export function ChatPanel() {
               <p className="max-w-[22rem] text-sm leading-relaxed text-muted">
                 {conversations.length
                   ? "Pick a thread to keep the conversation going."
-                  : "Find a listener on the People tab and ask to chat. Threads open only once both of you say yes."}
+                  : "Choose a listener in People to start a conversation."}
               </p>
               <p className="text-[11px] text-faint-foreground">
                 {onlineIds.size} other {onlineIds.size === 1 ? "listener is" : "listeners are"}

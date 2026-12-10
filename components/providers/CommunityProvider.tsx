@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
+import { ApiError } from "@/lib/api";
 import type { MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE } from "@/lib/community-online-notice";
@@ -28,6 +29,7 @@ import {
   markConversationRead,
   newClientId,
   postMessage,
+  cancelChatRequest,
   respondToRequest,
   sendChatRequest,
   type ChatPerson,
@@ -75,6 +77,9 @@ interface CommunityContextValue {
   badge: number;
   connected: boolean;
   loading: boolean;
+  inboxLoading: boolean;
+  peopleLoading: boolean;
+  peopleError: string | null;
   error: string | null;
   conversations: ConversationItem[];
   requests: { incoming: RequestItem[]; outgoing: RequestItem[] };
@@ -99,6 +104,7 @@ interface CommunityContextValue {
   blockChat: (conversationId: string, blocked: boolean) => Promise<void>;
   retryMessage: (clientId: string) => void;
   askToChat: (userId: string) => Promise<void>;
+  cancelRequest: (requestId: string) => Promise<void>;
   respondTo: (requestId: string, accept: boolean) => Promise<void>;
   reportTyping: () => void;
   reportTypingStop: () => void;
@@ -159,6 +165,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   });
   const [people, setPeople] = useState<ChatPerson[]>([]);
   const [peopleQuery, setPeopleQuery] = useState("");
+  const [peopleResult, setPeopleResult] = useState<{ owner: string; query: string; error: string | null } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const visibilityVersion = useRef<Record<string, number>>({});
   const [messagesByConversation, setMessagesByConversation] = useState<MessageMap>({});
@@ -218,7 +225,9 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   /* Nothing an earlier account read is allowed to render for this one. */
   const viewConversations = ready ? conversations : NO_THREADS;
   const viewRequests = ready ? requests : NO_INBOX;
-  const viewPeople = ready ? people : NO_PEOPLE;
+  const peopleReady = peopleResult !== null && peopleResult.owner === currentId && peopleResult.query === peopleQuery;
+  const viewPeople = peopleReady ? people : NO_PEOPLE;
+  const peopleError = peopleReady ? peopleResult.error : null;
   const viewOnlineIds = ready ? onlineIds : NO_IDS;
   const viewMessageMap = ready ? messagesByConversation : NO_MAP;
   const viewActiveId = ready ? activeId : null;
@@ -319,6 +328,17 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     return threads;
   }, []);
 
+  const removePendingRequest = useCallback((requestId: string) => {
+    threadRevision.current++;
+    setRequests(current => ({
+      incoming: current.incoming.filter(request => request.id !== requestId),
+      outgoing: current.outgoing.filter(request => request.id !== requestId),
+    }));
+    setPeopleRevision(version => version + 1);
+    const owner = userIdRef.current;
+    if (owner && chatOpenRef.current) void refreshThreads(owner).catch(() => undefined);
+  }, [refreshThreads]);
+
   const forgetContact = useCallback((id: string) => {
     threadRevision.current++;
     if (activeIdRef.current === id && window.history.state?.zyravaCommunity?.threadId === id) {
@@ -335,6 +355,16 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     await removeChatContact(id);
     if (owner === userIdRef.current) forgetContact(id);
   }, [forgetContact]);
+
+  const addConversation = useCallback((conversation: ConversationItem) => {
+    setConversations(current => current.some(thread => thread.id === conversation.id) ? current : [conversation, ...current]);
+    const peer = conversation.user.id;
+    setPeople(current => current.map(person => person.id === peer ? { ...person, relation: "conversation" } : person));
+    setRequests(current => ({
+      incoming: current.incoming.filter(request => request.user.id !== peer),
+      outgoing: current.outgoing.filter(request => request.user.id !== peer),
+    }));
+  }, []);
 
   /* ---------- socket wiring ---------- */
 
@@ -452,9 +482,11 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     off.push(
       onCommunityEvent("conversation:new", (payload) => {
         const { conversation } = payload as { conversation: ConversationItem };
-        setConversations((current) =>
-          current.some((thread) => thread.id === conversation.id) ? current : [conversation, ...current]
-        );
+        addConversation(conversation);
+        const owner = userIdRef.current;
+        void fetchSummary().then(summary => {
+          if (owner === userIdRef.current) setRemoteRequests(summary.requests);
+        }).catch(() => undefined);
       })
     );
 
@@ -489,6 +521,11 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       })
     );
 
+    off.push(onCommunityEvent("request:canceled", payload => {
+      const { requestId, recipientId } = payload as { requestId: string; recipientId: string };
+      removePendingRequest(requestId);
+      if (recipientId === userIdRef.current) setRemoteRequests(count => Math.max(0, count - 1));
+    }));
     off.push(
       onCommunityEvent("request:resolved", (payload) => {
         const { requestId, status: next } = payload as { requestId: string; status: string };
@@ -539,7 +576,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       timers.forEach((timer) => window.clearTimeout(timer));
       timers.clear();
     };
-  }, [authenticated, setMessagesFor, toast, receiveReadReceipt, refreshThreads, forgetContact]);
+  }, [authenticated, setMessagesFor, toast, receiveReadReceipt, refreshThreads, forgetContact, removePendingRequest, addConversation]);
 
   /* ---------- connect / resync ---------- */
 
@@ -553,6 +590,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         setConversations([]);
         setRequests(NO_INBOX);
         setPeople([]);
+        setPeopleResult(null);
         setPeopleQuery("");
         setMessagesByConversation(NO_MAP);
         setActiveId(null);
@@ -661,8 +699,14 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     let active = true;
     const timer = window.setTimeout(() => {
       void fetchPeople(peopleQuery).then(rows => {
-        if (active) setPeople(rows);
-      }).catch(() => { if (active) setPeople([]); });
+        if (!active) return;
+        setPeople(rows);
+        setPeopleResult({ owner: currentId, query: peopleQuery, error: null });
+      }).catch((cause: Error) => {
+        if (!active) return;
+        setPeople([]);
+        setPeopleResult({ owner: currentId, query: peopleQuery, error: cause?.message || "Could not load listeners." });
+      });
     }, peopleQuery ? 280 : 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [chatOpen, currentId, peopleQuery, peopleRevision, connected]);
@@ -805,12 +849,15 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const askToChat = useCallback(async (targetId: string) => {
-    const result = await sendChatRequest(targetId);
+    const owner = userIdRef.current;
+    const result = await sendChatRequest(targetId).catch((cause: unknown) => {
+      if (owner === userIdRef.current) toast.error("Could not start chat", cause instanceof Error ? cause.message : "Try again.");
+      return null;
+    });
+    if (!result || owner !== userIdRef.current) return;
     if (result.status === "accepted" && result.conversation) {
       const conversation = result.conversation;
-      setConversations((current) =>
-        current.some((thread) => thread.id === conversation.id) ? current : [conversation, ...current]
-      );
+      addConversation(conversation);
       setPeopleQuery("");
       setPeopleRevision(version => version + 1);
       selectConversation(conversation.id);
@@ -824,12 +871,31 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         ? current
         : { ...current, outgoing: [...current.outgoing, ...(result.request ? [result.request] : [])] }
     );
-    setRemoteRequests((count) => count + 1);
-  }, [selectConversation]);
+  }, [selectConversation, addConversation, toast]);
+
+  const cancelRequest = useCallback(async (requestId: string) => {
+    const owner = userIdRef.current;
+    try {
+      const { canceled } = await cancelChatRequest(requestId);
+      if (owner !== userIdRef.current) return;
+      removePendingRequest(requestId);
+      toast.toast({ title: canceled ? "Request canceled" : "This request is no longer pending." });
+    } catch (cause) {
+      if (owner === userIdRef.current) toast.error("Could not cancel request", cause instanceof Error ? cause.message : "Try again.");
+    }
+  }, [removePendingRequest, toast]);
 
   const respondTo = useCallback(
     async (requestId: string, accept: boolean) => {
-      const result = await respondToRequest(requestId, accept);
+      const owner = userIdRef.current;
+      const result = await respondToRequest(requestId, accept).catch((cause: unknown) => {
+        if (owner === userIdRef.current) {
+          if (cause instanceof ApiError && cause.status === 404) removePendingRequest(requestId);
+          toast.error("Could not answer request", cause instanceof Error ? cause.message : "Try again.");
+        }
+        return null;
+      });
+      if (!result || owner !== userIdRef.current) return;
       setRequests((current) => ({
         ...current,
         incoming: current.incoming.filter((item) => item.id !== requestId),
@@ -845,7 +911,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       }
       setPeopleRevision(version => version + 1);
     },
-    [selectConversation]
+    [selectConversation, removePendingRequest, toast]
   );
 
   const reportTyping = useCallback(() => {
@@ -882,6 +948,9 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       badge,
       connected: ready && connected,
       loading,
+      inboxLoading: loading && !ready,
+      peopleLoading: chatOpen && !peopleReady,
+      peopleError,
       error,
       conversations: viewConversations,
       requests: viewRequests,
@@ -903,6 +972,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       retryMessage,
       changeMessage, clearChat, blockChat, removeContact,
       askToChat,
+      cancelRequest,
       respondTo,
       reportTyping,
       reportTypingStop,
@@ -920,6 +990,8 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       openChat,
       closeChat,
       peopleQuery,
+      peopleReady,
+      peopleError,
       ready,
       retryMessage,
       changeMessage, clearChat, blockChat, removeContact,
@@ -929,6 +1001,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       loadOlder,
       revealMessage,
       askToChat,
+      cancelRequest,
       respondTo,
       reportTyping,
       reportTypingStop,
