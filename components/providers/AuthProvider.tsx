@@ -19,6 +19,8 @@ import {
   logoutRequest,
   refreshSession,
   registerRequest,
+  socialLoginRequest,
+  type SocialLoginInput,
   type AuthUser,
   type ProfileChanges,
   type LoginInput,
@@ -42,6 +44,7 @@ interface AuthContextValue {
   returningPersonalEmail: string | null;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
+  loginSocial: (input: SocialLoginInput) => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (changes: ProfileChanges | { uploadId: string | null }) => Promise<void>;
 }
@@ -159,8 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null); setStatus("anonymous"); setExpired(true);
   }), []);
 
-  const login = useCallback(async (input: LoginInput) => {
-    const nextUser = await loginRequest(input);
+  const finishSignIn = useCallback((nextUser: AuthUser) => {
     rememberPersonalWelcome(nextUser);
     setUser(nextUser);
     setStatus("authenticated");
@@ -168,14 +170,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     rememberDevice();
   }, []);
 
-  const register = useCallback(async (input: RegisterInput) => {
-    const nextUser = await registerRequest(input);
-    rememberPersonalWelcome(nextUser);
-    setUser(nextUser);
-    setStatus("authenticated");
-    setExpired(false);
-    rememberDevice();
-  }, []);
+  const login = useCallback(async (input: LoginInput) => finishSignIn(await loginRequest(input)), [finishSignIn]);
+  const register = useCallback(async (input: RegisterInput) => finishSignIn(await registerRequest(input)), [finishSignIn]);
+  const loginSocial = useCallback(async (input: SocialLoginInput) => finishSignIn(await socialLoginRequest(input)), [finishSignIn]);
 
 
   const logout = useCallback(async () => {
@@ -195,8 +192,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, status, expired, personalExperience, personalThemeEnabled, showXmasUi, returningPersonalEmail, login, register, logout, updateProfile }),
-    [user, status, expired, personalExperience, personalThemeEnabled, showXmasUi, returningPersonalEmail, login, register, logout, updateProfile]
+    () => ({ user, status, expired, personalExperience, personalThemeEnabled, showXmasUi, returningPersonalEmail, login, register, loginSocial, logout, updateProfile }),
+    [user, status, expired, personalExperience, personalThemeEnabled, showXmasUi, returningPersonalEmail, login, register, loginSocial, logout, updateProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

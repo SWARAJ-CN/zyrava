@@ -16,4 +16,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.next({ request: { headers } });
 }
 
-export const config = { matcher: ["/api/auth/login", "/api/auth/register", "/api/auth/refresh"] };
+export const config = { matcher: ["/api/auth/login", "/api/auth/register", "/api/auth/social", "/api/auth/refresh"] };

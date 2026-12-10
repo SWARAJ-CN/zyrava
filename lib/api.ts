@@ -203,6 +203,18 @@ export async function registerRequest(input: RegisterInput): Promise<AuthUser> {
   return session.user;
 }
 
+export interface SocialLoginInput {
+  idToken: string;
+  remember: boolean;
+  currentPassword?: string;
+}
+
+export async function socialLoginRequest(input: SocialLoginInput): Promise<AuthUser> {
+  const session = await apiFetch<SessionPayload>("/api/auth/social", { method: "POST", body: input, auth: false });
+  setAccessToken(session.accessToken);
+  return session.user;
+}
+
 export async function logoutRequest(): Promise<void> {
   try {
     await apiFetch<void>("/api/auth/logout", { method: "POST" });

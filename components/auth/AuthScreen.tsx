@@ -11,6 +11,8 @@ import { ClickButton } from "@/components/ui/ClickButton";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { ApiError } from "@/lib/api";
+import { openGooglePopup, popupErrorMessage } from "@/lib/firebase-sign-in";
+import { GoogleIcon } from "./GoogleIcon";
 import { cn } from "@/lib/cn";
 
 type Mode = "login" | "register";
@@ -40,7 +42,7 @@ function subscribeNextPath(onChange: () => void) {
 
 export function AuthScreen({ mode }: { mode: Mode }) {
   const router = useRouter();
-  const { status, login, register, returningPersonalEmail, showXmasUi } = useAuth();
+  const { status, login, register, loginSocial, returningPersonalEmail, showXmasUi } = useAuth();
   const isRegister = mode === "register";
   // Preserve the destination on auth links without a server/client mismatch.
   const nextPath = useSyncExternalStore(subscribeNextPath, readNextPath, () => "/");
@@ -59,6 +61,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkToken, setLinkToken] = useState<string | null>(null);
   const [capsLock, setCapsLock] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -138,15 +141,41 @@ export function AuthScreen({ mode }: { mode: Mode }) {
     return Object.keys(next).length === 0;
   };
 
+  const continueWithGoogle = async () => {
+    if (busy || status === "loading") return;
+    setBusy(true);
+    setFormError(null);
+    setErrors({});
+    try {
+      const idToken = await openGooglePopup();
+      try {
+        await loginSocial({ idToken, remember });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 428) throw error;
+        setPassword("");
+        setShowPassword(false);
+        setLinkToken(idToken);
+        requestAnimationFrame(() => formRef.current?.querySelector<HTMLInputElement>('[name="password"]')?.focus());
+      }
+    } catch (error) {
+      setFormError(popupErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || status === "loading") return;
     setFormError(null);
-    if (!validate()) return;
+    if (linkToken && !password) { setErrors({ password: "Enter your existing Zyrava password." }); return; }
+    if (!linkToken && !validate()) return;
 
     setBusy(true);
     try {
-      if (isRegister) {
+      if (linkToken) {
+        await loginSocial({ idToken: linkToken, currentPassword: password, remember });
+      } else if (isRegister) {
         await register({
           name: name.trim() || undefined,
           email: method === "email" ? email.trim() : undefined,
@@ -230,7 +259,12 @@ export function AuthScreen({ mode }: { mode: Mode }) {
             <form id="auth-form" ref={formRef} onSubmit={submit} noValidate aria-busy={busy} className="mt-4">
               <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3 border-0 p-0 disabled:opacity-70">
                 <legend className="sr-only">{isRegister ? "Create account" : "Login"} details</legend>
-                {isRegister ? (
+                {linkToken ? (
+                  <div className="text-sm text-muted">
+                    <p>Enter your existing Zyrava password to link Google and keep your library.</p>
+                    <button type="button" className="mt-1 underline" onClick={() => { setLinkToken(null); setPassword(""); setErrors({}); setFormError(null); }}>Use another sign-in method</button>
+                  </div>
+                ) : isRegister ? (
                   <>
                     <div role="group" aria-label="Registration method" data-method={method}
                       className="auth-methods grid grid-cols-2 gap-1 rounded-xl border border-separator bg-surface p-1">
@@ -356,12 +390,12 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                       type={showPassword ? "text" : "password"}
                       value={password}
                       onChange={(event) => { setPassword(event.target.value); clearError("password"); }}
-                      autoComplete={isRegister ? "new-password" : "current-password"}
+                      autoComplete={isRegister && !linkToken ? "new-password" : "current-password"}
                       enterKeyHint="go"
                       onKeyDown={(event) => setCapsLock(event.getModifierState("CapsLock"))}
                       onKeyUp={(event) => setCapsLock(event.getModifierState("CapsLock"))}
                       onBlur={() => setCapsLock(false)}
-                      placeholder={isRegister ? "Password (at least 8 characters)" : "Password"}
+                      placeholder={isRegister && !linkToken ? "Password (at least 8 characters)" : "Password"}
                       className="auth-input w-full pe-12!"
                       name="password"
                           aria-describedby={errors.password ? "auth-password-error" : undefined}
@@ -382,11 +416,20 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                   {capsLock ? <span role="status" className="text-xs text-warning">Caps Lock is on.</span> : null}
                 </label>
 
-                <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs">
-                  <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
-                    className="size-4 accent-brand" />
-                  Remember me for 30 days
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs">
+                    <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
+                      className="size-4 shrink-0 accent-brand" />
+                    Remember me for 30 days
+                  </label>
+                  {!linkToken && (
+                    <button type="button" title="Continue with Google" aria-label="Continue with Google"
+                      disabled={busy || status === "loading"} onClick={() => void continueWithGoogle()}
+                      className="grid size-11 place-items-center rounded-full border border-separator bg-surface transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent">
+                      <GoogleIcon />
+                    </button>
+                  )}
+                </div>
               </fieldset>
 
               {formError ? (
@@ -419,7 +462,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
             <span aria-hidden="true" className={cn("auth-button-art", !showXmasUi && !isRegister && "auth-button-record")}>
               {showXmasUi ? <Snowflake size={21} /> : isRegister && <Headphones size={21} strokeWidth={2.25} />}
             </span>
-            <span>{busy ? (personalWelcome ? "One moment, Baava…" : isRegister ? "Creating your account…" : "Signing you in…") : status === "loading" ? "Checking your session…" : isRegister ? "Create account" : "Login"}</span>
+            <span>{busy ? (personalWelcome ? "One moment, Baava…" : "Signing you in…") : status === "loading" ? "Checking your session…" : linkToken ? "Link account" : isRegister ? "Create account" : "Login"}</span>
             <ArrowRight aria-hidden="true" className="auth-button-arrow" size={18} />
           </ClickButton>
         </div>
