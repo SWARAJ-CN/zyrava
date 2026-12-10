@@ -77,7 +77,7 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
   } else if (selected && songs.length) {
     content = <section aria-label="Station tracks">
       <h3 className="mb-3 text-xl font-bold tracking-tight">Station tracks</h3>
-      <ol className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
+      <ol className="snow-card divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
         {songs.map((song, index) => {
           const active = index === currentIndex;
           const action = active && playing ? "Pause" : active ? "Resume" : "Play";
@@ -107,7 +107,7 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
       {stations.map(station => <li key={station.id} className="min-w-0">
         <button type="button" data-station={station.id} aria-label={"Open station " + station.title}
           onClick={() => { previousStation.current = station.id; onSelect(station); }}
-          className="group flex h-full w-full items-center gap-3 rounded-2xl border border-separator bg-surface p-3 text-start transition-colors hover:border-brand hover:bg-surface-secondary">
+          className="snow-card group flex h-full w-full items-center gap-3 rounded-2xl border border-separator bg-surface p-3 text-start transition-colors hover:border-brand hover:bg-surface-secondary">
           <StationArt station={station} />
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 wrap-anywhere text-base font-bold leading-tight">{station.title}</span>
@@ -123,7 +123,7 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
 
   return <section ref={section} aria-label="Radio" className="mt-5 min-w-0 scroll-mt-4">
     {selected && <Button variant="ghost" size="sm" className="mb-3" onClick={() => onSelect(null)}><ArrowLeft aria-hidden size={16} />Back to stations</Button>}
-    <header className="mb-5 overflow-hidden rounded-3xl bg-linear-to-br from-[#254342] via-[#14312f] to-[#0c2026] text-white">
+    <header className="winter-music-header mb-5 overflow-hidden rounded-3xl bg-linear-to-br from-[#254342] via-[#14312f] to-[#0c2026] text-white">
       <div className="flex flex-wrap items-center gap-4 p-5 sm:gap-6 sm:p-7">
         {selected && <StationArt station={selected} large />}
         <div className="min-w-0 flex-1">

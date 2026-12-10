@@ -117,7 +117,7 @@ function Row({ shelf, onPlay }: {
               aria-label={`Play ${song.title}, ${reason}`}
               className="group w-28 flex-none text-start"
             >
-              <span className="relative block aspect-square overflow-hidden rounded-xl border border-separator bg-surface-secondary">
+              <span className="snow-card relative block aspect-square overflow-hidden rounded-xl border border-separator bg-surface-secondary">
                 {song.imageLarge || song.image ? (
                   <Image
                     src={song.imageLarge || song.image}

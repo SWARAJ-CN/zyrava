@@ -278,6 +278,7 @@ export function ChatPanel() {
       }}
       className="community-dialog fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-background p-0 text-foreground"
     >
+    <div className="winter-sky" aria-hidden="true" />
     <div className="community-shell flex h-full min-h-0 flex-col">
       {/* Head */}
       <header className="community-header flex flex-none items-center gap-3 border-b border-dock-line px-4 py-2 sm:px-6 md:min-h-20 md:py-3">

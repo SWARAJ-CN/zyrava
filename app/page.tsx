@@ -14,6 +14,7 @@ import { Ellipsis, LoaderCircle, MapPin } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Notice, Skeleton } from "@/components/ui/Feedback";
+import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
 import { RegionCarousel } from "@/components/features/music/RegionCarousel";
 import { NowPlayingPanel } from "@/components/features/music/NowPlayingPanel";
@@ -67,14 +68,14 @@ const VIEW_OPTIONS = [
 const DEFAULT_VIEW: ViewMode = "list";
 
 const HOME_TABS = [
-  { value: "songs", label: "Songs" },
-  { value: "playlists", label: "Playlists" },
-  { value: "podcasts", label: "Podcasts" },
-  { value: "artists", label: "Top Artists" },
-  { value: "radio", label: "Radio" },
-  { value: "liked", label: "Liked songs" },
-  { value: "downloads", label: "Downloads" },
-  { value: "offline", label: "Offline" },
+  { value: "songs", motif: "santa", label: "Songs" },
+  { value: "liked", motif: "mitten", label: "Liked songs" },
+  { value: "playlists", motif: "tree", label: "Playlists" },
+  { value: "podcasts", motif: "mic", label: "Podcasts" },
+  { value: "artists", motif: "star", label: "Top Artists" },
+  { value: "radio", motif: "radio", label: "Radio" },
+  { value: "downloads", motif: "stocking", label: "Downloads" },
+  { value: "offline", motif: "cabin", label: "Offline" },
 ] as const;
 
 type HomeTab = (typeof HOME_TABS)[number]["value"];
@@ -116,7 +117,7 @@ export default function MusicPage() {
       }).catch(() => { /* The bundled catalogues remain available offline. */ });
     return () => controller.abort();
   }, []);
-  const { personalThemeEnabled } = useAuth();
+  const { personalThemeEnabled, showXmasUi } = useAuth();
   const { active:customization } = useCustomization();
   const [input, setInput] = useState("");
   const [term, setTerm] = useState<string>(regions[0].label);
@@ -882,7 +883,7 @@ export default function MusicPage() {
       {/* Primary home tabs — everything below switches with them. */}
       <nav
         aria-label="Home sections"
-        className="home-tabs mt-4 grid grid-cols-4 items-center gap-1 sm:flex sm:flex-wrap border-b border-separator pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="home-tabs mt-4 flex min-w-0 max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-separator pb-2 md:flex-wrap md:overflow-visible"
       >
         {HOME_TABS.map((entry) => {
           const active = homeTab === entry.value;
@@ -893,12 +894,12 @@ export default function MusicPage() {
               onClick={() => openTab(entry.value)}
               aria-current={active || undefined}
               className={cn(
-                "relative min-h-11 shrink-0 whitespace-nowrap rounded-full px-1 text-xs font-semibold transition-colors sm:px-3 sm:text-[13px] lg:px-4",
+                "relative min-h-11 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-colors sm:text-[13px] lg:px-4",
                 active ? "bg-accent-soft text-accent-soft-foreground" : "text-muted hover:bg-surface-secondary hover:text-foreground"
               )}
             >
+              {showXmasUi && <ChristmasIcon motif={entry.motif} className="size-6 shrink-0" />}
               {entry.label}
-
             </button>
           );
         })}
@@ -1174,7 +1175,7 @@ export default function MusicPage() {
                     size="icon"
                     onClick={() => playFromPage(songIndex)}
                     aria-label={`Play ${song.title} by ${song.artist}`}
-                    className="relative aspect-square h-auto w-full overflow-hidden rounded-lg p-0 shadow-field transition-transform duration-300 hover:scale-[1.02]"
+                    className="snow-card relative aspect-square h-auto w-full overflow-hidden rounded-lg p-0 shadow-field transition-transform duration-300 hover:scale-[1.02]"
                   >
                     {src ? (
                       <Image

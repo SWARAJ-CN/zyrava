@@ -98,7 +98,7 @@ export function ProfileSettings() {
   const url = photo?.url || user?.avatarUrl;
   return <section aria-labelledby="profile-title" className="w-full min-w-0">
     {cropFile && <ProfilePhotoCropper file={cropFile} onChoose={choose} onCancel={() => setCropFile(null)} />}
-    <header className="mb-6">
+    <header className="winter-profile-header mb-6">
       <p className="text-xs font-medium text-muted">Settings</p>
       <h1 id="profile-title" className="mt-1 text-3xl font-semibold tracking-tight">Your profile</h1>
     </header>

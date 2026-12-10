@@ -22,8 +22,8 @@ function PodcastArtwork({ src, className, sizes }: { src?: string; className: st
 
 function ShowHeader({ show, featured, children }: { show: DiscoveryItem; featured: boolean; children?: ReactNode }) {
   return (
-    <header className="relative isolate flex min-w-0 flex-wrap items-center gap-x-4 gap-y-4 overflow-hidden rounded-3xl bg-[#10292d] p-5 text-white sm:gap-x-7 sm:p-8">
-      <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,#305c58,transparent_65%),linear-gradient(120deg,#173436,#091b23)]" />
+    <header className="snow-card relative isolate flex min-w-0 flex-wrap items-center gap-x-4 gap-y-4 overflow-hidden rounded-3xl bg-[#10292d] p-5 text-white sm:gap-x-7 sm:p-8">
+      <span aria-hidden className="winter-podcast-backdrop pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,#305c58,transparent_65%),linear-gradient(120deg,#173436,#091b23)]" />
       <PodcastArtwork src={show.image} sizes="(max-width: 640px) 80px, 144px" className="size-20 shadow-lg sm:size-36 sm:rounded-2xl" />
       <div className="min-w-0 flex-1">
         {featured && <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#a2edd1]"><Mic aria-hidden size={14} />Featured show</p>}
@@ -70,7 +70,7 @@ export function PodcastView({ selected, onSelect, items, songs, error, loading, 
   } else if (selected && songs.length) {
     content = <section aria-label="Episodes" className="mt-6">
       <h3 className="mb-3 flex items-baseline gap-2 text-xl font-bold">Episodes <span className="text-sm font-normal text-muted">{songs.length}</span></h3>
-      <ol className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
+      <ol className="snow-card divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
         {songs.map((episode, index) => {
           const active = index === currentIndex;
           const Action = active && playing ? Pause : Play;
@@ -114,7 +114,7 @@ export function PodcastView({ selected, onSelect, items, songs, error, loading, 
         {matches.length ? <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {matches.map(show => <li key={show.id} className="min-w-0">
             <button type="button" onClick={() => openShow(show)} aria-label={`View episodes of ${show.title}`}
-              className="group flex h-full min-h-20 w-full items-center gap-3 rounded-2xl border border-separator bg-surface p-2.5 text-start transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">
+              className="snow-card group flex h-full min-h-20 w-full items-center gap-3 rounded-2xl border border-separator bg-surface p-2.5 text-start transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-brand">
               <PodcastArtwork src={show.image} sizes="60px" className="size-14 sm:size-[60px]" />
               <span className="min-w-0 flex-1">
                 <span className="line-clamp-2 wrap-anywhere text-sm font-bold leading-snug">{show.title}</span>

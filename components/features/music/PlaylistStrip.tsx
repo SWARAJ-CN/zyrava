@@ -70,7 +70,7 @@ export function PlaylistStrip({ query, onOpen }: { query: string; onOpen: () => 
                 aria-label={`Open playlist ${playlist.title}`}
                 className="group w-32 flex-none text-start"
               >
-                <span className="relative block aspect-square overflow-hidden rounded-lg border border-separator bg-surface-secondary">
+                <span className="snow-card relative block aspect-square overflow-hidden rounded-lg border border-separator bg-surface-secondary">
                   <PlaylistCover images={[cataloguePlaylistCover]} sizes="128px"
                     className="size-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.04]" />
                   <span className="absolute top-1.5 end-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">

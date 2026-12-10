@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icons";
 import { CollectionHero, OutlineAction, RoundPlay } from "@/components/features/music/CollectionHero";
 import { SongRows, SongTableHead } from "@/components/features/music/SongRows";
 import { useLibrary } from "@/components/providers/LibraryProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -22,6 +23,7 @@ function searchText(value: string): string {
 
 /** The private collection tab — Spotify's Liked Songs screen. */
 export function LikedView() {
+  const { showXmasUi } = useAuth();
   const { liked } = useLibrary();
   const { startQueue, shuffle, toggleShuffle } = useMusicPlayer();
   const { toast } = useToast();
@@ -81,12 +83,13 @@ export function LikedView() {
     : 0;
 
   return (
-    <section className="mt-8">
+    <section className="liked-collection mt-4 md:mt-8">
       <CollectionHero
         eyebrow="Collection"
         title="Liked songs"
         glyph="heart"
         image={liked[0]?.image}
+        banner={showXmasUi ? { src: "/christmas/liked-songs-loop.webp", still: "/christmas/liked-songs.webp" } : undefined}
         meta={`${liked.length} ${liked.length === 1 ? "song" : "songs"}${
           length ? ` · ${length}` : ""
         } · saved to your account`}
@@ -154,7 +157,7 @@ export function LikedView() {
       </CollectionHero>
 
       {saving ? (
-        <div className="mt-3 rounded-xl border border-separator bg-surface px-3 py-2.5">
+        <div className="snow-card mt-3 rounded-xl border border-separator bg-surface px-3 py-2.5">
           <div className="flex items-center justify-between gap-3 text-[11px]">
             <span className="text-muted">
               Saving song {Math.min(saving.done + 1, saving.total)} of {saving.total} on this
@@ -171,7 +174,7 @@ export function LikedView() {
         </div>
       ) : null}
 
-      <div className="mt-4 rounded-xl border border-separator bg-surface p-2 sm:p-3">
+      <div className="snow-card mt-4 rounded-xl border border-separator bg-surface p-2 sm:p-3">
         {query.trim() ? <p role="status" className="px-2 pb-3 pt-1 text-xs text-muted">{filtered.length} of {liked.length} liked songs</p> : null}
         {liked.length ? (
           <>

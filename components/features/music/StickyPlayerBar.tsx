@@ -178,7 +178,7 @@ export function StickyPlayerBar() {
           aria-label={playing ? "Pause" : "Play"}
           onClick={togglePlay}
           className={cn(
-            "grid place-items-center rounded-full bg-foreground text-background transition-transform duration-150 hover:scale-105 active:scale-95",
+            "player-play-button grid place-items-center rounded-full bg-foreground text-background transition-transform duration-150 hover:scale-105 active:scale-95",
             playSize
           )}
         >

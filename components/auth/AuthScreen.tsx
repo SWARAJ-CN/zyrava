@@ -6,7 +6,7 @@ import { PersonalDedication } from "@/components/PersonalDedication";
 import { matchesPersonalWelcome, forgetPersonalWelcome } from "@/lib/personal-welcome";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff, Headphones, Mail, Phone } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Headphones, Mail, Phone, Snowflake } from "lucide-react";
 import { ClickButton } from "@/components/ui/ClickButton";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -40,7 +40,7 @@ function subscribeNextPath(onChange: () => void) {
 
 export function AuthScreen({ mode }: { mode: Mode }) {
   const router = useRouter();
-  const { status, login, register, returningPersonalEmail } = useAuth();
+  const { status, login, register, returningPersonalEmail, showXmasUi } = useAuth();
   const isRegister = mode === "register";
   // Preserve the destination on auth links without a server/client mismatch.
   const nextPath = useSyncExternalStore(subscribeNextPath, readNextPath, () => "/");
@@ -184,12 +184,16 @@ export function AuthScreen({ mode }: { mode: Mode }) {
 
 
   return (
-    <main ref={stageRef} data-personal-welcome={personalWelcome || undefined} className="auth-stage">
+    <main ref={stageRef} data-personal-welcome={personalWelcome || undefined} data-christmas={showXmasUi || undefined}
+      className={cn("auth-stage", showXmasUi && "auth-snowfall")}>
       <div className="auth-flowers" aria-hidden="true"><i /><i /><i /><i /></div>
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-content">
           <div className={cn("auth-art", isRegister && "auth-art-register")}>
-            {isRegister ? (
+            {showXmasUi ? (
+              <Image src="/auth/christmas.webp" width={736} height={552} loading="eager"
+                alt="Santa drives a purple truck full of presents through the snow" />
+            ) : isRegister ? (
               <Image
                 src={method === "phone" ? "/auth/register-phone.jpg" : "/auth/register.webp"}
                 width={method === "phone" ? 1200 : 735}
@@ -412,8 +416,8 @@ export function AuthScreen({ mode }: { mode: Mode }) {
         </div>
         <div className="auth-actions">
           <ClickButton form="auth-form" type="submit" loading={busy} disabled={status === "loading"} className="auth-submit w-full font-bold">
-            <span aria-hidden="true" className={cn("auth-button-art", !isRegister && "auth-button-record")}>
-              {isRegister && <Headphones size={21} strokeWidth={2.25} />}
+            <span aria-hidden="true" className={cn("auth-button-art", !showXmasUi && !isRegister && "auth-button-record")}>
+              {showXmasUi ? <Snowflake size={21} /> : isRegister && <Headphones size={21} strokeWidth={2.25} />}
             </span>
             <span>{busy ? (personalWelcome ? "One moment, Baava…" : isRegister ? "Creating your account…" : "Signing you in…") : status === "loading" ? "Checking your session…" : isRegister ? "Create account" : "Login"}</span>
             <ArrowRight aria-hidden="true" className="auth-button-arrow" size={18} />

@@ -36,6 +36,7 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
       style={{ "--mix-tone": mixed ? "var(--accent)" : region.tone } as CSSProperties}
       custom={direction} variants={slide} initial="enter" animate="center" exit="exit"
       transition={{ duration: reduceMotion ? 0 : 0.65, ease: [0.45, 0, 0.2, 1] }}>
+      <div className="winter-sky" aria-hidden="true" />
       <div className="featured-mix-art" aria-hidden="true">
         <div className="featured-record">
           <div className="featured-record-face">

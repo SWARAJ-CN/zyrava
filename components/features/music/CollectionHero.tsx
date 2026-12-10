@@ -15,6 +15,7 @@ export function CollectionHero({
   title,
   meta,
   image,
+  banner,
   glyph = "list",
   tone = "brand",
   flush = false,
@@ -24,6 +25,7 @@ export function CollectionHero({
   title: string;
   meta: string;
   image?: string;
+  banner?: { src: string; still: string };
   glyph?: "list" | "heart" | "music" | "download";
   tone?: "brand" | "plain";
   /** Bleeds to the container's edges — for headers inside a dialog. */
@@ -33,7 +35,8 @@ export function CollectionHero({
   return (
     <div
       className={cn(
-        "relative overflow-hidden px-4 pb-5 pt-6 sm:px-6",
+        "collection-hero relative overflow-hidden px-4 pb-5 pt-6 sm:px-6",
+        banner && "collection-hero-illustrated",
         flush
           ? "border-b border-separator"
           : "rounded-xl border border-separator",
@@ -42,8 +45,17 @@ export function CollectionHero({
           : "bg-[radial-gradient(120%_100%_at_30%_0%,var(--surface-secondary),var(--surface))]"
       )}
     >
+      {banner && (
+        <>
+          <picture className="collection-hero-banner">
+            <source media="(prefers-reduced-motion: reduce)" srcSet={banner.still} />
+            <Image src={banner.src} alt="" width={600} height={338} unoptimized />
+          </picture>
+          <span className="winter-sky" aria-hidden="true" />
+        </>
+      )}
       <div className="flex items-end gap-4">
-        <span className="relative size-24 flex-none overflow-hidden rounded-lg border border-separator bg-surface-secondary shadow-field sm:size-28">
+        {!banner && <span className="collection-hero-cover relative size-24 flex-none overflow-hidden rounded-lg border border-separator bg-surface-secondary shadow-field sm:size-28">
           {image ? (
             <Image src={image} alt="" fill sizes="112px" className="object-cover" />
           ) : (
@@ -55,7 +67,7 @@ export function CollectionHero({
               )}
             />
           )}
-        </span>
+        </span>}
 
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">

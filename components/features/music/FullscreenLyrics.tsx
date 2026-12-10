@@ -154,6 +154,7 @@ export function FullscreenLyrics({
             <PersonalLyricsAnimation />
           </div>
         ) : null}
+        <div className="winter-sky" />
       </div>
 
       <div className="fullscreen-reader-shell relative flex h-full min-h-0 flex-col px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-10 lg:px-[7vw]">

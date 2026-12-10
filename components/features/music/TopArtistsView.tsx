@@ -74,7 +74,7 @@ export function TopArtistsView({ selected, onSelect, items, songs, loading, erro
   } else if (selected && songs.length) {
     content = <section className="mt-6" aria-label="Popular tracks">
       <h3 className="mb-3 text-xl font-bold tracking-tight">Popular tracks</h3>
-      <ol className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
+      <ol className="snow-card divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
         {songs.map((song, index) => {
           const active = index === activeIndex;
           const action = active && playing ? "Pause" : active ? "Resume" : "Play";
@@ -117,7 +117,7 @@ export function TopArtistsView({ selected, onSelect, items, songs, loading, erro
           return <li key={artist.id} value={rank} className={cn("min-w-0", featured && "col-span-2")}>
             <button type="button" data-artist-id={artist.id} aria-label={`View ${artist.title}, ranked ${rank}`}
               onClick={() => { returnTo.current = artist.id; onSelect(artist); }}
-              className={cn("group relative isolate block w-full overflow-hidden rounded-2xl text-start text-white focus-visible:outline-offset-2",
+              className={cn("snow-card group relative isolate block w-full overflow-hidden rounded-2xl text-start text-white focus-visible:outline-offset-2",
                 featured ? "aspect-[2.1]" : "aspect-square")}>
               <ArtistPortrait artist={artist} sizes={featured ? "(max-width:640px) 92vw, 42vw" : "(max-width:640px) 45vw, 22vw"}
                 className="absolute inset-0 -z-20 text-4xl motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.035]" />
@@ -137,7 +137,7 @@ export function TopArtistsView({ selected, onSelect, items, songs, loading, erro
   return <section ref={section} aria-label="Top Artists" className="mt-5 min-w-0 scroll-mt-4">
     {selected && <>
       <Button variant="ghost" size="sm" className="mb-3" onClick={() => onSelect(null)}><ArrowLeft aria-hidden size={16} />Back to artists</Button>
-      <header className="flex min-w-0 items-center gap-4 rounded-3xl border border-separator bg-linear-to-br from-brand-soft to-surface p-4 sm:gap-6 sm:p-7">
+      <header className="snow-card flex min-w-0 items-center gap-4 rounded-3xl border border-separator bg-linear-to-br from-brand-soft to-surface p-4 sm:gap-6 sm:p-7">
         <ArtistPortrait artist={selected} sizes="(max-width:640px) 80px, 128px" className="relative size-20 shrink-0 rounded-full text-2xl shadow-field sm:size-32 sm:text-4xl" />
         <div className="min-w-0">
           <h2 ref={heading} tabIndex={-1} className="wrap-anywhere text-2xl font-bold leading-tight tracking-tight sm:text-4xl">{selected.title}</h2>

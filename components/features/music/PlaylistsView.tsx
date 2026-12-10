@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { SongRows, SongTableHead } from "./SongRows";
 import { cataloguePlaylistCover, PlaylistCover, PlaylistCoverCaption, playlistImages } from "./PlaylistCover";
 import { formatRuntime } from "@/lib/format";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useLibrary, type Playlist } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -59,7 +60,7 @@ function Catalogue({ query, onOpen }: { query: string; onOpen: (p: ApiPlaylist) 
       </div>)}
     </div> : lists.length ? <div className={grid}>{lists.map(p => (
       <button key={p.id} type="button" onClick={() => onOpen(p)} aria-label={`Open playlist ${p.title}`}
-        className="group flex min-w-0 flex-col items-stretch rounded-2xl text-start focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
+        className="snow-card group flex min-w-0 flex-col items-stretch rounded-2xl text-start focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
         <span className="relative overflow-hidden rounded-2xl">
           <PlaylistCover images={[cataloguePlaylistCover]} sizes="(min-width: 1024px) 20vw, 45vw"
             className="aspect-square w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.035]" />
@@ -107,7 +108,7 @@ function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalo
   const runtime = songs?.length ? formatRuntime(songs.reduce((sum, s) => sum + (s.duration || 0), 0)) : "";
   const count = mine?.songs.length ?? remote?.songCount ?? catalogue?.songCount ?? 0;
   return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{title}</span>}>
-    <div className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
+    <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
       <PlaylistCover images={covers} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
       <div className="min-w-0">
         <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
@@ -130,6 +131,7 @@ function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalo
 }
 
 export function PlaylistsView({ query }: { query: string }) {
+  const { showXmasUi } = useAuth();
   const { playlists, playPlaylist, createPlaylist } = useLibrary();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [creating, setCreating] = useState(false);
@@ -138,20 +140,20 @@ export function PlaylistsView({ query }: { query: string }) {
   const mine = selection && "mine" in selection ? playlists.find(p => p.id === selection.mine) : undefined;
   const catalogue = selection && "catalogue" in selection ? selection.catalogue : undefined;
   return <section className="mt-6 min-w-0 space-y-8 sm:mt-8">
-    <section className="overflow-hidden rounded-3xl border border-separator bg-surface">
-      <div className="relative isolate flex min-h-52 flex-col items-start justify-end overflow-hidden bg-[#060622] px-5 py-6 text-white sm:min-h-60 sm:px-7 sm:py-8">
+    <section className="snow-card overflow-hidden rounded-3xl border border-separator bg-surface">
+      <div className="winter-playlist-header relative isolate flex min-h-52 flex-col items-start justify-end overflow-hidden bg-[#060622] px-5 py-6 text-white sm:min-h-60 sm:px-7 sm:py-8">
         <picture className="pointer-events-none absolute inset-y-0 end-0 -z-20 w-[90%] sm:w-4/5">
-          <source media="(prefers-reduced-motion: reduce)" srcSet="/playlist-hero.webp" />
-          <Image src="/playlist-hero-loop.webp" unoptimized alt="" fill
+          <source media="(prefers-reduced-motion: reduce)" srcSet={showXmasUi ? "/christmas/playlist-santa.webp" : "/playlist-hero.webp"} />
+          <Image src={showXmasUi ? "/christmas/playlist-santa-loop.webp" : "/playlist-hero-loop.webp"} unoptimized alt="" fill
             className="object-cover object-[48%_48%]" />
         </picture>
-        <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#060622] from-10% via-[#060622]/80 via-38% to-transparent to-80% rtl:bg-gradient-to-l" />
+        {!showXmasUi && <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#060622] from-10% via-[#060622]/80 via-38% to-transparent to-80% rtl:bg-gradient-to-l" />}
         <h2 className="max-w-[62%] text-3xl font-bold tracking-tight sm:text-4xl">Your playlists</h2>
-        <p className="mt-2 max-w-[56%] text-sm text-white/90">{playlists.length ? playlists.length + (playlists.length === 1 ? " playlist" : " playlists") : "Save songs together in your first playlist."}</p>
+        <p className="mt-2 max-w-[56%] text-sm opacity-90">{playlists.length ? playlists.length + (playlists.length === 1 ? " playlist" : " playlists") : "Save songs together in your first playlist."}</p>
         <Button className="mt-4" onClick={() => { setName(""); setError(""); setCreating(true); }}><Plus aria-hidden size={17} />New playlist</Button>
       </div>
       {!!playlists.length && <div className="grid gap-2 border-t border-separator p-3 sm:grid-cols-2 sm:p-4">
-        {playlists.map(p => <div key={p.id} className="flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
+        {playlists.map(p => <div key={p.id} className="snow-card flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
           <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open playlist ${p.name}`}
             className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
             <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />

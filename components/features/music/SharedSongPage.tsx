@@ -29,7 +29,7 @@ export function SharedSongPage({ song }: { song: Song | null }) {
       <button type="button" onClick={() => setMobileNavOpen(true)} className="mb-6 flex items-center gap-2 text-sm md:hidden" aria-label="Open navigation"><Icon name="menu" className="size-5" /> ZYRAVA</button>
       {song ? (
         <section className="mx-auto grid max-w-4xl items-center gap-8 py-6 md:grid-cols-2 md:py-16">
-          <div className="relative mx-auto aspect-square w-full max-w-md overflow-hidden rounded-2xl bg-surface-secondary shadow-xl">
+          <div className="snow-card relative mx-auto aspect-square w-full max-w-md overflow-hidden rounded-2xl bg-surface-secondary shadow-xl">
             {song.imageLarge || song.image ? <Image src={song.imageLarge || song.image} alt={song.title} fill priority sizes="(max-width:768px) 90vw, 448px" className="object-cover" /> : <Icon name="music" className="m-auto size-20" />}
           </div>
           <div className="min-w-0">

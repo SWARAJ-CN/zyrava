@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -37,6 +38,7 @@ interface AuthContextValue {
   /** Permanent account restrictions; independent of the appearance toggle. */
   personalExperience: boolean;
   personalThemeEnabled: boolean;
+  showXmasUi: boolean;
   returningPersonalEmail: string | null;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
@@ -79,6 +81,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const personalExperience = status === "authenticated" && user?.experience === "brown-burgundy";
 
   const [appearanceEnabled, setAppearanceEnabled] = useState<boolean | null>(null);
+  const [showXmasUi, setShowXmasUi] = useState(false);
+  const pathname = usePathname();
+  const onAuthPage = pathname === "/login" || pathname === "/register";
   const personalThemeEnabled = personalExperience && appearanceEnabled === true;
   // Never trust a stale welcome hint before the server confirms the switch.
   const returningPersonalEmail = appearanceEnabled === true ? rememberedPersonalEmail : null;
@@ -89,25 +94,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (inFlight) return;
       inFlight = true;
       try {
-        const settings = await apiFetch<{vimithaThemeEnabled:boolean}>("/api/appearance", {auth:false});
-        if (alive && typeof settings.vimithaThemeEnabled === "boolean") {
+        const settings = await apiFetch<{ vimithaThemeEnabled: boolean; showXmasUi: boolean }>("/api/appearance", { auth: false });
+        if (!alive) return;
+        setShowXmasUi(settings.showXmasUi === true);
+        if (typeof settings.vimithaThemeEnabled === "boolean") {
           setAppearanceEnabled(settings.vimithaThemeEnabled);
         }
       } catch { /* Keep the last confirmed state during a transient failure. */ }
       finally { inFlight = false; }
     };
     void load();
-    const relevant = personalExperience || !!rememberedPersonalEmail;
     const onVisible = () => { if (document.visibilityState === "visible") void load(); };
-    const timer = relevant ? window.setInterval(onVisible, 5000) : undefined;
-    if (relevant) { window.addEventListener("focus", onVisible); document.addEventListener("visibilitychange", onVisible); }
+    const timer = window.setInterval(onVisible, 5000);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      if (timer) window.clearInterval(timer);
+      window.clearInterval(timer);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [personalExperience, rememberedPersonalEmail]);
+  }, []);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute("data-christmas-app", showXmasUi && !onAuthPage);
+    return () => { root.removeAttribute("data-christmas-app"); };
+  }, [onAuthPage, showXmasUi]);
 
   // Scope tokens to this signed-in account, including portals; never persist them.
   useLayoutEffect(() => {
@@ -182,8 +195,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, status, expired, personalExperience, personalThemeEnabled, returningPersonalEmail, login, register, logout, updateProfile }),
-    [user, status, expired, personalExperience, personalThemeEnabled, returningPersonalEmail, login, register, logout, updateProfile]
+    () => ({ user, status, expired, personalExperience, personalThemeEnabled, showXmasUi, returningPersonalEmail, login, register, logout, updateProfile }),
+    [user, status, expired, personalExperience, personalThemeEnabled, showXmasUi, returningPersonalEmail, login, register, logout, updateProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

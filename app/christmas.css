@@ -1,0 +1,328 @@
+/* The root switch also reaches native dialogs and portaled menus. */
+:root[data-christmas-app] {
+  --background: light-dark(#f5f4eb, #0e201c);
+  --foreground: light-dark(#1e392f, #f8f1df);
+  --surface: light-dark(#fffdf4, #172f29);
+  --surface-secondary: light-dark(#e8eee2, #203b34);
+  --surface-tertiary: light-dark(#d9e5d6, #2d4a40);
+  --surface-foreground: var(--foreground);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary-foreground: var(--foreground);
+  --overlay: var(--surface);
+  --overlay-foreground: var(--foreground);
+  --muted: light-dark(#506357, #afc5b8);
+  --accent: light-dark(#8d3047, #f3a7ae);
+  --accent-hover: light-dark(#75233b, #ffc1c5);
+  --accent-foreground: light-dark(#fff8ef, #3e1321);
+  --accent-soft: light-dark(#f5e2df, #462a33);
+  --accent-soft-foreground: light-dark(#7d2e43, #ffbdc3);
+  --accent-soft-hover: light-dark(#efd6d3, #54333e);
+  --default: var(--surface-tertiary);
+  --default-foreground: var(--foreground);
+  --field-background: var(--surface);
+  --field-foreground: var(--foreground);
+  --field-placeholder: var(--muted);
+  --separator: light-dark(#cedbcf, #395548);
+  --border: var(--separator);
+  --border-secondary: var(--separator);
+  --border-tertiary: light-dark(#849c89, #647c6c);
+  --field-border: var(--border-tertiary);
+  --field-border-focus: var(--accent);
+  --focus: var(--accent);
+  --link: var(--accent);
+  --segment: var(--surface);
+  --segment-foreground: var(--foreground);
+  --dock-bg: var(--surface);
+  --dock-line: var(--separator);
+  --dock-active: var(--accent-soft);
+  --winter-gold: light-dark(#916a32, #dab87c);
+  --winter-light-string: url("/christmas/lights.svg") repeat-x top left / 156px 18px;
+}
+:root[data-christmas-app][data-theme="light"] { color-scheme: light; }
+:root[data-christmas-app][data-theme="dark"] { color-scheme: dark; }
+
+:root[data-christmas-app] body {
+  background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--winter-gold) 10%, transparent), transparent 44rem),
+    var(--background);
+}
+:root[data-christmas-app] :is(.home-header-standard, .home-glass-header) {
+  padding: 1.55rem clamp(.75rem, 2vw, 1.75rem) .85rem;
+  border: 1px solid var(--separator);
+  border-radius: 1.25rem;
+  background: var(--winter-light-string), var(--surface);
+}
+:root[data-christmas-app] .home-wordmark-backdrop { inset-block-start: .8rem; }
+:root[data-christmas-app] .home-tabs {
+  padding: .35rem;
+  border: 1px solid var(--separator);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+:root[data-christmas-app] .home-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .42rem;
+  padding-inline: .55rem;
+  border-radius: .75rem;
+}
+:root[data-christmas-app] .home-tabs > button[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-soft-foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+:root[data-christmas-app] .featured-slide {
+  background: linear-gradient(90deg, #f6edcf 4%, #f4eccfd9 40%, transparent 73%),
+    url("/christmas/winter-groove.svg") right bottom / cover no-repeat,
+    linear-gradient(110deg, #f6edcf 5%, #d7e2c4 55%, #a9d2be);
+  color: #183c31;
+}
+:root[data-christmas-app] .featured-record-label {
+  background: repeating-conic-gradient(#bc5a63 0 15deg, #f9e8c3 15deg 30deg);
+}
+:root[data-christmas-app] .featured-mix-content button:first-child { background: #224c40; color: #fff6e4; }
+:root[data-christmas-app] .featured-mix-content button:first-child:hover { background: #143d31; }
+:root[data-christmas-app] .sidebar-brand {
+  background: var(--winter-light-string);
+  padding-top: .8rem;
+}
+:root[data-christmas-app] .sidebar-nav-active::before { background: var(--winter-gold); }
+
+.auth-stage[data-christmas] .auth-methods > button,
+:root[data-christmas-app] :is(
+  .home-tabs > button, .sidebar-shell button, .sidebar-shell a, [role="tab"],
+  .customize-navigation > button, .customize-navigation > a, .customize-slot-tabs > button,
+  .support-nav > a, .snow-tab
+) {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline-start: 12%;
+    width: min(35%, 2.25rem);
+    height: .5rem;
+    z-index: 1;
+    background: url("/christmas/tab-snow.svg") left top / contain no-repeat;
+    pointer-events: none;
+  }
+}
+:root[data-christmas-app] :is(.app-card, .sticky-player-card, .collection-hero) {
+  border-color: var(--separator);
+  background-color: var(--surface);
+}
+:root[data-christmas-app] .sticky-player-card {
+  box-shadow: 0 -2px 0 var(--winter-gold), 0 10px 34px #08171138;
+}
+:root[data-christmas-app] .player-play-button {
+  border: 3px solid transparent;
+  background: linear-gradient(#853848, #853848) padding-box,
+    repeating-conic-gradient(#ffe9c9 0 18deg, #bc5765 18deg 36deg) border-box;
+  color: #fff5de;
+}
+:root[data-christmas-app] :is(.community-thread, .collection-hero) {
+  background-image: radial-gradient(circle at 12px 20px, color-mix(in srgb, var(--winter-gold) 20%, transparent) 1px, transparent 1.5px);
+  background-size: 41px 53px;
+}
+:root[data-christmas-app] :is(.community-header, .customize-console-header) {
+  background: var(--winter-light-string), var(--surface);
+  padding-block-start: 1.35rem;
+}
+:root[data-christmas-app] .customize-mobile-menu { background: var(--accent-soft); color: var(--accent-soft-foreground); }
+:root[data-christmas-app] .winter-profile-header {
+  padding: 1.6rem 1.25rem 1rem;
+  border: 1px solid var(--separator);
+  border-radius: 1rem;
+  background: var(--winter-light-string), var(--surface);
+}
+:root[data-christmas-app] .winter-music-header {
+  background: var(--winter-light-string), linear-gradient(120deg, #214b3e, #152c28 60%, #49363a);
+}
+:root[data-christmas-app] .winter-podcast-backdrop { background: var(--winter-light-string), linear-gradient(120deg, #224a3d, #273037 80%); }
+:root[data-christmas-app] .winter-playlist-header {
+  background: #d5ebee;
+  color: #173e38;
+}
+:root[data-christmas-app] .winter-playlist-header picture { width: 59%; }
+:root[data-christmas-app] .winter-playlist-header img {
+  object-fit: contain;
+  object-position: center;
+}
+:root[data-christmas-app] .collection-hero-illustrated {
+  display: grid;
+  isolation: isolate;
+  padding: 0 0 2.75rem;
+  background: #64afb1 url("/christmas/liked-songs-treeline.svg") repeat-x bottom center / auto 2.75rem;
+  --foreground: #101e20;
+  --muted: #163335;
+  --accent: #552332;
+  --accent-foreground: #fff5ec;
+  --accent-soft: #d8eded;
+  --separator: #386465;
+  --surface-secondary: #b1d8d8;
+  --background: #d8eded;
+  --focus: #341720;
+  color: var(--foreground);
+}
+:root[data-christmas-app] .collection-hero-illustrated > .winter-sky { z-index: auto; --flake-color: white; }
+.collection-hero-illustrated > div { position: relative; margin: 0; padding-inline: 1.25rem; }
+.collection-hero-illustrated > div:first-of-type { padding-top: 1rem; }
+.collection-hero-illustrated > div:last-of-type { padding-block: .85rem 1.25rem; }
+.collection-hero-banner { display: block; position: relative; }
+.collection-hero-banner img {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  mask-image: radial-gradient(ellipse 50% 50% at center, black 67%, transparent 100%);
+}
+@media (width < 48rem) {
+  :root[data-christmas-app] .collection-hero-illustrated {
+    grid-template-columns: minmax(0, 1fr) 36%;
+    padding: .75rem 1rem 1.5rem;
+    background-size: auto 1.5rem;
+  }
+  .collection-hero-illustrated > div:first-of-type { grid-area: 1 / 1; padding: 0; }
+  .collection-hero-banner { grid-area: 1 / 2; }
+  .collection-hero-illustrated > div:last-of-type {
+    grid-column: 1 / -1;
+    padding: .5rem 0 0;
+  }
+}
+@media (width >= 48rem) {
+  .collection-hero-illustrated { grid-template-columns: minmax(0, 1fr) 45%; }
+  .collection-hero-banner {
+    grid-area: 1 / 2 / span 2;
+    height: 100%;
+    min-height: 12rem;
+  }
+}
+:root[data-christmas-app] .winter-playlist-header::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 18px;
+  pointer-events: none;
+  background: var(--winter-light-string);
+}
+:root[data-christmas-app] :is(.mixer-console, .fullscreen-reader-dialog:not([data-customized-lyrics])) {
+  background-color: #102720;
+  background-image: radial-gradient(ellipse at top, #28483e, #102720 58%, #0b1714);
+}
+:root[data-christmas-app] .mixer-console > header { background-color: #132e27f2; }
+
+/* Keep snow behind the interface. Fullscreen dialogs paint above the page
+   background, so each has a clipped layer of its own while it is visible. */
+.winter-sky { display: none; }
+:root[data-christmas-app] body { isolation: isolate; }
+:root[data-christmas-app] .winter-sky {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  z-index: -1;
+  pointer-events: none;
+  --flake-color: light-dark(#829fa6, #f4faff);
+}
+:root[data-christmas-app] body > .winter-sky,
+:root[data-christmas-app] .mixer-console > .winter-sky { position: fixed; }
+/* All home tabs share the same viewport-sized backdrop behind the snow. */
+:root[data-christmas-app] body:has(.home-tabs) > .winter-sky {
+  background-color: var(--background);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -4rem;
+    z-index: -1;
+    background:
+      radial-gradient(ellipse at 82% 8%, color-mix(in srgb, var(--winter-gold) 21%, transparent), transparent 65%),
+      radial-gradient(ellipse at 12% 68%, color-mix(in srgb, var(--surface-tertiary) 78%, transparent), transparent 76%);
+    filter: blur(32px);
+  }
+}
+:root[data-christmas-app] .fullscreen-reader-dialog .winter-sky { z-index: auto; }
+:root[data-christmas-app] .featured-slide > .winter-sky { z-index: auto; --flake-color: #fff; }
+:root[data-christmas-app] .sidebar-shell { isolation: isolate; }
+:root[data-christmas-app] dialog .sidebar-shell { position: relative; }
+:root[data-christmas-app] .customize-console { background-color: transparent; }
+:root[data-christmas-app] .community-thread { background-color: transparent; }
+:root[data-christmas-app] .chat-bubble { isolation: isolate; }
+:root[data-christmas-app] .chat-bubble > .winter-sky {
+  border-radius: inherit;
+  --flake-color: currentColor;
+}
+:root[data-christmas-app]:has(.mixer-console, .community-dialog[open], .fullscreen-reader-dialog[open]) body > .winter-sky {
+  display: none;
+}
+.auth-snowfall[data-christmas] .auth-flowers { background-image: none; }
+.auth-snowfall .auth-art { position: relative; overflow: hidden; }
+
+:root[data-christmas-app] .winter-sky::before,
+.auth-snowfall .auth-flowers::before,
+.auth-snowfall .auth-flowers::after,
+.auth-snowfall .auth-art::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  --snow-tile: 176px;
+  inset: calc(-1 * var(--snow-tile)) -12px 0;
+  background-image: radial-gradient(circle at 12% 24%, var(--flake-color, white) 1.2px, transparent 2px),
+    radial-gradient(circle at 74% 59%, var(--flake-color, white) 1.7px, transparent 2.6px),
+    radial-gradient(circle at 38% 83%, var(--flake-color, white) 1px, transparent 1.8px);
+  background-size: var(--snow-tile) var(--snow-tile);
+  opacity: .65;
+}
+.auth-snowfall .auth-flowers::before { --snow-tile: 137px; opacity: .4; }
+:root[data-christmas-app] :is(body, .sidebar-shell, .featured-slide, .chat-bubble) > .winter-sky::before {
+  --snow-tile: 240px;
+  background: var(--flake-color);
+  mask: url("/christmas/snow-crystals.svg") 0 0 / var(--snow-tile) var(--snow-tile) repeat;
+  opacity: .76;
+}
+:root[data-christmas-app] .chat-bubble > .winter-sky::before {
+  --snow-tile: 154px;
+  opacity: .26;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-christmas-app] .winter-sky::before,
+  .auth-snowfall .auth-flowers::before,
+  .auth-snowfall .auth-flowers::after,
+  .auth-snowfall .auth-art::after { animation: winter-snow-fall 8s linear infinite; }
+  .auth-snowfall .auth-flowers::before { animation-duration: 11s; animation-delay: -4s; }
+  .auth-snowfall .auth-art::after { animation-delay: -2s; }
+  :root[data-christmas-app] :is(body, .sidebar-shell, .featured-slide) > .winter-sky::before {
+    animation-duration: 12s;
+  }
+  :root[data-christmas-app] .featured-slide > .winter-sky::before { animation-delay: -5s; }
+}
+@keyframes winter-snow-fall {
+  from { transform: translate(0, 0); }
+  50% { transform: translate(10px, calc(var(--snow-tile) / 2)); }
+  to { transform: translate(0, var(--snow-tile)); }
+}
+
+/* The corner artwork stays at native size as the card grows. It sits within
+   the existing radius so image clipping, focus rings and hit areas still work. */
+.auth-stage[data-christmas] .auth-card,
+:root[data-christmas-app] :is(
+  .snow-card, .card, .app-card, .featured-mix, .collection-hero, .home-header-standard,
+  .home-glass-header, .home-tabs, .home-filters, .winter-profile-header, .winter-music-header,
+  .payment-history-card, .customize-current, .customize-preview, .customize-design-card,
+  .support-card, .sticky-player-card, .modal__dialog
+) {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: 1;
+    pointer-events: none;
+    background: url("/christmas/packed-snow.svg") center / 100% 100% no-repeat;
+  }
+}

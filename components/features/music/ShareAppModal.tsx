@@ -48,7 +48,7 @@ export function ShareAppModal({ artworkVersion, onClose }: {
   return <Modal open onClose={onClose} title="Share with your friends" size="sm">
     <div className="grid gap-3">
       <button type="button" onClick={share} aria-label="Share Zyrava with your friends"
-        className="group flex min-w-0 items-stretch overflow-hidden rounded-2xl bg-[#702da5] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+        className="snow-card group flex min-w-0 items-stretch overflow-hidden rounded-2xl bg-[#702da5] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
         <span className="flex flex-1 flex-col justify-end gap-2 p-4 text-white">
           <span className="text-xs font-bold tracking-widest text-[#e3eb83]">ZYRAVA</span>
           <span className="text-xl font-semibold leading-tight">Listen with me.</span>

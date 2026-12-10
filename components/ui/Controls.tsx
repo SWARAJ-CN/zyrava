@@ -53,7 +53,7 @@ export function SegmentedControl({
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
             className={cn(
-              "flex-none rounded-[calc(var(--radius-field)-3px)] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all duration-200",
+              "snow-tab flex-none rounded-[calc(var(--radius-field)-3px)] px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all duration-200",
               selected
                 ? "bg-surface text-foreground shadow-field"
                 : "text-segment-foreground hover:text-foreground"

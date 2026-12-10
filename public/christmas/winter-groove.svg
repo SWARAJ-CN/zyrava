@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="240" viewBox="0 0 640 240" fill="none">
+  <defs>
+    <g id="pine"><path d="m0 0-10 21h5l-10 18h8l-13 19h40L7 39h8L5 21h5z" fill="currentColor"/><path d="m0 0-6 13 6-3 5 2z" fill="#fff0d1"/></g>
+    <path id="spark" d="M0-5 1.2-1.2 5 0 1.2 1.2 0 5-1.2 1.2-5 0-1.2-1.2z" fill="#fff1d2"/>
+  </defs>
+  <g opacity=".8"><use href="#spark" x="85" y="43"/><use href="#spark" x="287" y="27"/><use href="#spark" x="460" y="73"/><use href="#spark" x="589" y="40"/></g>
+  <path d="M0 201q95-26 170 1c117 48 214-76 324-61 63 9 93 33 146 20v79H0z" fill="#80b0a4"/>
+  <g color="#598c7a"><use href="#pine" transform="translate(382 121) scale(.62)"/><use href="#pine" transform="translate(398 103) scale(.86)"/><use href="#pine" transform="translate(579 107) scale(.9)"/></g>
+  <path d="M0 221c100-29 133 20 247-6s167-65 258-41c45 11 91 11 135 4v62H0z" fill="#bed3ba"/>
+  <g color="#356e5b"><use href="#pine" transform="translate(464 126)"/><use href="#pine" transform="translate(486 149) scale(.65)"/><use href="#pine" transform="translate(621 130)"/></g>
+  <path d="M0 236c145-26 172 22 313-16 157-43 199-14 327-27v47H0z" fill="#ede6c9"/>
+</svg>

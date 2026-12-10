@@ -68,7 +68,7 @@ function InitialAd({ ad, onEnd }: { ad: Ad; onEnd: () => void }) {
 
   return <Modal open onClose={onEnd} title="Advertisement" size="sm">
     <div className="grid gap-3">
-      <div ref={card} className="overflow-hidden rounded-2xl bg-surface-secondary">
+      <div ref={card} className="snow-card overflow-hidden rounded-2xl bg-surface-secondary">
         <Image src={'/api/home-feed/thumbnail/' + ad.id} alt="" width={720} height={480} loading="eager"
           className="h-[clamp(7rem,26dvh,12rem)] w-full object-contain" onLoad={() => setReady(true)} onError={onEnd} />
       </div>
@@ -107,7 +107,7 @@ function FeedbackCard({ round, userId, suspended }: { round: string; userId: str
   }
   if (done) return <p role="status" className="mt-3 text-sm text-muted">{error || "Thanks for sharing your feedback."}</p>;
   return <>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-separator bg-surface p-4">
+    <div className="snow-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-separator bg-surface p-4">
       <span className="flex items-center gap-2 font-medium"><MessageSquare className="size-4 text-brand" />How is Zyrava?</span>
       <Button variant="secondary" onClick={() => setOpen(true)}>Give feedback</Button>
     </div>

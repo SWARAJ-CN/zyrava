@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="50" viewBox="0 0 420 50">
+  <defs>
+    <g id="pine">
+      <path fill="#101b1c" d="M0 0-5 11h3l-7 11h4l-8 12h11v5h4v-5h11L5 22h4L2 11h3Z"/>
+      <path fill="#f4faf6" d="m0 0-3 7 3-1 2 2ZM-5 19l2 1 4-2-4 4h-4Z"/>
+    </g>
+  </defs>
+  <path fill="#afd9d8" d="M0 42q40-7 87 0t95 0q55-12 104 0t90 1q25-4 44-1v8H0Z"/>
+  <use href="#pine" transform="translate(17 11) scale(.87)"/>
+  <use href="#pine" transform="translate(36 23) scale(.56)"/>
+  <use href="#pine" transform="translate(142 34) scale(.27)"/>
+  <use href="#pine" transform="translate(244 20) scale(.66)"/>
+  <use href="#pine" transform="translate(264 4)"/>
+  <use href="#pine" transform="translate(285 25) scale(.53)"/>
+  <use href="#pine" transform="translate(385 29) scale(.42)"/>
+  <path fill="#f1f8f4" d="M0 44q46-5 92 0t94 0q47-7 99-1t90 1q21-1 45 0v6H0Z"/>
+</svg>

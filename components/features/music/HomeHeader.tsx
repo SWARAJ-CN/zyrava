@@ -1,9 +1,11 @@
 "use client";
 
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useCustomization } from "@/components/providers/CustomizationProvider";
 import { CustomizationAnimation } from "@/components/features/customization/CustomizationAnimation";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Controls";
 import { BeatWordmark } from "./BeatWordmark";
@@ -23,10 +25,11 @@ export function HomeHeader({ title, personal, search, getAnalyser, playing, hueS
   onOpenDock: () => void;
 }) {
   const {active}=useCustomization();
+  const { showXmasUi } = useAuth();
   const menu = (
     <button type="button" onClick={onOpenDock} aria-label="Open the dock"
       className="grid size-11 shrink-0 place-items-center rounded-xl border border-separator bg-surface text-foreground shadow-field transition-colors hover:text-brand md:hidden">
-      <Icon name="menu" className="size-5" />
+      {showXmasUi ? <ChristmasIcon motif="santa" className="size-7" /> : <Icon name="menu" className="size-5" />}
     </button>
   );
   if (!personal && active) return (

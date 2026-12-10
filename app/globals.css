@@ -819,7 +819,7 @@ button[type="button"] {
   position: relative; container-type: inline-size;
   padding: 1rem 1.25rem;
 }
-:root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters, .home-tabs, aside[aria-label="Now playing"], aside[aria-label="ZYRAVA dock"], .glass) {
+:root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters, .home-tabs, aside[aria-label="Now playing"], .glass) {
   border: 1px solid var(--home-glass-border);
   background: var(--home-glass);
   box-shadow: var(--home-glass-shadow);
@@ -827,7 +827,11 @@ button[type="button"] {
   -webkit-backdrop-filter: blur(18px) saturate(1.25);
 }
 :root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters) { border-radius: 1.75rem; }
-:root[data-experience="brown-burgundy"] aside[aria-label="ZYRAVA dock"] { border-radius: 0 1.5rem 1.5rem 0; }
+:root[data-experience="brown-burgundy"] aside.sidebar-shell {
+  border: 1px solid var(--home-glass-border);
+  border-radius: 0 1.5rem 1.5rem 0;
+  box-shadow: var(--home-glass-shadow);
+}
 .home-personal-watermark {
   position: absolute; inset: 0; overflow: hidden; border-radius: inherit;
   display: flex; align-items: center; justify-content: flex-end; padding-inline: 1rem;
@@ -890,12 +894,12 @@ button[type="button"] {
   }
 }
 @supports not (backdrop-filter: blur(1px)) {
-  :root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters, .home-tabs, aside[aria-label="Now playing"], aside[aria-label="ZYRAVA dock"], .glass) {
+  :root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters, .home-tabs, aside[aria-label="Now playing"], .glass) {
     background-color: #382521;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters, .home-tabs, aside[aria-label="Now playing"], aside[aria-label="ZYRAVA dock"], .glass) {
+  :root[data-experience="brown-burgundy"] :is(.home-glass-header, .app-card, .home-filters, .home-tabs, aside[aria-label="Now playing"], .glass) {
     background: #382521; backdrop-filter: none; -webkit-backdrop-filter: none;
   }
 }
@@ -930,8 +934,12 @@ button[type="button"] {
 :root[data-customized="true"] body {
   background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%), var(--background);
 }
-:root[data-customized="true"] :is(.customized-home-header,.app-card,.home-filters,.home-tabs,aside[aria-label="Now playing"],aside[aria-label="ZYRAVA dock"],.glass) {
+:root[data-customized="true"] :is(.customized-home-header,.app-card,.home-filters,.home-tabs,aside[aria-label="Now playing"],.glass) {
   background: linear-gradient(140deg,color-mix(in srgb,var(--foreground) 5%,transparent),transparent 55%),var(--surface);
+  border-color: var(--separator);
+  box-shadow: inset 0 1px 0 color-mix(in srgb,var(--foreground) 8%,transparent),0 12px 32px rgb(0 0 0 / 12%);
+}
+:root[data-customized="true"] aside.sidebar-shell {
   border-color: var(--separator);
   box-shadow: inset 0 1px 0 color-mix(in srgb,var(--foreground) 8%,transparent),0 12px 32px rgb(0 0 0 / 12%);
 }
@@ -1307,12 +1315,41 @@ button[type="button"] {
 }
 
 
+@media (width < 48rem) {
+  .liked-collection .collection-hero { padding: .75rem 1rem; }
+  .liked-collection .collection-hero-cover { width: 4rem; height: 4rem; }
+}
+
 /* Sidebar surfaces follow each listener's existing theme. */
 .sidebar-shell {
-  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 4%, var(--dock-bg)) 0%, var(--dock-bg) 45%);
+  background: var(--dock-bg);
   padding-top: env(safe-area-inset-top, 0px);
   margin-left: env(safe-area-inset-left, 0px);
   margin-right: env(safe-area-inset-right, 0px);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar-shell {
+    background:
+      radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
+      color-mix(in srgb, var(--dock-bg) 70%, transparent);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+  }
+  .sidebar-dialog::backdrop {
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar-shell {
+    background: var(--dock-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .sidebar-dialog::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .sidebar-nav-active {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
@@ -1481,7 +1518,31 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
 .auth-card .auth-submit:hover { background: color-mix(in oklab, var(--accent) 88%, white); }
 .auth-card .text-brand { color: var(--accent); }
 
+.auth-stage[data-christmas] {
+  background: radial-gradient(ellipse at top, #205046, #0a211d 72%);
+}
+.auth-stage[data-christmas] .auth-flowers {
+  background-image: radial-gradient(circle at 18px 37px, #d7f0df70 1px, transparent 2px),
+    radial-gradient(circle at 72px 11px, #d7f0df45 1.5px, transparent 2.5px);
+  background-size: 113px 139px, 173px 157px;
+}
+.auth-stage[data-christmas] .auth-flowers i { display: none; }
+.auth-stage[data-christmas] .auth-card {
+  --background: #102a24; --surface: #193a32; --separator: #44665a;
+  --foreground: #fff8e8; --muted: #bbd0c3; --accent: #a4e4be; --accent-foreground: #103528;
+}
+.auth-stage[data-christmas] .auth-art { background: #2fa784; }
+.auth-stage[data-christmas] .auth-art img { object-fit: contain; object-position: center; }
+.auth-stage[data-christmas] .auth-paper::before { content: none; }
+.auth-stage[data-christmas] .auth-paper {
+  padding-top: 1rem;
+  border-top: .25rem solid;
+  border-image: repeating-linear-gradient(120deg, #f8eccd 0 9px, #874568 9px 18px, #275947 18px 27px) 1;
+}
+.auth-stage[data-christmas] .auth-button-art { background: #59344e; color: #fff5dd; }
+
 @media (max-width: 767px), (max-height: 32rem) and (pointer: coarse) {
+  .auth-snowfall .auth-flowers { display: none; }
   :root:has(.auth-stage) { scrollbar-gutter: auto; }
   .auth-stage {
     position: fixed; inset-inline: 0; top: var(--auth-visible-top, 0);

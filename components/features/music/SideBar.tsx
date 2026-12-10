@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
 import { AnimatePresence, motion } from "framer-motion";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -156,7 +157,7 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
     getGraphInfo,
   } = useMusicPlayer();
   const { resolved, toggle } = useTheme();
-  const { user, status: authStatus, personalExperience, personalThemeEnabled } = useAuth();
+  const { user, status: authStatus, personalExperience, personalThemeEnabled, showXmasUi } = useAuth();
   const { requireAuth } = useGuestLock();
   const { canInstall, install } = usePwa();
   const accountName = user?.name ?? user?.email ?? user?.phone ?? "Account";
@@ -233,7 +234,7 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
         {wide ? (
           <>
             <span className="grid size-10 flex-none place-items-center rounded-2xl bg-accent text-accent-foreground shadow-sm">
-              <Icon name="music" className="size-4" strokeWidth={2.2} />
+              {showXmasUi ? <ChristmasIcon motif="santa" className="size-7" /> : <Icon name="music" className="size-4" strokeWidth={2.2} />}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-extrabold leading-none tracking-[0.14em] text-foreground">
@@ -255,7 +256,7 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
             aria-label="Expand dock (M)"
             className="grid size-9 place-items-center rounded-[0.6rem] bg-accent text-accent-foreground transition-transform active:scale-95"
           >
-            <Icon name="music" className="size-4" strokeWidth={2.2} />
+            {showXmasUi ? <ChristmasIcon motif="santa" className="size-7" /> : <Icon name="music" className="size-4" strokeWidth={2.2} />}
           </button>
         )}
       </div>
@@ -1008,6 +1009,7 @@ export function SideBar() {
           sidebarWide ? "w-[var(--dock-wide)]" : "w-[var(--dock-rail)]"
         )}
       >
+        <div className="winter-sky" aria-hidden="true" />
         {/* The body cross-fades over the width spring (class re-triggered by
             the effect below), so the rail reads as one body easing wide. */}
         <div ref={morphRef} className="dock-morph">
@@ -1022,7 +1024,7 @@ export function SideBar() {
         onClick={(event) => {
           if (event.target === event.currentTarget) setMobileNavOpen(false);
         }}
-        className="fixed inset-0 z-50 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-black/60 backdrop:backdrop-blur-sm md:hidden"
+        className="sidebar-dialog fixed inset-0 z-50 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-black/45 md:hidden"
       >
         <AnimatePresence>
           {mobileNavOpen ? (
@@ -1034,6 +1036,7 @@ export function SideBar() {
               className="sidebar-shell flex h-full w-[min(21rem,88vw)] flex-col rounded-e-3xl border-e border-dock-line bg-dock shadow-pop"
               style={{ paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
             >
+              <div className="winter-sky" aria-hidden="true" />
               <DockBody wide mobile onSignOut={requestLogout} />
             </motion.div>
           ) : null}

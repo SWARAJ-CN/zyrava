@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import "./christmas.css";
 import { InlineScript } from "@/components/InlineScript";
 import { VisitBeacon } from "@/components/VisitBeacon";
 import { CustomizationProvider } from "@/components/providers/CustomizationProvider";
@@ -128,6 +129,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <InlineScript html={themeScript} />
       </head>
       <body className="min-h-full bg-background text-foreground">
+        <div className="winter-sky" aria-hidden="true" />
         <I18nProvider initialLocale={locale}>
           <PwaProvider>
             <VisitBeacon />

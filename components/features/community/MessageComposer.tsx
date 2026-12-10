@@ -8,6 +8,8 @@ import { AttachmentPicker } from "./AttachmentPicker";
 import { AudioMessagePlayer } from "./AudioMessagePlayer";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { Button } from "@/components/ui/Button";
+import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { focusMedia } from "@/lib/media-focus";
 import { discardMedia, uploadMedia, validateFile, type MediaAttachment } from "@/lib/media";
 import { MAX_CHAT_MESSAGE, type MessageItem } from "@/lib/community";
@@ -23,6 +25,7 @@ export function MessageComposer({ conversationId, name, draft, setDraft, onSend,
   onSend: (text: string, attachment?: MediaAttachment) => Promise<boolean>; onTyping: () => void; onStopTyping: () => void;
   reply?: MessageItem | null; onCancelReply?: () => void;
 }) {
+  const { showXmasUi } = useAuth();
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null);
   const attachmentButton = useRef<HTMLButtonElement>(null);
   const [palette, setPalette] = useState<"Emoji" | "Stickers" | null>(null);
@@ -101,7 +104,7 @@ export function MessageComposer({ conversationId, name, draft, setDraft, onSend,
     {palette && !recording ? <div className="mb-2 rounded-xl border border-dock-line bg-surface p-2">
       <div className="mb-2 flex items-center gap-1">
         {(["Emoji", "Stickers"] as const).map(tab => <button type="button" key={tab} aria-pressed={palette === tab}
-          className="min-h-10 rounded-full px-3 text-sm font-semibold aria-pressed:bg-accent-soft" onClick={() => setPalette(tab)}>{tab}</button>)}
+          className="snow-tab min-h-10 rounded-full px-3 text-sm font-semibold aria-pressed:bg-accent-soft" onClick={() => setPalette(tab)}>{tab}</button>)}
         <button type="button" className="ms-auto grid size-10 place-items-center" aria-label="Close picker" onClick={() => setPalette(null)}><X className="size-4" /></button>
       </div>
       {palette === "Emoji" ? <ChatEmojiPicker disabled={sending} onPick={insertEmoji} /> : (
@@ -117,7 +120,7 @@ export function MessageComposer({ conversationId, name, draft, setDraft, onSend,
     <div className="flex items-end gap-1 sm:gap-2">
       {!recording && <Button variant="ghost" size="icon" disabled={sending} aria-label="Emoji and stickers" aria-expanded={!!palette}
         onClick={() => { setPickerAnchor(null); setPalette(palette ? null : "Emoji"); }} className="size-10 shrink-0 rounded-xl">
-        <Smile className="size-5" />
+        {showXmasUi ? <ChristmasIcon motif="gift" className="size-6" /> : <Smile className="size-5" />}
       </Button>}
       <Button ref={attachmentButton} variant="ghost" size="icon" hidden={recording} disabled={sending} onClick={() => { setPalette(null); setPickerAnchor(current => current ? null : attachmentButton.current); }} aria-haspopup="dialog" aria-expanded={!!pickerAnchor} aria-label="Attach image, video or audio" title="Attach image, video or audio" className={`${recording ? "hidden" : ""} size-11 shrink-0 rounded-xl text-muted hover:bg-surface-secondary hover:text-foreground`}><Paperclip className="size-5" /></Button>
       <TextArea ref={textarea} value={draft} rows={1} hidden={recording} disabled={sending} maxLength={MAX_CHAT_MESSAGE} aria-label={`Message to ${name}`} placeholder={selected ? "Add a caption…" : "Write a message…"}

@@ -67,7 +67,7 @@ export function NowPlayingTabs({
             aria-pressed={tab === option}
             onClick={() => onTab(option)}
             className={cn(
-              "flex h-8 cursor-pointer items-center justify-center rounded-lg text-[11px] font-semibold transition-colors",
+              "snow-tab flex h-8 cursor-pointer items-center justify-center rounded-lg text-[11px] font-semibold transition-colors",
               tab === option
                 ? "bg-accent text-accent-foreground"
                 : "text-muted hover:text-foreground"
