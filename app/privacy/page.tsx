@@ -1,0 +1,58 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import Link from "next/link";
+import styles from "./Privacy.module.css";
+import { ArrowLeft } from "lucide-react";
+import { ZyravaCredit } from "@/components/features/settings/AboutSettings";
+
+export const metadata: Metadata = { title: "Privacy Policy" };
+
+const sections = [
+  {
+    title: "Your account and devices",
+    text: "When you create an account, Zyrava stores your name, email address or phone number, and any profile photo you choose. If you use a password, we store a protected version to check it when you sign in. If you sign in through another service, we use the profile details it shares with us. We save sign-in information on your device so you can stay signed in. Your device list shows when you signed in and which device and browser you used. The map estimates your location from your internet address.",
+  },
+  {
+    title: "Listening and discovery",
+    text: "Zyrava uses your plays, skips, searches, likes and playlists to keep your library up to date and recommend music. Your device saves your preferences, a copy of your library details and any music you download for offline listening. When you paste a music or social link, we use it to find the track. If you turn on regional tracks, we ask for permission to use your location to find music from your region.",
+  },
+  {
+    title: "Chat, feedback and notifications",
+    text: "Zyrava stores chat requests, messages and attachments so the people you chat with can receive them. A service provider stores the files you upload so recipients can open them. When you send feedback, the Zyrava team can see your rating and message along with your name and email. If you turn on notifications, we save a delivery address for your device and use a service provider to send alerts to it.",
+  },
+  {
+    title: "Visits and service providers",
+    text: "To understand how listeners find Zyrava, we record the full address of the page you visit and, when available, the site that sent you there. We also record details about your browser and internet connection and use a code saved on your device to recognise repeat visits. We count views of announcements in your feed. Service providers help us run the app, play music and display maps and media. They receive the requests needed to show the content you open. If you make a payment, a payment provider handles it and Zyrava keeps the payment reference, amount and status.",
+  },
+  {
+    title: "Your choices",
+    text: "In Settings, you can update your profile, limit who can find you, sign out individual devices, and turn off notifications for this device. Your browser settings let you revoke location or notification permission and clear locally stored data. To ask about your information or request its correction or deletion, email the Zyrava team.",
+  },
+];
+
+export default function PrivacyPage() {
+  return (
+    <main className={styles.page}>
+      <Link href="/settings" className={styles.back}>
+        <ArrowLeft size={16} aria-hidden /> Back to settings
+      </Link>
+      <h1 className={styles.title}>Privacy Policy</h1>
+      <article className={styles.layout}>
+        <div className={styles.art} aria-hidden="true">
+          <Image src="/privacy-listener.webp" alt="" width={1024} height={1024}
+            sizes="(min-width: 64rem) 28rem, (min-width: 48rem) 35vw, 82vw" />
+        </div>
+        {sections.map(({ title, text }) => (
+          <section key={title} className={styles.section}>
+            <h2>{title}</h2>
+            <p>{text}</p>
+          </section>
+        ))}
+        <div className={styles.contact}>
+          <a href="mailto:zyrava00@gmail.com" className="inline-flex min-h-11 items-center rounded-lg font-semibold text-brand hover:underline">zyrava00@gmail.com</a>
+          <ZyravaCredit />
+        </div>
+      </article>
+    </main>
+  );
+}

@@ -150,10 +150,12 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
 /** One shared refresh so React StrictMode's double effect cannot rotate twice. */
 export function refreshSession(): Promise<SessionPayload | null> {
   if (!refreshInFlight) {
-    refreshInFlight = apiFetch<SessionPayload>("/api/auth/refresh", {
-      method: "POST",
-      auth: false,
-    })
+    const renew = () => apiFetch<SessionPayload>("/api/auth/refresh", { method: "POST", auth: false });
+    // Tabs share a rotating HTTP-only cookie. Read it after the preceding tab finishes.
+    const request = typeof navigator !== "undefined" && navigator.locks
+      ? navigator.locks.request("zyrava-refresh-session", renew)
+      : renew();
+    refreshInFlight = Promise.resolve(request)
       .then((session) => {
         setAccessToken(session.accessToken);
         return session;
@@ -228,7 +230,7 @@ export function subscribeSessionExpired(listener: () => void) {
   expiredListeners.add(listener);
   return () => { expiredListeners.delete(listener); };
 }
-function reportSessionExpired() {
+export function reportSessionExpired() {
   setAccessToken(null);
   expiredListeners.forEach((listener) => listener());
 }

@@ -392,6 +392,8 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     const timers = typingTimers.current;
 
     off.push(onCommunityEvent("people:changed", () => {
+      // Ignore thread reads started before the profile or its visibility changed.
+      threadRevision.current++;
       setPeopleRevision(version => version + 1);
       const owner = userIdRef.current;
       if (owner && chatOpenRef.current) void refreshThreads(owner).catch(() => undefined);

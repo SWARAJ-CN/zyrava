@@ -28,7 +28,7 @@ function SignalBackground() {
 
 function StationArt({ station, large = false }: { station: DiscoveryItem; large?: boolean }) {
   const [failed, setFailed] = useState("");
-  return <span aria-hidden className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-linear-to-br from-[#294a50] to-[#13272c] text-[#89efd3]",
+  return <span aria-hidden className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-linear-to-br from-[#294a50] to-[#13272c] text-[color:var(--listener-dark,#89efd3)]",
     large ? "size-20 sm:size-32" : "size-14 sm:size-16")}>
     {station.image && station.image !== failed
       ? <Image src={station.image} alt="" fill sizes={large ? "(min-width:640px) 128px, 80px" : "64px"} className="object-cover" onError={() => setFailed(station.image)} />
@@ -134,7 +134,7 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
           {tuned && <p className="mt-1 truncate text-sm text-emerald-100">{current.title}</p>}
           {selected?.subtitle && <p className="mt-1 text-sm text-white/80">{selected.subtitle}</p>}
           {selected?.language && selected.language.toLowerCase() !== selected.subtitle?.toLowerCase() &&
-            <p className="mt-1 text-xs font-medium text-[#a1ebcb] capitalize">{selected.language}</p>}
+            <p className="mt-1 text-xs font-medium text-[color:var(--listener-dark,#a1ebcb)] capitalize">{selected.language}</p>}
           {selected && songs.length > 0 && <Button size="sm" className="mt-3" onClick={() => playTrack(Math.max(0, currentIndex))}>
             {stationPlaying ? <Pause aria-hidden size={15} /> : <Play aria-hidden size={15} fill="currentColor" />}
             {stationPlaying ? "Pause station" : currentIndex >= 0 ? "Resume station" : "Play station"}

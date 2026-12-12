@@ -16,8 +16,8 @@
 
 .traces { width: 100%; height: 100%; }
 .traces path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.nearTrace { stroke: #91edbd; }
-.farTrace { stroke: #449c99; opacity: .72; }
+.nearTrace { stroke: var(--listener-dark, #91edbd); }
+.farTrace { stroke: var(--listener-light, #449c99); opacity: .72; }
 .scale {
   position: absolute;
   inset: auto -48px 0 0;

@@ -11,7 +11,7 @@
  */
 
 import { io, type Socket } from "socket.io-client";
-import { getAccessToken, refreshSession } from "@/lib/api";
+import { getAccessToken, refreshSession, reportSessionExpired } from "@/lib/api";
 
 const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000").replace(/\/+$/, "");
 
@@ -49,6 +49,7 @@ function bind(socket: Socket) {
     authFailures = 0;
     statusListeners.forEach((notify) => notify(true));
   });
+  socket.on("session:revoked", reportSessionExpired);
   socket.on("disconnect", () => statusListeners.forEach((notify) => notify(false)));
 
   socket.on("connect_error", (error: Error & { message?: string }) => {

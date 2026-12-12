@@ -53,7 +53,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 /*
  * The refresh endpoint answers 401 the same way for a stranger and for a
- * member whose cookie went stale, and rotation deletes the session row — so
+ * member whose cookie went stale, so
  * "we have met before" can only be answered from this device's own memory.
  * The mark outlives signing out on purpose: a logged-out member belongs on the
  * sign-in screen, not in guest mode.
@@ -132,6 +132,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     else delete root.dataset.experience;
     return () => { delete root.dataset.experience; };
   }, [personalThemeEnabled]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    let active = true;
+    let lastReport = 0;
+    const controller = new AbortController();
+    async function report() {
+      const endpoint = "/api/auth/devices/current/activity";
+      const context = await apiFetch<{ sessionId: string; needsPublicIp: boolean } | undefined>(endpoint, { method: "POST" });
+      if (!active || !context?.needsPublicIp) return;
+      // A private proxy address cannot identify this browser's network.
+      const response = await fetch("https://api64.ipify.org?format=json", {
+        credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+      });
+      if (!response.ok) return;
+      const { ip } = await response.json();
+      if (!active || typeof ip !== "string") return;
+      await apiFetch(endpoint, { method: "POST", body: { sessionId: context.sessionId, publicIp: ip } });
+      if (active) window.dispatchEvent(new Event("zyrava:device-location"));
+    }
+    const onVisible = () => {
+      if (document.hidden || Date.now() - lastReport < 60_000) return;
+      lastReport = Date.now();
+      void report().catch(() => { /* Retry when the device next comes online or resumes. */ });
+    };
+    onVisible();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    return () => {
+      active = false;
+      controller.abort();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
+    };
+  }, [status, user?.id]);
 
   // Recover a session from the httpOnly refresh cookie on first paint.
   useEffect(() => {

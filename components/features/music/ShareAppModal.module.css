@@ -1,0 +1,22 @@
+.artworkFrame {
+  height: clamp(8rem, 42dvh, 22rem);
+}
+
+.artworkFrame[data-preparing] {
+  background-image:
+    linear-gradient(112deg, transparent 36%, color-mix(in srgb, var(--foreground) 8%, transparent) 49%, transparent 62%),
+    radial-gradient(ellipse at 16% 100%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 65%);
+  background-size: 240% 100%, cover;
+  background-position: 50% 0, center;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .artworkFrame[data-preparing] {
+    animation: glassSheen 2.4s ease-in-out infinite;
+  }
+  @keyframes glassSheen {
+    from { background-position: 100% 0, center; }
+    to { background-position: 0% 0, center; }
+  }
+}

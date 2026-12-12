@@ -2,17 +2,17 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { MessageSquare, Share2, Star } from "lucide-react";
+import { ArrowUpRight, MessageSquare, Share2, Star } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { ShareAppModal } from "./ShareAppModal";
 import { InstallModal } from "./InstallModal";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
-type Ad = { id: string; message: string; impression: string };
+type Ad = { id: string; message: string; impression: string; button?: { label: string; url: string } | null };
 type HomeOptions = { ad: Ad | null; round: string | null; share: { round: string; artworkVersion: string | null } | null };
 
 function InitialAd({ ad, onEnd }: { ad: Ad; onEnd: () => void }) {
@@ -67,12 +67,18 @@ function InitialAd({ ad, onEnd }: { ad: Ad; onEnd: () => void }) {
   }, [ad.id, ad.impression, onEnd, ready]);
 
   return <Modal open onClose={onEnd} title="Advertisement" size="sm">
-    <div className="grid gap-3">
-      <div ref={card} className="snow-card overflow-hidden rounded-2xl bg-surface-secondary">
+    <div className="overflow-hidden rounded-2xl border border-separator bg-surface">
+      <div ref={card} className="bg-surface-secondary">
         <Image src={'/api/home-feed/thumbnail/' + ad.id} alt="" width={720} height={480} loading="eager"
-          className="h-[clamp(7rem,26dvh,12rem)] w-full object-contain" onLoad={() => setReady(true)} onError={onEnd} />
+          className="block h-[clamp(8rem,34dvh,18rem)] w-full object-contain" onLoad={() => setReady(true)} onError={onEnd} />
       </div>
-      <p className="whitespace-pre-line break-words text-sm font-medium">{ad.message}</p>
+      <div className="grid gap-3 p-4">
+        <p className="whitespace-pre-line break-words text-base font-medium leading-snug">{ad.message}</p>
+        {ad.button?.label && /^https?:\/\//i.test(ad.button.url) && <a href={ad.button.url} target="_blank" rel="noopener noreferrer"
+          className={cn(buttonClasses("primary"), "h-auto min-h-11 w-full justify-between gap-3 whitespace-normal py-2.5 text-start")}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{ad.button.label}</span><ArrowUpRight aria-hidden className="size-4 shrink-0" />
+        </a>}
+      </div>
     </div>
   </Modal>;
 }
@@ -149,7 +155,7 @@ function HomePrompts({ options, userId }: { options: HomeOptions; userId?: strin
   return <>
     {share && <div className="mt-4">
       <Button variant="secondary" onClick={() => setShareOpen(true)}><Share2 aria-hidden className="size-4" />Share with your friends</Button>
-      {shareOpen && <ShareAppModal artworkVersion={share.artworkVersion} onClose={closeShare} />}
+      {shareOpen && <ShareAppModal key={share.artworkVersion} artworkVersion={share.artworkVersion} onClose={closeShare} />}
     </div>}
     {options.round && userId
       ? <FeedbackCard key={options.round} round={options.round} userId={userId} suspended={shareOpen} />

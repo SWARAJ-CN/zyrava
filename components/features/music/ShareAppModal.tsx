@@ -1,71 +1,107 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { Copy, Share2 } from "lucide-react";
-import { Button, buttonClasses } from "@/components/ui/Button";
+import { useEffect, useState } from "react";
+import { Share2 } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { SHARE_SITE_URL } from "@/lib/song-share";
+import styles from "./ShareAppModal.module.css";
 
-const APP_URL = "https://zyrava.vercel.app";
 const DEFAULT_ART = "/share-with-friends.png";
-const invitation = { title: "Zyrava", text: "Listen with me on Zyrava.", url: APP_URL };
+const invitation = `Listen with me on Zyrava.\n${SHARE_SITE_URL}`;
+
+type Artwork = { url: string; file: File };
 
 export function ShareAppModal({ artworkVersion, onClose }: {
   artworkVersion: string | null;
   onClose: () => void;
 }) {
-  const [failedArtwork, setFailedArtwork] = useState<string | null>(null);
+  const [art, setArt] = useState<Artwork | null>(null);
+  const [artError, setArtError] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [status, setStatus] = useState("");
-  const [showApps, setShowApps] = useState(false);
-  const [manualCopy, setManualCopy] = useState(false);
-  const src = artworkVersion && artworkVersion !== failedArtwork
-    ? "/api/home-feed/share-artwork/" + encodeURIComponent(artworkVersion) : DEFAULT_ART;
+
+  // Prepare the attachment before the tap that opens the native share sheet.
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    async function prepare() {
+      const sources = artworkVersion
+        ? ["/api/home-feed/share-artwork/" + encodeURIComponent(artworkVersion), DEFAULT_ART]
+        : [DEFAULT_ART];
+      for (const src of sources) {
+        try {
+          const response = await fetch(src, { signal: controller.signal });
+          if (!response.ok) throw new Error("Artwork unavailable");
+          const blob = await response.blob();
+          if (controller.signal.aborted) return;
+          const jpeg = src !== DEFAULT_ART;
+          const file = new File([blob], jpeg ? "zyrava-invitation.jpg" : "zyrava-invitation.png",
+            { type: jpeg ? "image/jpeg" : "image/png" });
+          objectUrl = URL.createObjectURL(file);
+          const preview = new window.Image();
+          preview.src = objectUrl;
+          await preview.decode();
+          if (!controller.signal.aborted) setArt({ file, url: objectUrl });
+          return;
+        } catch {
+          if (controller.signal.aborted) return;
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          objectUrl = undefined;
+        }
+      }
+      setArtError(true);
+    }
+    void prepare();
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [artworkVersion]);
 
   async function share() {
+    if (sharing) return;
     setStatus("");
+    setSharing(true);
     try {
-      if (navigator.share && (!navigator.canShare || navigator.canShare(invitation))) {
-        await navigator.share(invitation);
-        return;
+      const attachment = art && { title: "Zyrava", text: invitation, files: [art.file] };
+      if (navigator.share) {
+        await navigator.share(attachment && navigator.canShare?.(attachment)
+          ? attachment
+          : { title: "Zyrava", text: "Listen with me on Zyrava.", url: SHARE_SITE_URL });
+      } else {
+        await navigator.clipboard.writeText(invitation);
+        setStatus("Invitation link copied.");
       }
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return;
-    }
-    setShowApps(true);
-  }
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(APP_URL);
-      setManualCopy(false);
-      setStatus("Link copied.");
-    } catch {
-      setManualCopy(true);
-      setStatus("Select the link below to copy it.");
+      if (!(error instanceof Error && error.name === "AbortError")) {
+        setStatus("Select the link on the card to share it.");
+      }
+    } finally {
+      setSharing(false);
     }
   }
 
   return <Modal open onClose={onClose} title="Share with your friends" size="sm">
-    <div className="grid gap-3">
-      <button type="button" onClick={share} aria-label="Share Zyrava with your friends"
-        className="snow-card group flex min-w-0 items-stretch overflow-hidden rounded-2xl bg-[#702da5] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-        <span className="flex flex-1 flex-col justify-end gap-2 p-4 text-white">
-          <span className="text-xs font-bold tracking-widest text-[#e3eb83]">ZYRAVA</span>
-          <span className="text-xl font-semibold leading-tight">Listen with me.</span>
-        </span>
-        <Image src={src} width={600} height={745} alt="" loading="eager" onError={() => setFailedArtwork(artworkVersion)}
-          className="h-[clamp(7rem,26dvh,12rem)] w-1/2 object-contain motion-safe:transition-transform motion-safe:group-hover:scale-[1.03]" />
-      </button>
-      <div className="grid grid-cols-2 gap-2">
-        <Button onClick={share}><Share2 aria-hidden className="size-4" />Share</Button>
-        <Button variant="secondary" onClick={copy}><Copy aria-hidden className="size-4" />Copy link</Button>
+    <div className="grid min-w-0 gap-4">
+      <div className="overflow-hidden rounded-2xl border border-separator bg-surface">
+        {art ? <div className="bg-surface-secondary">
+          <Image src={art.url} unoptimized alt="Zyrava invitation artwork" width={600} height={745}
+            className={`${styles.artworkFrame} block w-full object-contain`} />
+        </div> : <div role="status" data-preparing={artError ? undefined : true}
+          className={`${styles.artworkFrame} grid place-content-center gap-2 bg-surface-secondary px-3 text-center text-sm text-muted`}>
+          {artError ? "Invitation image unavailable." : "Preparing artwork…"}
+        </div>}
+        <div className="grid gap-0.5 px-4 py-3">
+          <p className="text-lg font-semibold tracking-tight">Listen with me on Zyrava.</p>
+          <p className="select-all text-xs text-muted">{SHARE_SITE_URL}</p>
+        </div>
       </div>
-      {showApps && <div aria-label="Sharing options" className="flex flex-wrap gap-2">
-        <a className={buttonClasses("outline", "sm")} href={"https://wa.me/?text=" + encodeURIComponent(invitation.text + " " + APP_URL)} target="_blank" rel="noopener noreferrer">WhatsApp</a>
-        <a className={buttonClasses("outline", "sm")} href={"mailto:?subject=Zyrava&body=" + encodeURIComponent(invitation.text + " " + APP_URL)}>Email</a>
-      </div>}
+      <Button type="button" className="w-full" disabled={(!art && !artError) || sharing} onClick={share}>
+        <Share2 aria-hidden className="size-4" />Share
+      </Button>
       {status && <p role="status" className="text-sm text-muted">{status}</p>}
-      {manualCopy && <input aria-label="Zyrava app link" className="w-full rounded-lg bg-surface-secondary p-2" readOnly value={APP_URL} onFocus={e => e.target.select()} />}
     </div>
   </Modal>;
 }

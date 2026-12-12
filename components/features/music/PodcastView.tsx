@@ -15,7 +15,7 @@ import type { DiscoveryItem, Song } from "@/lib/saavn";
 function PodcastArtwork({ src, className, sizes }: { src?: string; className: string; sizes: string }) {
   const [failedSource, setFailedSource] = useState("");
   return (
-    <span aria-hidden className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-[#203f40] text-[#91edc8]", className)}>
+    <span aria-hidden className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-xl bg-[#203f40] text-[color:var(--listener-dark,#91edc8)]", className)}>
       {src && src !== failedSource
         ? <Image src={src} alt="" fill sizes={sizes} className="object-cover" onError={() => setFailedSource(src)} />
         : <Mic className="size-1/3" />}
@@ -29,7 +29,7 @@ function ShowHeader({ show, featured, children }: { show: DiscoveryItem; feature
       <span aria-hidden className="winter-podcast-backdrop pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,#305c58,transparent_65%),linear-gradient(120deg,#173436,#091b23)]" />
       <PodcastArtwork src={show.image} sizes="(max-width: 640px) 56px, 112px" className="podcast-hero-cover col-start-1 row-start-1 size-14 shadow-lg @lg:size-28 @lg:rounded-2xl" />
       <div className="col-start-1 row-start-2 min-w-0 @lg:col-start-2 @lg:row-start-1">
-        {featured && <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#a2edd1]"><Mic aria-hidden size={14} />Featured show</p>}
+        {featured && <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[color:var(--listener-dark,#a2edd1)]"><Mic aria-hidden size={14} />Featured show</p>}
         <h2 className="wrap-anywhere text-xl font-bold leading-tight tracking-tight sm:text-3xl">{show.title}</h2>
         {show.subtitle && <p className="mt-1.5 text-sm text-white/75">{show.subtitle}</p>}
         {children && <div className="mt-4">{children}</div>}

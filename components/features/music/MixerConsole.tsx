@@ -169,7 +169,7 @@ export function MixerConsole() {
           <span
             className={cn(
               "size-2 flex-none rounded-full",
-              playing ? "bg-[oklch(0.78_0.16_150)] shadow-[0_0_8px_oklch(0.78_0.16_150)]" : "bg-white/25"
+              playing ? "bg-[var(--mixer-accent)] shadow-[0_0_8px_var(--mixer-accent)]" : "bg-white/25"
             )}
           />
           <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/80 sm:text-[11px] sm:tracking-[0.3em]">
@@ -242,7 +242,7 @@ export function MixerConsole() {
                 {/* VFD track name */}
                 <p
                   className={cn(
-                    "mt-1 truncate font-mono text-lg font-bold tracking-wide text-[oklch(0.85_0.16_170)]",
+                    "mt-1 truncate font-mono text-lg font-bold tracking-wide text-[color:var(--mixer-highlight)]",
                     !current && "text-white/25"
                   )}
                   title={current?.title}
@@ -286,7 +286,7 @@ export function MixerConsole() {
                   >
                     <span className="block h-1.5 overflow-hidden rounded-full bg-black/40 transition-all group-hover:h-2.5">
                       <span
-                        className="block h-full rounded-full bg-[linear-gradient(90deg,oklch(0.72_0.14_170),oklch(0.8_0.15_150))]"
+                        className="block h-full rounded-full bg-[linear-gradient(90deg,var(--mixer-accent),var(--mixer-accent))]"
                         style={{ width: `${duration ? (progress / duration) * 100 : 0}%` }}
                       />
                     </span>
@@ -303,7 +303,7 @@ export function MixerConsole() {
                       getAnalyser={getAnalyser}
                       active={playing}
                       density={5}
-                      className="h-full w-full text-[oklch(0.85_0.16_170)]"
+                      className="h-full w-full text-[color:var(--mixer-highlight)]"
                     />
                   </div>
                 </div>
@@ -326,7 +326,7 @@ export function MixerConsole() {
                 title={playing ? "Pause" : "Play"}
                 className={cn(
                   "grid size-14 place-items-center rounded-xl text-black shadow-[0_16px_44px_rgba(0,0,0,0.45)] transition-transform hover:scale-[1.04] active:scale-95",
-                  "bg-[linear-gradient(180deg,oklch(0.9_0.12_170),oklch(0.72_0.14_170))]"
+                  "bg-[linear-gradient(180deg,var(--mixer-highlight),var(--mixer-accent))]"
                 )}
               >
                 <Icon name={playing ? "pause" : "play"} size={22} className="fill-black" />
@@ -355,7 +355,7 @@ export function MixerConsole() {
                 className={cn(
                   "ms-auto grid size-10 place-items-center rounded-lg transition-colors",
                   shuffle
-                    ? "bg-[oklch(0.78_0.14_170)]/15 text-[oklch(0.85_0.16_170)]"
+                    ? "bg-[var(--mixer-accent)]/15 text-[color:var(--mixer-highlight)]"
                     : "bg-white/[0.07] text-white/75 hover:bg-white/[0.14] hover:text-white"
                 )}
               >
@@ -369,7 +369,7 @@ export function MixerConsole() {
                 className={cn(
                   "relative grid size-10 place-items-center rounded-lg transition-colors",
                   repeat !== "off"
-                    ? "bg-[oklch(0.78_0.14_170)]/15 text-[oklch(0.85_0.16_170)]"
+                    ? "bg-[var(--mixer-accent)]/15 text-[color:var(--mixer-highlight)]"
                     : "bg-white/[0.07] text-white/75 hover:bg-white/[0.14] hover:text-white"
                 )}
               >
@@ -572,7 +572,7 @@ export function MixerConsole() {
                   className={cn(
                     "flex items-center gap-1.5 rounded border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors",
                     shuffle && crossfade >= 4
-                      ? "border-[oklch(0.78_0.14_170)]/60 bg-[oklch(0.78_0.14_170)]/12 text-[oklch(0.85_0.16_170)]"
+                      ? "border-[var(--mixer-accent)]/60 bg-[var(--mixer-accent)]/12 text-[color:var(--mixer-highlight)]"
                       : "border-white/10 bg-black/25 text-white/50 hover:border-white/25 hover:text-white/85"
                   )}
                 >
@@ -580,7 +580,7 @@ export function MixerConsole() {
                     className={cn(
                       "size-1.5 rounded-full transition-colors",
                       shuffle && crossfade >= 4
-                        ? "bg-[oklch(0.85_0.16_170)] shadow-[0_0_7px_oklch(0.85_0.16_170)]"
+                        ? "bg-[var(--mixer-highlight)] shadow-[0_0_7px_var(--mixer-highlight)]"
                         : "bg-white/20"
                     )}
                   />
@@ -643,7 +643,7 @@ export function MixerConsole() {
                     className={cn(
                       "flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg border px-1 transition-all duration-150 active:scale-95",
                       padGlow === pad.name
-                        ? "border-[oklch(0.85_0.16_170)] bg-[oklch(0.78_0.14_170)]/20 text-[oklch(0.87_0.16_170)] shadow-[0_0_12px_oklch(0.78_0.14_170/0.45)]"
+                        ? "border-[var(--mixer-highlight)] bg-[var(--mixer-accent)]/20 text-[color:var(--mixer-highlight)] shadow-[0_0_12px_color-mix(in_srgb,var(--mixer-accent)_45%,transparent)]"
                         : "border-white/10 bg-black/25 text-white/55 hover:border-white/25 hover:text-white/90"
                     )}
                   >
@@ -690,7 +690,7 @@ export function MixerConsole() {
                   className={cn(
                     "flex-none max-w-44 truncate rounded border px-2.5 py-1.5 text-[11px] font-semibold transition-colors",
                     position === index
-                      ? "border-[oklch(0.78_0.14_170)]/60 bg-[oklch(0.78_0.14_170)]/12 text-[oklch(0.85_0.16_170)]"
+                      ? "border-[var(--mixer-accent)]/60 bg-[var(--mixer-accent)]/12 text-[color:var(--mixer-highlight)]"
                       : "border-white/10 bg-black/25 text-white/55 hover:border-white/25 hover:text-white/90"
                   )}
                 >
@@ -778,14 +778,14 @@ export function MixerConsole() {
                   className={cn(
                     "group flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-lg border px-1 py-2 transition-all duration-150",
                     engaged
-                      ? "border-[oklch(0.78_0.14_170)]/60 bg-[oklch(0.78_0.14_170)]/12 text-[oklch(0.85_0.16_170)] shadow-[inset_0_0_14px_oklch(0.78_0.14_170/0.2)]"
+                      ? "border-[var(--mixer-accent)]/60 bg-[var(--mixer-accent)]/12 text-[color:var(--mixer-highlight)] shadow-[inset_0_0_14px_color-mix(in_srgb,var(--mixer-accent)_20%,transparent)]"
                       : "border-white/10 bg-black/25 text-white/50 hover:border-white/25 hover:text-white/85"
                   )}
                 >
                   <span
                     className={cn(
                       "h-2 w-2 rounded-full transition-colors",
-                      engaged ? "bg-[oklch(0.85_0.16_170)] shadow-[0_0_7px_oklch(0.85_0.16_170)]" : "bg-white/20"
+                      engaged ? "bg-[var(--mixer-highlight)] shadow-[0_0_7px_var(--mixer-highlight)]" : "bg-white/20"
                     )}
                   />
                   <span className="text-[10px] font-bold uppercase tracking-wider">{mode.label}</span>
@@ -860,14 +860,14 @@ function SwitchChip({
       className={cn(
         "flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors",
         engaged
-          ? "border-[oklch(0.78_0.14_170)]/60 bg-[oklch(0.78_0.14_170)]/12 text-[oklch(0.85_0.16_170)]"
+          ? "border-[var(--mixer-accent)]/60 bg-[var(--mixer-accent)]/12 text-[color:var(--mixer-highlight)]"
           : "border-white/10 bg-black/25 text-white/50 hover:border-white/25 hover:text-white/85"
       )}
     >
       <span
         className={cn(
           "size-1.5 rounded-full transition-colors",
-          engaged ? "bg-[oklch(0.85_0.16_170)] shadow-[0_0_7px_oklch(0.85_0.16_170)]" : "bg-white/20"
+          engaged ? "bg-[var(--mixer-highlight)] shadow-[0_0_7px_var(--mixer-highlight)]" : "bg-white/20"
         )}
       />
       {label}
@@ -889,7 +889,7 @@ function FxRow({
 }) {
   return (
     <label className="flex items-center gap-2">
-      <span className="size-1.5 flex-none rounded-full bg-white/20 data-[on]:bg-[oklch(0.85_0.16_170)]" data-on={value > 0 ? "" : undefined} />
+      <span className="size-1.5 flex-none rounded-full bg-white/20 data-[on]:bg-[var(--mixer-highlight)]" data-on={value > 0 ? "" : undefined} />
       <span className="w-20 flex-none text-[11px] font-bold text-white/60">{FX_LABELS[name]}</span>
       <input
         type="range"
@@ -898,12 +898,12 @@ function FxRow({
         value={Math.round(value * 100)}
         onChange={(event) => onChange(Number(event.target.value) / 100)}
         aria-label={`${FX_LABELS[name]} wet level`}
-        className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[oklch(0.78_0.14_170)]"
+        className="h-1 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--mixer-accent)]"
       />
       <span
         className={cn(
           "w-9 flex-none text-right font-mono text-[10px] font-bold tabular-nums",
-          value > 0 ? "text-[oklch(0.85_0.16_170)]" : "text-white/40"
+          value > 0 ? "text-[color:var(--mixer-highlight)]" : "text-white/40"
         )}
       >
         {Math.round(value * 100)}
@@ -936,7 +936,7 @@ function HorizontalFader({
         <span className="truncate text-[11px] font-bold text-white/55" title={hint}>
           {label}
         </span>
-        <span className="flex-none font-mono text-[10px] font-bold tabular-nums text-[oklch(0.85_0.16_170)]">
+        <span className="flex-none font-mono text-[10px] font-bold tabular-nums text-[color:var(--mixer-highlight)]">
           {format(value)}
         </span>
       </div>
@@ -948,7 +948,7 @@ function HorizontalFader({
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
         aria-label={label}
-        className="mt-1 h-1 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[oklch(0.78_0.14_170)]"
+        className="mt-1 h-1 w-full cursor-pointer appearance-none rounded-full bg-white/10 accent-[var(--mixer-accent)]"
       />
     </div>
   );
@@ -1019,7 +1019,7 @@ function BpmChip({
   return (
     <span className="min-w-10 text-center font-mono text-[10px] font-bold tabular-nums text-white/55">
       {bpm ? (
-        <span className="text-[oklch(0.85_0.16_170)]">{bpm} BPM</span>
+        <span className="text-[color:var(--mixer-highlight)]">{bpm} BPM</span>
       ) : (
         "-- BPM"
       )}
@@ -1110,7 +1110,7 @@ function VUMeter({
         {(["L", "R"] as const).map((side, channel) => (
         <div key={side} className="flex flex-col items-center gap-1">
           {/* Per-channel dB readout, straight off the meter tap (fixed box) */}
-          <span className="min-w-[4.25rem] text-center font-mono text-[10px] font-bold tabular-nums text-[oklch(0.85_0.16_170)]">
+          <span className="min-w-[4.25rem] text-center font-mono text-[10px] font-bold tabular-nums text-[color:var(--mixer-highlight)]">
             {meter.db[channel] === -Infinity
               ? "−∞.−"
               : meter.db[channel].toFixed(1).padStart(4, " ")}
@@ -1249,7 +1249,7 @@ function Knob({
           event.preventDefault();
           onChange(clamp(value - Math.sign(event.deltaY) * step));
         }}
-        className="cursor-ns-resize touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[oklch(0.85_0.16_170)]/60"
+        className="cursor-ns-resize touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[var(--mixer-highlight)]/60"
       >
         <defs>
           <radialGradient id={`core-${label}`} cx="50%" cy="35%" r="80%">
@@ -1267,7 +1267,7 @@ function Knob({
           <path
             d={arc(SWEEP_START, angle, radius)}
             fill="none"
-            stroke="oklch(0.78_0.14_170)"
+            stroke="var(--mixer-accent)"
             strokeWidth={3}
             strokeLinecap="round"
           />
@@ -1278,7 +1278,7 @@ function Knob({
           y1={center}
           x2={tipX}
           y2={tipY}
-          stroke="oklch(0.92_0.14_170)"
+          stroke="var(--mixer-highlight)"
           strokeWidth={2.4}
           strokeLinecap="round"
         />
@@ -1288,7 +1288,7 @@ function Knob({
           <path d={`M ${center} ${center - radius - 2} v 4`} stroke="#fff" strokeWidth={1} />
         </g>
       </svg>
-      <p className="font-mono text-[11px] font-bold tabular-nums text-[oklch(0.85_0.16_170)]">
+      <p className="font-mono text-[11px] font-bold tabular-nums text-[color:var(--mixer-highlight)]">
         {format(value)}
         {unit ? <span className="text-white/40">{unit}</span> : null}
       </p>
@@ -1357,7 +1357,7 @@ function FaderStrip({
       <span
         className={cn(
           "font-mono text-[9px] font-bold tabular-nums",
-          value > 0 ? "text-[oklch(0.85_0.16_170)]" : value < 0 ? "text-white/40" : "text-white/60"
+          value > 0 ? "text-[color:var(--mixer-highlight)]" : value < 0 ? "text-white/40" : "text-white/60"
         )}
       >
         {value > 0 ? "+" : ""}
@@ -1380,7 +1380,7 @@ function FaderStrip({
           if (event.key === "ArrowUp") onChange(Math.min(max, value + 0.5));
           if (event.key === "ArrowDown") onChange(Math.max(min, value - 0.5));
         }}
-        className="relative w-8 cursor-ns-resize touch-none rounded-md bg-black/45 outline-none focus-visible:ring-2 focus-visible:ring-[oklch(0.85_0.16_170)]/50"
+        className="relative w-8 cursor-ns-resize touch-none rounded-md bg-black/45 outline-none focus-visible:ring-2 focus-visible:ring-[var(--mixer-highlight)]/50"
         style={{ height }}
       >
         {/* Graduated rail — geometry: 8px pads, 24px handle, value ↑ = dB ↑. */}
@@ -1394,7 +1394,7 @@ function FaderStrip({
         ))}
         {/* Lit fill from the handle down to the rail floor — grows with the gain. */}
         <div
-          className="absolute inset-x-1/2 w-1 -translate-x-1/2 rounded-full bg-[linear-gradient(180deg,oklch(0.78_0.15_170),oklch(0.82_0.14_160))]"
+          className="absolute inset-x-1/2 w-1 -translate-x-1/2 rounded-full bg-[linear-gradient(180deg,var(--mixer-accent),var(--mixer-accent))]"
           style={{
             top: height - 8 - Math.max(1, fraction * travel),
             height: Math.max(1, fraction * travel),

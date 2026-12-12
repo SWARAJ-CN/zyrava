@@ -10,7 +10,7 @@ import { LyricsFullscreenOverlay } from "@/components/features/music/FullscreenL
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 
-const AUTH_ROUTES = new Set(["/login", "/register"]);
+const STANDALONE_ROUTES = new Set(["/login", "/register", "/privacy"]);
 
 /**
  * The player shell belongs to the music app. It stays unmounted on the account
@@ -22,7 +22,7 @@ export function AppChrome() {
   const pathname = usePathname();
   const { status, personalExperience } = useAuth();
   const { isGuest } = useGuestLock();
-  if (AUTH_ROUTES.has(pathname) || (status !== "authenticated" && !isGuest))
+  if (STANDALONE_ROUTES.has(pathname) || (status !== "authenticated" && !isGuest))
     return null;
   return (
     <>

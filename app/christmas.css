@@ -60,8 +60,8 @@
 :root[data-christmas-app] .featured-record-label {
   background: repeating-conic-gradient(#bc5a63 0 15deg, #f9e8c3 15deg 30deg);
 }
-:root[data-christmas-app] .featured-mix-content button:first-child { background: #224c40; color: #fff6e4; }
-:root[data-christmas-app] .featured-mix-content button:first-child:hover { background: #143d31; }
+:root[data-christmas-app] .featured-mix-content button:first-child { background: var(--listener-light, #224c40); color: #fff6e4; }
+:root[data-christmas-app] .featured-mix-content button:first-child:hover { background: var(--listener-light, #143d31); }
 :root[data-christmas-app] .sidebar-brand {
   background: var(--winter-light-string);
   padding-top: .8rem;
@@ -92,12 +92,12 @@
   background-color: var(--surface);
 }
 :root[data-christmas-app] .sticky-player-card {
-  box-shadow: 0 -2px 0 var(--winter-gold), 0 10px 34px #08171138;
+  box-shadow: 0 -2px 0 var(--listener-dark, var(--winter-gold)), 0 10px 34px #08171138;
 }
 :root[data-christmas-app] .player-play-button {
   border: 3px solid transparent;
-  background: linear-gradient(#853848, #853848) padding-box,
-    repeating-conic-gradient(#ffe9c9 0 18deg, #bc5765 18deg 36deg) border-box;
+  background: linear-gradient(var(--listener-light, #853848), var(--listener-light, #853848)) padding-box,
+    repeating-conic-gradient(var(--listener-dark, #ffe9c9) 0 18deg, var(--listener-light, #bc5765) 18deg 36deg) border-box;
   color: #fff5de;
 }
 :root[data-christmas-app] :is(.community-thread, .collection-hero) {

@@ -107,7 +107,7 @@ export function PaymentHistory() {
         <Link href="/payments" aria-current="page">
           Payments
         </Link>
-        <Link href="/customize">Customize</Link>
+        <Link href="/settings">Settings</Link>
       </nav>
       {notice ? (
         <p role="status" className="customize-notice">
@@ -152,7 +152,6 @@ export function PaymentHistory() {
             Your support contributions and past purchases appear here with the
             amount, status, and reason.
           </p>
-          <Link href="/customize">Explore Customize</Link>
         </div>
       ) : null}
       {!loading && !error && data?.items.length ? (

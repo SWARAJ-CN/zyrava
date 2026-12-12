@@ -76,6 +76,33 @@ function EmptyRequests({ direction }: { direction: "incoming" | "outgoing" }) {
   );
 }
 
+function EmptyChats({ onFindPeople }: { onFindPeople: () => void }) {
+  return (
+    <div className="chat-result flex min-h-[min(58dvh,26rem)] flex-col items-center justify-center gap-4 px-4 py-8 text-center">
+      <div aria-hidden="true" className="pointer-events-none relative h-24 w-36 select-none">
+        <div className="absolute bottom-1 left-4 h-3 w-28 rounded-[50%] bg-foreground/5" />
+        <div className="absolute end-3 top-4 grid size-[4.25rem] place-items-center rounded-full border border-white/15 bg-zinc-800">
+          <div className="grid size-14 place-items-center rounded-full border border-white/15">
+            <div className="grid size-11 place-items-center rounded-full border border-white/15">
+              <span className="grid size-5 place-items-center rounded-full bg-accent"><span className="size-1 rounded-full bg-zinc-800" /></span>
+            </div>
+          </div>
+        </div>
+        <div className="absolute start-3 top-6 grid h-14 w-[4.5rem] -rotate-6 place-items-center rounded-2xl rounded-bl-sm border border-accent/30 bg-accent-soft text-accent-soft-foreground shadow-sm">
+          <Music2 className="size-7" strokeWidth={1.7} />
+        </div>
+        <div className="absolute end-2 top-1 flex h-6 w-10 rotate-6 items-center justify-center gap-1 rounded-full rounded-bl-sm border border-separator bg-surface text-muted">
+          <span className="size-1 rounded-full bg-current" /><span className="size-1 rounded-full bg-current" /><span className="size-1 rounded-full bg-current" />
+        </div>
+      </div>
+      <h2 className="text-base font-semibold tracking-tight">No chats yet</h2>
+      <Button type="button" onClick={onFindPeople} className="min-h-11 gap-2 rounded-full px-5">
+        <Users className="size-4" aria-hidden="true" />Find people
+      </Button>
+    </div>
+  );
+}
+
 function OutgoingRequest({ request, onCancel }: { request: RequestItem; onCancel: (id: string) => Promise<void> }) {
   const [canceling, setCanceling] = useState(false);
   return (
@@ -551,12 +578,9 @@ export function ChatPanel() {
                       </span>
                     </Button>
                   ))
-                ) : (
-                  <p className="chat-result px-2.5 py-6 text-[12px] text-muted">
-                    Your next conversation starts here.
-                    <Button onClick={() => setRail("people")} className="mx-auto mt-4 rounded-xl px-5">Find people</Button>
-                  </p>
-                )}
+                ) : !error ? (
+                  <EmptyChats onFindPeople={() => setRail("people")} />
+                ) : null}
               </div>
             ) : null}
           </Tabs.Panel>

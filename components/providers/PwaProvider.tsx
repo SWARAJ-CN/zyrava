@@ -164,11 +164,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
   const install = useCallback(async () => {
     if (prompt) {
+      setPrompt(null);
       setInstalling(true);
-      const choice = await prompt.prompt();
-      // Turning the dialog down ends the flow; accepting it runs until the
-      // device reports the app is really there.
-      if (choice?.outcome !== "accepted") setInstalling(false);
+      try {
+        const choice = await prompt.prompt();
+        if (choice?.outcome !== "accepted") setInstalling(false);
+      } catch {
+        setInstalling(false);
+      }
       return;
     }
     /* Nothing to fire on iOS: the sheet is the flow, and the device finishes
@@ -180,7 +183,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PwaApi>(
     () => ({
-      canInstall: Boolean(prompt) || manualInstall,
+      canInstall: Boolean(prompt) || manualInstall || installing,
       manualInstall,
       installViaSheet: manualInstall && !prompt,
       installed,

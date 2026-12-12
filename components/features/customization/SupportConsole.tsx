@@ -34,7 +34,7 @@ export function SupportConsole() {
   return (
     <section className="support-page" aria-labelledby="support-title">
       <nav className="support-nav" aria-label="Account navigation">
-        <Link href="/customize">Customize</Link>
+        <Link href="/settings">Settings</Link>
         <Link href="/payments">Payments</Link>
         <Link href="/" className="support-back">
           <Music2 size={16} /> Back to music

@@ -38,7 +38,7 @@
 .leadRank {
   display: inline-block;
   margin-bottom: .6rem;
-  color: #beed9e;
+  color: var(--listener-dark, #beed9e);
   font-weight: 700;
   font-size: .95rem;
   font-variant-numeric: tabular-nums;
@@ -96,8 +96,8 @@
   height: 2rem;
   padding: .4rem;
   border-radius: 50%;
-  background: #d5f1bc;
-  color: #14352a;
+  background: var(--listener-dark, #d5f1bc);
+  color: var(--listener-light, #14352a);
 }
 
 .artistRow {

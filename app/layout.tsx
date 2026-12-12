@@ -1,3 +1,5 @@
+import { accentColours } from "@/lib/listener-accents";
+import { SHARE_SITE_URL } from "@/lib/song-share";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
@@ -57,6 +59,18 @@ export const metadata: Metadata = {
   },
   description: "Browse music by region — pick a language, search anything, and listen with your own equalizer.",
   applicationName: "ZYRAVA",
+  openGraph: {
+    type: "website",
+    siteName: "Zyrava",
+    title: "Listen with me on Zyrava.",
+    description: "Open Zyrava and listen together.",
+    images: [{ url: `${SHARE_SITE_URL}/api/home-feed/share-artwork/current`, alt: "Zyrava invitation artwork" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Listen with me on Zyrava.",
+    images: [`${SHARE_SITE_URL}/api/home-feed/share-artwork/current`],
+  },
   icons: {
     // app/icon.png is served, but the manual <head> below stops Next from
     // linking it on its own, so the href is declared here.
@@ -102,8 +116,15 @@ export const viewport: Viewport = {
 // "system" is resolved to a concrete scheme here.
 const themeScript = `(function(){try{
 var t=localStorage.getItem('music-theme');
-var m=(t==='light'||t==='dark')?t:'dark';
+var m=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t==='light'?'light':'dark';
 var r=document.documentElement;
+var accent=localStorage.getItem('music-accent');
+var colours=${JSON.stringify(Object.fromEntries(accentColours.map(({ name, light, dark }) => [name, [light, dark]])))};
+if(Object.prototype.hasOwnProperty.call(colours,accent)){
+ r.dataset.userAccent=accent;
+ r.style.setProperty('--listener-light',colours[accent][0]);
+ r.style.setProperty('--listener-dark',colours[accent][1]);
+}
 r.dataset.theme=m;
 r.classList.add(m);
 r.classList.remove(m==='dark'?'light':'dark');

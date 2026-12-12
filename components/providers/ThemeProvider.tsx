@@ -1,5 +1,6 @@
 "use client";
 
+import { accentByName } from "@/lib/listener-accents";
 import {
   createContext,
   useCallback,
@@ -7,6 +8,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -17,6 +19,8 @@ const useIsomorphicLayoutEffect =
 
 export type ThemeMode = "light" | "dark" | "system";
 
+const ACCENT_KEY = "music-accent";
+
 const STORAGE_KEY = "music-theme";
 const CHANGE_EVENT = "music:theme-change";
 
@@ -25,6 +29,10 @@ interface ThemeContextValue {
   resolved: "light" | "dark";
   setMode: (mode: ThemeMode) => void;
   toggle: () => void;
+  accent: string;
+  savedAccent: string;
+  previewAccent: (accent: string | null) => void;
+  saveAccent: (accent: string) => boolean;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -64,20 +72,53 @@ function subscribe(onChange: () => void) {
 /** A single primitive snapshot so React can compare by value. */
 function getSnapshot(): string {
   const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  return `${readStored()}|${dark ? "dark" : "light"}`;
+  let accent: string = "Default";
+  try {
+    const stored = window.localStorage.getItem(ACCENT_KEY);
+    accent = stored && accentByName.has(stored) ? stored : "Default";
+  } catch {
+    /* storage can be unavailable in private mode */
+  }
+  return `${readStored()}|${dark ? "dark" : "light"}|${accent}`;
 }
 
 function getServerSnapshot(): string {
-  return "system|light";
+  return "dark|dark|Default";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const [mode, scheme] = snapshot.split("|") as [ThemeMode, "light" | "dark"];
+  const [mode, scheme, savedAccent] = snapshot.split("|") as [ThemeMode, "light" | "dark", string];
+
+  const [draftAccent, previewAccent] = useState<string | null>(null);
+  const accent = draftAccent ?? savedAccent;
 
   useIsomorphicLayoutEffect(() => {
     apply(mode, scheme);
-  }, [mode, scheme]);
+    const root = document.documentElement;
+    const colour = accentByName.get(accent);
+    if (colour) {
+      root.style.setProperty("--listener-light", colour.light);
+      root.style.setProperty("--listener-dark", colour.dark);
+      root.dataset.userAccent = colour.name;
+    } else {
+      delete root.dataset.userAccent;
+      root.style.removeProperty("--listener-light");
+      root.style.removeProperty("--listener-dark");
+    }
+  }, [mode, scheme, accent]);
+
+  const saveAccent = useCallback((next: string) => {
+    try {
+      if (next === "Default") window.localStorage.removeItem(ACCENT_KEY);
+      else window.localStorage.setItem(ACCENT_KEY, next);
+    } catch {
+      return false;
+    }
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+    previewAccent(null);
+    return true;
+  }, []);
 
   const setMode = useCallback((next: ThemeMode) => {
     try {
@@ -95,8 +136,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [resolved, setMode]);
 
   const value = useMemo(
-    () => ({ mode, resolved, setMode, toggle }),
-    [mode, resolved, setMode, toggle]
+    () => ({ mode, resolved, setMode, toggle, accent, savedAccent, previewAccent, saveAccent }),
+    [mode, resolved, setMode, toggle, accent, savedAccent, previewAccent, saveAccent]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -801,7 +801,7 @@ button[type="button"] {
 :root[data-experience="brown-burgundy"] .text-accent,
 [data-personal-welcome="true"] .text-brand,
 [data-personal-welcome="true"] .text-accent {
-  color: #e6acba;
+  color: var(--listener-dark, #e6acba);
 }
 
 
@@ -1298,7 +1298,7 @@ button[type="button"] {
   overscroll-behavior-x: contain;
 }
 
-:root:is([data-experience="brown-burgundy"], [data-customized="true"]) .home-toolbar {
+:root:is([data-experience="brown-burgundy"], [data-customized="true"], [data-user-accent]) .home-toolbar {
   --tab-selected: var(--accent);
   --tab-selected-ink: var(--accent-foreground);
 }
@@ -1744,7 +1744,7 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   inset-inline-end: 1px;
   padding-inline: 4px;
   border-radius: 999px;
-  background: #cef5dc;
+  background: var(--listener-dark, #cef5dc);
   color: var(--nav-ink);
   font: 600 10px/14px var(--font-sans);
 }
@@ -1758,8 +1758,8 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   font-size: 1rem;
   color: inherit;
 }
-.chat-nav-search input::placeholder { color: #28583a; }
-.chat-nav-search:focus-within { box-shadow: inset 0 0 0 2px #25824d; }
+.chat-nav-search input::placeholder { color: var(--listener-light, #28583a); }
+.chat-nav-search:focus-within { box-shadow: inset 0 0 0 2px var(--listener-light, #25824d); }
 .chat-nav :is(button, [role="tab"]):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 @media (prefers-reduced-motion: reduce) {
   .chat-nav *, .chat-tab-list::before { transition: none !important; }
@@ -2096,4 +2096,55 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
     grid-column: 2 / -1;
     justify-self: end;
   }
+}
+
+/* A listener's explicit choice takes precedence over the active theme's palette. */
+:root[data-user-accent][data-theme] {
+  --accent: var(--listener-light) !important;
+  --accent-foreground: #fff !important;
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--foreground)) !important;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  --accent-soft-foreground: var(--accent) !important;
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 24%, transparent) !important;
+  --brand: var(--accent) !important;
+  --color-brand: var(--accent) !important;
+  --selection: var(--accent) !important;
+  --selection-foreground: var(--accent-foreground) !important;
+  --field-border-focus: var(--accent) !important;
+  --dock-active: var(--accent-soft) !important;
+  --scrollbar-thumb: color-mix(in srgb, var(--accent) 55%, var(--surface)) !important;
+  --scrollbar-hover: var(--accent) !important;
+  accent-color: var(--accent);
+  --brand-foreground: var(--accent-foreground) !important;
+  --brand-soft: var(--accent-soft) !important;
+  --brand-hover: var(--accent-hover) !important;
+  --focus: var(--accent) !important;
+  --link: var(--accent) !important;
+}
+:root[data-user-accent][data-theme="dark"] {
+  --accent: var(--listener-dark) !important;
+  --accent-foreground: #14141a !important;
+}
+
+:root[data-user-accent] .chat-nav {
+  --nav-ink: color-mix(in srgb, var(--listener-light) 30%, #090a0c);
+  --nav-green: var(--listener-dark);
+  --nav-mint: color-mix(in srgb, var(--listener-dark) 70%, white);
+}
+
+/* These surfaces remain dark in both appearance modes. */
+:root[data-user-accent][data-theme] :is(.auth-card, .liked-collection .collection-hero-illustrated) {
+  --accent: var(--listener-dark);
+  --accent-foreground: #14141a;
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, var(--background));
+  --focus: var(--accent);
+}
+:root[data-user-accent] .auth-card .auth-button-art {
+  color: var(--listener-dark);
+  background-color: var(--listener-light);
+}
+
+.mixer-console {
+  --mixer-accent: var(--listener-dark, oklch(.78 .14 170));
+  --mixer-highlight: color-mix(in srgb, var(--mixer-accent) 77%, white);
 }
