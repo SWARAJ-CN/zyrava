@@ -16,6 +16,7 @@ function loader({ fetch, bases = '', mocks = {} } = {}) {
     }).outputText;
     const localRequire = (name) => {
       if (name in mocks) return mocks[name];
+      if (name === "undici" && fetch) return { Agent: require(name).Agent, fetch };
       if (name.startsWith('@/')) return load(`${name.slice(2)}.ts`);
       if (name.startsWith('.')) return load(path.resolve(path.dirname(filename), `${name}.ts`));
       return require(name);
@@ -271,4 +272,192 @@ test('recovery exhausts distinct encodes before refreshing the exact recording o
   assert.deepEqual(await Promise.all([next(),next()]), ['https://cdn/160','https://cdn/160']);
   assert.equal(await next(),'https://cdn/96'); assert.equal(lookups,0);
   assert.equal(await next(),'https://cdn/fresh'); assert.equal(await next(),null); assert.equal(lookups,1);
+});
+
+test('shared links keep recording credits and musical variants', async () => {
+  const spotifyId = '4uLU6hMCjMI75M1A2tKUQC';
+  const embed = { gql_data: { shortcode_media: { clips_music_attribution_info: {
+    song_name: 'Deva Deva (Reprise)', artist_name: 'Arijit Singh',
+  } } } };
+  const route = loader({ fetch: async url => {
+    if (url.startsWith('https://www.youtube.com/oembed?'))
+      return Response.json({ title: 'Artist — Halo (Acoustic) [Official Video]', author_name: 'ArtistVEVO' });
+    if (url === 'https://www.instagram.com/reel/Example123/embed/')
+      return new Response('<script>init(' + JSON.stringify({ contextJSON: JSON.stringify(embed) }) + ')</script>');
+    if (url === 'https://spotify.link/short') return Response.redirect('https://open.spotify.com/intl-de/track/' + spotifyId);
+    if (url === 'https://open.spotify.com/embed/track/' + spotifyId) {
+      const entity = { type: 'track', title: 'Halo', artists: [{ name: 'Beyoncé' }] };
+      return new Response('<script id="__NEXT_DATA__">' + JSON.stringify({ props: { pageProps: { state: { data: { entity } } } } }) + '</script>');
+    }
+    throw Error('Unexpected URL');
+  } })('app/api/music/link-search/route.ts');
+  for (const [source, url, query] of [
+    ['youtube', 'https://youtu.be/dQw4w9WgXcQ?si=test', 'Halo (Acoustic) by Artist'],
+    ['instagram', 'instagram.com/reels/Example123/?igsh=tracking', 'Deva Deva (Reprise) by Arijit Singh'],
+    ['spotify', 'https://spotify.link/short', 'Halo by Beyoncé'],
+  ]) {
+    const reply = await route.POST(new Request('https://app.test/', { method: 'POST', body: JSON.stringify({ source, url }) }));
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).query, query);
+  }
+});
+
+test('link search rejects unrelated hosts, playlist links and off-platform redirects', async () => {
+  const calls = [];
+  const route = loader({ fetch: async url => {
+    calls.push(url);
+    return Response.redirect('https://example.org/track');
+  } })('app/api/music/link-search/route.ts');
+  for (const [source, url, status] of [
+    ['youtube', 'https://example.org/watch?v=dQw4w9WgXcQ', 400],
+    ['youtube', 'https://www.youtube.com/playlist?list=123', 400],
+    ['spotify', 'https://spotify.link/short', 422],
+  ]) {
+    assert.equal((await route.POST(new Request('https://app.test/', { method: 'POST', body: JSON.stringify({ source, url }) }))).status, status);
+  }
+  assert.deepEqual(calls, ['https://spotify.link/short']);
+});
+
+test('a temporary provider error retries metadata lookup for the same link', async () => {
+  let attempts = 0;
+  const route = loader({ fetch: async () => ++attempts === 1
+    ? new Response(null, { status: 503 })
+    : Response.json({ title: 'Time', author_name: 'Pink Floyd - Topic' })
+  })('app/api/music/link-search/route.ts');
+  const reply = await route.POST(new Request('https://app.test/', { method: 'POST',
+    body: JSON.stringify({ source: 'youtube', url: 'https://music.youtube.com/watch?v=abcdefghijk' }) }));
+  assert.equal((await reply.json()).query, 'Time by Pink Floyd');
+  assert.equal(attempts, 2);
+});
+
+test('Spotify uses the public track credits when the embed fails, then reuses the identification', async () => {
+  const url = 'https://open.spotify.com/track/7df3XLfTBrmkBZy9veWHyg';
+  const calls = [];
+  const { POST } = loader({ fetch: async endpoint => {
+    calls.push(endpoint);
+    if (endpoint.includes('/embed/')) throw new TypeError('fetch failed');
+    assert.equal(endpoint, url);
+    return new Response('<meta property="og:type" content="music.song"><meta content="Mayonaka no Door~stay with me - classic" property="og:title"><meta property="og:description" content="Miki Matsubara · Stay with me · Song · 2025">');
+  } })('app/api/music/link-search/route.ts');
+  for (const link of [url + '?si=1bd466e68ff6400f', url]) {
+    const response = await POST(new Request('https://app.test/', { method: 'POST', body: JSON.stringify({ source: 'spotify', url: link }) }));
+    assert.deepEqual(await response.json(), { query: 'Mayonaka no Door~stay with me - classic by Miki Matsubara', sourceUrl: url });
+  }
+  assert.equal(calls.length, 2);
+});
+
+test('YouTube recovers from a non-JSON embed response using its canonical video link', async () => {
+  const { POST } = loader({ fetch: async endpoint => {
+    if (endpoint.startsWith('https://www.youtube.com/oembed?')) return new Response('<html>Unavailable</html>');
+    const fallback = new URL(endpoint);
+    assert.equal(fallback.origin, 'https://noembed.com');
+    assert.equal(fallback.searchParams.get('url'), 'https://www.youtube.com/watch?v=abcdefghijk');
+    return Response.json({ title: 'Time', author_name: 'Pink Floyd - Topic' });
+  } })('app/api/music/link-search/route.ts');
+  const response = await POST(new Request('https://app.test/', { method: 'POST',
+    body: JSON.stringify({ source: 'youtube', url: 'https://youtu.be/abcdefghijk/?si=123' }) }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).query, 'Time by Pink Floyd');
+});
+
+test('cold Spotify lookups use an independent listing only when it identifies the same track', async () => {
+  const id = '7df3XLfTBrmkBZy9veWHyg';
+  const url = 'https://open.spotify.com/track/' + id;
+  for (const listedId of [id, 'unrelated']) {
+    const { POST } = loader({ fetch: async (endpoint, init) => {
+      if (new URL(endpoint).hostname === 'open.spotify.com') throw new TypeError('fetch failed');
+      assert.equal(endpoint, 'https://song.link/s/' + id);
+      assert.equal(init.headers.Accept, 'text/html');
+      const pageData = { entityUniqueId: 'spotify|song|' + listedId,
+        entityData: { title: 'Mayonaka no Door~stay with me - classic', artistName: 'Miki Matsubara' } };
+      return new Response('<script id="__NEXT_DATA__">' + JSON.stringify({ props: { pageProps: { pageData } } }) + '</script>');
+    } })('app/api/music/link-search/route.ts');
+    const reply = await POST(new Request('https://app.test/', { method: 'POST',
+      body: JSON.stringify({ source: 'spotify', url: url + '?si=8f373ec5090a4db3' }) }));
+    if (listedId === id) {
+      assert.equal(reply.status, 200);
+      assert.deepEqual(await reply.json(), { query: 'Mayonaka no Door~stay with me - classic by Miki Matsubara', sourceUrl: url });
+    } else {
+      assert.equal(reply.status, 503);
+    }
+  }
+});
+
+test('YouTube displays the song name and uses artist credits only for catalogue matching', async () => {
+  const cases = [
+    ['Illuminati 4K Video Song | Aavesham | Cast', 'Music Label', 'Illuminati'],
+    ['4K Video Song | ആവേശം', 'Music Label', 'ആവേശം'],
+    ['Film | Kanmani (Acoustic) Full HD Video Song', 'Music Label', 'Kanmani (Acoustic)'],
+    ['4K Video Song: Song 2', 'Music Label', 'Song 2'],
+    ['கண்மணி [4K Video Song]｜Film', 'Music Label', 'கண்மணி'],
+    ['Artist — Video Games (Acoustic) [Official Music Video]', 'ArtistVEVO', 'Video Games (Acoustic)', 'Artist'],
+    ['Lyrics to Go', 'Music Label', 'Lyrics to Go'],
+    ['Video Killed the Radio Star', 'Music Label', 'Video Killed the Radio Star'],
+    ['4K Video Song', 'Music Label', null],
+  ];
+  for (const [title, author_name, displayTitle, artist] of cases) {
+    const { POST } = loader({ fetch: async () => Response.json({ title, author_name }) })('app/api/music/link-search/route.ts');
+    const request = () => new Request('https://app.test/', { method: 'POST',
+      body: JSON.stringify({ source: 'youtube', url: 'https://youtu.be/abcdefghijk' }) });
+    const response = await POST(request());
+    if (!displayTitle) { assert.equal(response.status, 422); continue; }
+    const data = await response.json();
+    assert.equal(data.displayTitle, displayTitle, title);
+    assert.equal(data.query, artist ? displayTitle + ' by ' + artist : displayTitle);
+    assert.deepEqual(await (await POST(request())).json(), data);
+  }
+});
+
+test('uncredited Reels fingerprint only the audio from the requested public post', async () => {
+  const code = 'De2YmeaiaMQ';
+  const url = 'https://www.instagram.com/reel/' + code + '/';
+  const audio = 'https://scontent.cdninstagram.com/sample.m4a?a=1&b=2';
+  const manifest = '<MPD><AdaptationSet contentType="video"><BaseURL>https://scontent.cdninstagram.com/video</BaseURL></AdaptationSet>' +
+    '<AdaptationSet contentType="audio"><Representation><BaseURL>' + audio.replace('&', '&amp;') +
+    '</BaseURL></Representation></AdaptationSet></MPD>';
+  const media = { code, clips_metadata: { original_sound_info: { original_audio_title: 'Original audio' } },
+    video_dash_manifest: manifest };
+  const related = { ...media, code: 'OtherReel', clips_metadata: { music_info: { music_asset_info: { title: 'Unrelated' } } } };
+  const embed = { gql_data: { shortcode_media: { clips_music_attribution_info: { song_name: 'Original audio', artist_name: 'uploader' } } } };
+  class NoMatchesFoundError extends Error {}
+  class ShazamNetworkError extends Error {}
+  for (const expected of [200, 422, 503]) {
+    const calls = [];
+    const windows = [];
+    class Shazam {
+      async recognize(bytes, { seconds }) {
+        assert.deepEqual([...bytes], [1, 4]);
+        windows.push(seconds);
+        if (expected === 422) throw new NoMatchesFoundError();
+        if (expected === 503) throw new ShazamNetworkError();
+        return { track: { title: 'Montagem Vois (Slowed)', subtitle: 'fatit' } };
+      }
+    }
+    const { POST } = loader({ mocks: { 'shazamio-api': { Shazam, NoMatchesFoundError, ShazamNetworkError } },
+      fetch: async target => {
+        calls.push(target);
+        if (target === url + 'embed/') return new Response(JSON.stringify({ contextJSON: JSON.stringify(embed) }));
+        if (target === url) return new Response('<script type="application/json">' + JSON.stringify([related, media]) + '</script>');
+        if (target === audio) return new Response(Uint8Array.of(1, 4));
+        throw new Error('Unexpected request');
+      },
+    })('app/api/music/link-search/route.ts');
+    const reply = await POST(new Request('https://app.test/', { method: 'POST', body: JSON.stringify({
+      source: 'instagram', url: url + '?utm_source=ig_web_copy_link&bqrl=tracking',
+    }) }));
+    assert.equal(reply.status, expected);
+    const data = await reply.json();
+    if (expected === 200) assert.equal(data.query, 'Montagem Vois (Slowed) by fatit');
+    if (expected === 422) assert.match(data.error, /No song matched/);
+    assert.deepEqual(windows, expected === 422 ? [12, 24] : [12]);
+    assert.deepEqual(calls, [url + 'embed/', url, audio]);
+  }
+});
+
+test('Reel recognition ignores muted audio and off-platform media URLs', () => {
+  const { reelAudioUrl } = loader()('lib/instagram-reel.ts');
+  const media = url => ({ video_dash_manifest: '<AdaptationSet contentType="audio"><BaseURL>' + url + '</BaseURL></AdaptationSet>' });
+  for (const url of ['http://s.fbcdn.net/a', 'https://fbcdn.net.example/a', 'https://s.fbcdn.net:8080/a'])
+    assert.equal(reelAudioUrl(media(url)), undefined);
+  assert.equal(reelAudioUrl({ ...media('https://s.fbcdn.net/a'), clips_metadata: { original_sound_info: { should_mute_audio: true } } }), undefined);
 });

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
 import { ApiError } from "@/lib/api";
-import type { MediaAttachment } from "@/lib/media";
+import { uploadMedia, discardMedia, fileKind, type ChatFile, type MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE } from "@/lib/community-online-notice";
 import { createMessageChime } from "@/lib/message-chime";
@@ -89,6 +89,7 @@ interface CommunityContextValue {
   activeConversation: ConversationItem | null;
   messages: MessageItem[];
   olderLoading: boolean;
+  historyState: "loading" | "ready" | "error";
   typingUsers: string[];
   onlineIds: Set<string>;
   openChat: () => void;
@@ -97,7 +98,8 @@ interface CommunityContextValue {
   selectConversation: (conversationId: string | null) => void;
   loadOlder: () => void;
   revealMessage: (messageId: string, signal: AbortSignal) => Promise<boolean>;
-  sendText: (text: string, attachment?: MediaAttachment, reply?: MessageItem) => Promise<boolean>;
+  sendText: (text: string, file?: ChatFile, reply?: MessageItem) => boolean;
+  cancelUpload: (clientId: string) => void;
   changeMessage: (message: MessageItem, action: MessageAction) => Promise<void>;
   removeContact: (conversationId: string) => Promise<void>;
   clearChat: (conversationId: string) => Promise<void>;
@@ -169,6 +171,8 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const visibilityVersion = useRef<Record<string, number>>({});
   const [messagesByConversation, setMessagesByConversation] = useState<MessageMap>({});
+  const [historyStates, setHistoryStates] = useState<Record<string, "ready" | "error">>({});
+  const uploads = useRef(new Map<string, { draft: ChatFile; preview: string; controller?: AbortController }>());
   const [olderLoading, setOlderLoading] = useState(false);
   const [typingPairs, setTypingPairs] = useState<Record<string, string[]>>({});
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
@@ -201,11 +205,20 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const seenIdsRef = useRef(new Set<string>());
 
   useEffect(() => {
+    const accountUploads = uploads.current;
     userIdRef.current = currentId;
     seenIdsRef.current.clear();
     receivedIdsRef.current.clear();
     onlineNoticeRef.current = currentId ? createOnlineNoticeGate(currentId) : null;
     readInFlightRef.current.clear();
+    return () => {
+      for (const upload of accountUploads.values()) {
+        upload.controller?.abort();
+        URL.revokeObjectURL(upload.preview);
+      }
+      accountUploads.clear();
+      userIdRef.current = null;
+    };
   }, [currentId]);
   useEffect(() => {
     chatOpenRef.current = chatOpen;
@@ -293,10 +306,13 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       const requestedAt = Date.now();
       void fetchMessages(viewActiveId).then((rows) => {
         if (disposed || userIdRef.current !== owner || version !== (visibilityVersion.current[viewActiveId] ?? 0)) return;
+        setHistoryStates(states => states[viewActiveId] === "ready" ? states : { ...states, [viewActiveId]: "ready" });
         setMessagesFor(viewActiveId, (list) => rows.reduce((merged, row) => mergeMessage(merged, { ...row, seen: row.seen || seenIdsRef.current.has(row.id) }), list.filter(item => item.pending || item.failed || new Date(item.createdAt).getTime() > requestedAt || rows.some(row => row.id === item.id && (item.revision ?? 0) > (row.revision ?? 0))))
           .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()));
       }).catch((cause: Error) => {
-        if (!disposed) setError(cause?.message ?? "That thread will not open.");
+        if (disposed || userIdRef.current !== owner) return;
+        setHistoryStates(states => states[viewActiveId] ? states : { ...states, [viewActiveId]: "error" });
+        setError(cause?.message ?? "That thread will not open.");
       });
     };
     refresh();
@@ -420,6 +436,13 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         setPeople((current) =>
           current.map((person) => (person.id === userId ? { ...person, online, lastSeenAt } : person))
         );
+        const updateRequest = (request: RequestItem) => request.user.id === userId
+          ? { ...request, user: { ...request.user, online, lastSeenAt } }
+          : request;
+        setRequests(current => ({
+          incoming: current.incoming.map(updateRequest),
+          outgoing: current.outgoing.map(updateRequest),
+        }));
       })
     );
 
@@ -593,6 +616,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         setPeopleResult(null);
         setPeopleQuery("");
         setMessagesByConversation(NO_MAP);
+        setHistoryStates({});
         setActiveId(null);
         setTypingPairs({});
         setOlderLoading(false);
@@ -764,16 +788,44 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   }, [activeId, currentId, messagesByConversation, setMessagesFor]);
 
   const deliver = useCallback(
-    async (conversationId: string, text: string, clientId: string, attachment?: MediaAttachment, replyTo?: string) => {
+    async (conversationId: string, text: string, clientId: string, attachment?: MediaAttachment, replyTo?: string, viewOnce?: boolean) => {
+      const owner = userIdRef.current;
+      const upload = uploads.current.get(clientId);
+      if (upload?.controller) return false;
+      const updateLocal = (patch: Partial<MessageItem>) => {
+        setMessagesFor(conversationId, list => list.map(item =>
+          item.clientId === clientId && item.id.startsWith("local:") ? { ...item, ...patch } : item
+        ));
+      };
       try {
-        const saved = await postMessage(conversationId, text, clientId, attachment?.id, replyTo);
+        if (upload) {
+          const controller = new AbortController();
+          upload.controller = controller;
+          attachment = await uploadMedia(upload.draft.file, {
+            purpose: "chat",
+            conversation: conversationId,
+            signal: controller.signal,
+            onProgress: value => {
+              if (!controller.signal.aborted) updateLocal({ uploadProgress: value });
+            },
+          });
+          if (controller.signal.aborted || userIdRef.current !== owner) {
+            void discardMedia(attachment.id);
+            return false;
+          }
+          updateLocal({ attachment, uploadProgress: undefined });
+          uploads.current.delete(clientId);
+          URL.revokeObjectURL(upload.preview);
+        }
+        const saved = await postMessage(conversationId, text, clientId, attachment?.id, replyTo, viewOnce);
+        if (userIdRef.current !== owner) return false;
         setError(null);
-        setMessagesFor(conversationId, (current) => mergeMessage(current, { ...saved, pending: false, seen: saved.seen || seenIdsRef.current.has(saved.id) }));
+        setMessagesFor(conversationId, current => mergeMessage(current, { ...saved, pending: false, seen: saved.seen || seenIdsRef.current.has(saved.id) }));
         return true;
       } catch (cause) {
-        setMessagesFor(conversationId, (current) =>
-          current.map((item) => (item.clientId === clientId ? { ...item, pending: false, failed: true } : item))
-        );
+        if (userIdRef.current !== owner || upload?.controller?.signal.aborted) return false;
+        if (upload) upload.controller = undefined;
+        updateLocal({ pending: false, failed: true, uploadProgress: undefined });
         setError(cause instanceof Error ? cause.message : "That message did not send.");
         return false;
       }
@@ -782,45 +834,60 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   );
 
   const sendText = useCallback(
-    async (raw: string, attachment?: MediaAttachment, reply?: MessageItem) => {
+    (raw: string, draft?: ChatFile, reply?: MessageItem) => {
       const text = raw.trim().slice(0, MAX_CHAT_MESSAGE);
-      if ((!text && !attachment) || !activeId || !currentId) return false;
+      if ((!text && !draft) || !activeId || !currentId) return false;
 
       const clientId = newClientId();
-      setMessagesFor(activeId, (current) => [
-        ...current,
-        {
-          id: `local:${clientId}`,
-          conversationId: activeId,
-          from: currentId,
-          text,
-          attachment,
-          reply: reply ? { id: reply.id, from: reply.from, text: reply.text, kind: reply.attachment?.kind ?? null, deleted: false } : null,
-          clientId,
-          createdAt: new Date().toISOString(),
-          mine: true,
-          pending: true,
-        },
-      ]);
-
+      let attachment: MediaAttachment | undefined;
+      if (draft) {
+        const kind = fileKind(draft.file);
+        const preview = URL.createObjectURL(draft.file);
+        uploads.current.set(clientId, { draft, preview });
+        attachment = { id: "", kind, url: preview, name: draft.file.name, duration: draft.duration, bytes: draft.file.size, width: 0, height: 0 };
+      }
+      setMessagesFor(activeId, current => [...current, {
+        id: `local:${clientId}`,
+        conversationId: activeId,
+        from: currentId,
+        text,
+        attachment,
+        viewOnce: draft?.viewOnce,
+        uploadProgress: draft ? 0 : undefined,
+        reply: reply ? { id: reply.id, from: reply.from, text: reply.text, kind: reply.attachment?.kind ?? null, deleted: false } : null,
+        clientId,
+        createdAt: new Date().toISOString(),
+        mine: true,
+        pending: true,
+      }]);
       emitTyping(activeId, false);
       lastTypingSent.current = 0;
-      return deliver(activeId, text, clientId, attachment, reply?.id);
+      void deliver(activeId, text, clientId, undefined, reply?.id, draft?.viewOnce);
+      return true;
     },
     [activeId, currentId, deliver, setMessagesFor]
   );
+
+  const cancelUpload = useCallback((clientId: string) => {
+    const upload = uploads.current.get(clientId);
+    if (!activeId || !upload) return;
+    upload.controller?.abort();
+    uploads.current.delete(clientId);
+    URL.revokeObjectURL(upload.preview);
+    setMessagesFor(activeId, list => list.filter(message => message.clientId !== clientId));
+  }, [activeId, setMessagesFor]);
 
   const retryMessage = useCallback(
     (clientId: string) => {
       if (!activeId) return;
       const failed = (messagesByConversation[activeId] ?? []).find((item) => item.clientId === clientId);
-      if (!failed) return;
+      if (!failed?.failed) return;
       setMessagesFor(activeId, (current) =>
         current.map((item) =>
-          item.clientId === clientId ? { ...item, pending: true, failed: false } : item
+          item.clientId === clientId ? { ...item, pending: true, failed: false, uploadProgress: uploads.current.has(clientId) ? 0 : undefined } : item
         )
       );
-      void deliver(activeId, failed.text, clientId, failed.attachment ?? undefined, failed.reply?.id);
+      void deliver(activeId, failed.text, clientId, failed.attachment ?? undefined, failed.reply?.id, failed.viewOnce);
     },
     [activeId, deliver, messagesByConversation, setMessagesFor]
   );
@@ -958,6 +1025,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       peopleQuery,
       activeId: viewActiveId,
       activeConversation,
+      historyState: (viewActiveId && historyStates[viewActiveId]) || "loading",
       messages: viewActiveId ? viewMessageMap[viewActiveId] ?? NO_BUBBLES : NO_BUBBLES,
       olderLoading,
       typingUsers: typingFor,
@@ -970,6 +1038,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       revealMessage,
       sendText,
       retryMessage,
+      cancelUpload,
       changeMessage, clearChat, blockChat, removeContact,
       askToChat,
       cancelRequest,
@@ -979,6 +1048,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     }),
     [
       activeConversation,
+      historyStates,
       badge,
       chatOpen,
       messageSoundEnabled,
@@ -994,6 +1064,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       peopleError,
       ready,
       retryMessage,
+      cancelUpload,
       changeMessage, clearChat, blockChat, removeContact,
       searchPeople,
       selectConversation,

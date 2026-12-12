@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Song } from "@/lib/saavn";
+import type { DiscoveryItem, Song } from "@/lib/saavn";
 import { LAST_PLAYED_KEY, readLastPlayed, serializeLastPlayed } from "@/lib/player-memory";
 import { searchSongs } from "@/lib/saavn";
 import { clearStreamFailure, createStreamRecovery, refreshRecordingUrls, rememberStreamFailure } from "@/lib/stream-recovery";
@@ -216,6 +216,7 @@ const FX_SILENCE: FxLevels = {
 interface MusicPlayerValue {
   queue: Song[];
   queueLabel: string;
+  radioStation: DiscoveryItem | null;
   index: number;
   current: Song | null;
   playing: boolean;
@@ -234,7 +235,7 @@ interface MusicPlayerValue {
   eqGains: number[];
   spatialMode: SpatialMode;
   getAnalyser: () => AnalyserNode | null;
-  startQueue: (list: Song[], label: string, position: number) => void;
+  startQueue: (list: Song[], label: string, position: number, station?: DiscoveryItem) => void;
   /** Append the next batch to the running queue (deduped by track id). */
   appendQueue: (list: Song[]) => void;
   /** Registers the handler asked for more tracks when a queue runs out. */
@@ -417,6 +418,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const { isGuest, requestLogin } = useGuestLock();
   const [queue, setQueue] = useState<Song[]>([]);
   const [queueLabel, setQueueLabel] = useState("");
+  const [radioStation, setRadioStation] = useState<DiscoveryItem | null>(null);
   const [index, setIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -2222,7 +2224,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, [playPlayback, pausePlayback]);
 
   const startQueue = useCallback(
-    (list: Song[], label: string, position: number) => {
+    (list: Song[], label: string, position: number, station?: DiscoveryItem) => {
       /* A trial run is ten tracks long no matter which surface started it — a
          catalogue playlist or a related-songs rail would otherwise hand over
          its whole length in one go. A press past the tenth lands on the last
@@ -2231,7 +2233,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       const track = run[Math.min(position, run.length - 1)];
       if (!track) return;
       // Pressing the tile that is already active toggles playback.
-      if (queue[index]?.id === track.id) {
+      const sameTrack = queue[index]?.id === track.id;
+      if (sameTrack && (!station || station.id === radioStation?.id)) {
         togglePlay();
         return;
       }
@@ -2240,7 +2243,9 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       shouldPlayRef.current = true;
       setQueue(run);
       setQueueLabel(label);
+      setRadioStation(station ?? null);
       setIndex(Math.min(position, run.length - 1));
+      if (sameTrack && audioRef.current?.paused) playPlayback();
       setSessionPlays((plays) => plays + 1);
       // The first play slides the side preview in — after that the user owns
       // the panel's visibility.
@@ -2249,7 +2254,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         setNowPlayingOpenState(true);
       }
     },
-    [queue, index, togglePlay, isGuest]
+    [queue, index, togglePlay, isGuest, radioStation, playPlayback]
   );
 
   const setNowPlayingOpen = useCallback((open: boolean) => {
@@ -2394,6 +2399,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     shouldPlayRef.current = false;
     setQueue([]);
     setQueueLabel("");
+    setRadioStation(null);
     setIndex(-1);
     setDuration(0);
     setProgress(0);
@@ -2794,6 +2800,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     () => ({
       queue,
       queueLabel,
+      radioStation,
       index,
       current,
       playing,
@@ -2870,6 +2877,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     [
       queue,
       queueLabel,
+      radioStation,
       index,
       current,
       playing,

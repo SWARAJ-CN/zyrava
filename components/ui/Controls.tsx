@@ -247,7 +247,7 @@ export function Pagination({
 }
 
 interface PageHeaderProps {
-  title: string;
+  title: React.ReactNode;
   description?: string;
   /** Shown before the title — e.g. the phone-only dock trigger. */
   leading?: React.ReactNode;

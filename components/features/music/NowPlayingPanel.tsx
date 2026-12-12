@@ -36,7 +36,7 @@ export function NowPlayingPanel() {
   return (
     <aside
       aria-label="Now playing"
-      className="fixed end-4 top-4 bottom-[8.25rem] z-30 hidden w-[21.75rem] flex-none flex-col overflow-x-hidden overflow-y-auto rounded-xl border border-separator bg-surface-secondary/85 shadow-pop backdrop-blur-xl xl:flex"
+      className="fixed end-0 top-[calc(env(safe-area-inset-top,0px)+var(--home-top-gap))] bottom-[var(--player-bar-height,0px)] z-30 hidden w-[var(--now-playing-width)] flex-none flex-col overflow-x-hidden overflow-y-auto rounded-t-xl border border-separator bg-surface-secondary/85 shadow-pop backdrop-blur-xl xl:flex"
     >
       {/* Beat-driven RGB lights behind the card's surface. */}
       <BeatGlow getAnalyser={getAnalyser} playing={playing} hueSeed={songHueSeed(current.id)} />

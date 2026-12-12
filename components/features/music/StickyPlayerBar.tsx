@@ -25,8 +25,7 @@ import { cn } from "@/lib/cn";
  * (or leaves the browser minimized — the OS media session keeps it alive).
  *
  * Layouts: phones stack in two tidy rows (info / seek + EQ); sm and up use a
- * strict 3-column grid (details · transport · extras) so the seek row is
- * perfectly centred at every width. The EQ panel holds presets, band sliders
+ * full-width seek bar below a three-column row of playback controls. The EQ panel holds presets, band sliders
  * and the 8D / 3D / surround space modes.
  */
 export function StickyPlayerBar() {
@@ -225,19 +224,25 @@ export function StickyPlayerBar() {
     );
   };
 
-  const seekRow = (
+  const position = duration ? Math.min(progress, duration) : 0;
+  const seekProps = {
+    type: "range" as const,
+    min: 0,
+    max: Math.max(duration, 1),
+    step: 1,
+    value: position,
+    "aria-label": "Seek",
+    "aria-valuetext": `${formatSeconds(position)} of ${formatSeconds(duration)}`,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => seek(event.currentTarget.valueAsNumber),
+  };
+
+  const mobileSeekRow = (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <span className="w-9 flex-none text-end text-[10px] font-semibold tabular-nums text-muted-foreground sm:w-10 sm:text-[11px]">
         {formatSeconds(progress)}
       </span>
       <input
-        type="range"
-        min={0}
-        max={Math.max(duration, 1)}
-        step={1}
-        value={duration ? Math.min(progress, duration) : 0}
-        aria-label="Seek"
-        onChange={(event) => seek(Number(event.target.value))}
+        {...seekProps}
         className="h-1.5 min-w-0 w-full cursor-pointer rounded-full sm:h-2"
         style={{ accentColor: "var(--accent)" }}
       />
@@ -263,7 +268,6 @@ export function StickyPlayerBar() {
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40">
         <div
           className="sticky-player-width pointer-events-none w-full"
-          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
         >
           {/* Equalizer + space panel floats above the bar. */}
           {eqOpen && !personalExperience ? (
@@ -419,7 +423,7 @@ export function StickyPlayerBar() {
             </div>
             {/* ── Phone: row 2 = seek + EQ ─────────────────────────── */}
             <div className="mt-2 flex items-center gap-2 sm:hidden">
-              {seekRow}
+              {mobileSeekRow}
               <button type="button" aria-label={isLiked(current) ? "Remove from Liked songs" : "Like this song"}
                 aria-pressed={isLiked(current)} onClick={() => toggleLike(current)}
                 className={cn("grid size-11 shrink-0 place-items-center rounded-full transition-colors", isLiked(current) ? "text-danger" : "text-muted hover:text-foreground")}>
@@ -446,9 +450,7 @@ export function StickyPlayerBar() {
               <p className="mt-1 truncate text-[11px] text-danger sm:hidden">{playerError}</p>
             ) : null}
 
-            {/* ── sm+: strict 3-column grid — details | transport | extras.
-                The seek line lives on its own full-width row underneath. ── */}
-            <div className="hidden items-center gap-4 px-3 py-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(240px,1fr)_minmax(0,1fr)] lg:gap-6 lg:px-4">
+            <div className="desktop-player-controls hidden items-center gap-4 pt-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(240px,1fr)_minmax(0,1fr)] lg:gap-6">
               {/* Zone 1 — track details, right-aligned content edge */}
               <button
                 type="button"
@@ -484,6 +486,7 @@ export function StickyPlayerBar() {
                       <span className="text-faint-foreground"> · {queueLabel}</span>
                     ) : null}
                   </p>
+                  <p className="text-[10px] tabular-nums text-muted">{formatSeconds(position)} / {formatSeconds(duration)}</p>
                   {playerError ? (
                     <p className="truncate text-[11px] text-danger">{playerError}</p>
                   ) : null}
@@ -593,11 +596,11 @@ export function StickyPlayerBar() {
                 />
               </div>
             </div>
-
-            {/* Seek spans the whole bottom bar on the desktop —
-                timings at the edges, the scrubber eating the rest. */}
-            <div className="hidden ps-3 pe-4 sm:block lg:ps-4">
-              {seekRow}
+            <div className="desktop-player-seek">
+              <span aria-hidden="true" className="desktop-seek-track">
+                <span className="desktop-seek-fill" style={{ width: `${duration ? position / duration * 100 : 0}%` }} />
+              </span>
+              <input {...seekProps} className="absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0" />
             </div>
           </div>
         </div>

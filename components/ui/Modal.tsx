@@ -13,6 +13,7 @@ const WIDTHS: Record<Size, string> = {
 };
 
 interface ModalProps {
+  className?: string;
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -23,6 +24,7 @@ interface ModalProps {
 }
 
 export function Modal({
+  className = "",
   open,
   onClose,
   title,
@@ -71,7 +73,7 @@ export function Modal({
       <HeroModal.Trigger aria-hidden className="hidden" tabIndex={-1} />
       <HeroModal.Backdrop isDismissable variant="blur">
         <HeroModal.Container placement="center" size="md" scroll="inside">
-          <HeroModal.Dialog className={WIDTHS[size]}>
+          <HeroModal.Dialog className={`${WIDTHS[size]} ${className}`}>
             <HeroModal.Header>
               <div className="min-w-0">
                 <HeroModal.Heading className="text-base font-semibold text-foreground">

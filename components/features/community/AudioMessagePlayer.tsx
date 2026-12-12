@@ -50,28 +50,28 @@ export function AudioMessagePlayer({ src, name = "Voice message", durationHint =
     setTime(next);
     if (audio.current) { try { audio.current.currentTime = next; } catch { /* metadata not ready */ } }
   };
-  return <div role="group" aria-label={`Audio player: ${name}`} className="w-full min-w-0 rounded-2xl bg-background/90 p-3 text-foreground shadow-sm">
+  return <div role="group" aria-label={`Audio player: ${name}`} className="w-full min-w-0 rounded-2xl bg-background/90 p-3 text-foreground">
     <audio ref={audio} src={src} preload="none" onLoadedMetadata={metadata} onDurationChange={metadata}
       onTimeUpdate={() => { if (!scrubbing.current) setTime(audio.current?.currentTime || 0); }}
       onPlay={() => { setPlaying(true); focusMedia(id); }} onPlaying={() => setLoading(false)}
       onPause={() => { setPlaying(false); setLoading(false); }} onEnded={() => { setPlaying(false); setTime(0); }}
       onWaiting={() => setLoading(true)} onError={() => { setError(true); setLoading(false); setPlaying(false); }} />
-    <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-muted"><AudioLines aria-hidden className="size-3.5 text-accent" /><span className="min-w-0 truncate">{name.startsWith("Voice note") ? "Voice message" : name}</span></div>
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2 sm:gap-3">
       <Button variant="primary" size="icon" aria-label={error ? "Retry audio playback" : playing || loading ? "Pause audio" : "Play audio"} onClick={() => void toggle()} className="size-11 shrink-0 rounded-full">
         {loading ? <Loader2 className="size-4 animate-spin" /> : error ? <RotateCcw className="size-4" /> : playing ? <Pause className="size-4 fill-current" /> : <Play className="ms-0.5 size-4 fill-current" />}
       </Button>
       <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-xs font-semibold"><AudioLines aria-hidden className="size-3.5 shrink-0 text-accent" /><span className="truncate">{name.startsWith("Voice note") ? "Voice message" : name}</span></div>
         <Slider aria-label="Audio playback position" minValue={0} maxValue={duration || 1} step={0.1} value={Math.min(time, duration || 1)} isDisabled={!duration || error}
           onChange={value => { scrubbing.current = true; seek(value); }} onChangeEnd={value => { seek(value); scrubbing.current = false; }} className="w-full py-2">
           <Slider.Track className="h-1.5 rounded-full"><Slider.Fill /><Slider.Thumb className="size-3" /></Slider.Track>
         </Slider>
-        <div className="mt-1 flex justify-between gap-2 text-[10px] tabular-nums text-muted"><span>{clock(time)}</span><span>{clock(duration)}</span></div>
+        <div className="text-[11px] leading-none tabular-nums text-muted">
+          {clock(time)} <span aria-hidden="true">/</span> {duration ? clock(duration) : "–:––"}
+        </div>
       </div>
+      <Button variant="ghost" size="sm" aria-label={`Playback speed ${rate} times. Change speed`} onClick={() => { const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(next); if (audio.current) audio.current.playbackRate = next; }} className="h-10 min-w-10 shrink-0 rounded-full bg-surface-secondary px-2 text-xs font-semibold tabular-nums">{rate}×</Button>
     </div>
-    <div className="mt-2 flex items-center justify-between gap-2">
-      <span role="status" className="text-[10px] text-muted">{error ? "Couldn’t play. Tap to retry." : loading ? "Loading audio…" : playing ? "Playing" : "Tap play to listen"}</span>
-      <Button variant="ghost" size="sm" aria-label={`Playback speed ${rate} times. Change speed`} onClick={() => { const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(next); if (audio.current) audio.current.playbackRate = next; }} className="h-8 min-w-10 rounded-full px-2 text-[10px] font-semibold">{rate}×</Button>
-    </div>
+    {(error || loading) && <p role="status" className="mt-2 text-xs text-muted">{error ? "Couldn’t play audio. Tap retry." : "Loading audio…"}</p>}
   </div>;
 }

@@ -1,0 +1,40 @@
+.hero {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 12% 15%, #285549, transparent 60%), linear-gradient(115deg, #173731, #102625 82%);
+  border: 1px solid #83b7a54a;
+}
+
+.signal {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: .48;
+  mask-image: linear-gradient(105deg, #0005, #000c 60%, #000);
+}
+
+.traces { width: 100%; height: 100%; }
+.traces path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.nearTrace { stroke: #91edbd; }
+.farTrace { stroke: #449c99; opacity: .72; }
+.scale {
+  position: absolute;
+  inset: auto -48px 0 0;
+  height: 12px;
+  background: repeating-linear-gradient(90deg, #a6d6bf80 0 1px, transparent 1px 48px),
+    repeating-linear-gradient(90deg, #a6d6bf52 0 1px, transparent 1px 8px) left bottom / 100% 5px no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nearTrace { animation: signal-flow 16s linear infinite; }
+  .farTrace { animation: signal-return 20s linear infinite; }
+  .scale { animation: scale-slide 9s linear infinite; }
+  .hero[data-state="playing"] .nearTrace { animation-duration: 4s; }
+  .hero[data-state="playing"] .farTrace { animation-duration: 7s; }
+  .hero[data-state="playing"] .scale { animation-duration: 3s; }
+  .hero[data-state="paused"] :is(.nearTrace, .farTrace, .scale) { animation-play-state: paused; }
+}
+
+@keyframes signal-flow { to { transform: translateX(-240px); } }
+@keyframes signal-return { to { transform: translateX(240px); } }
+@keyframes scale-slide { to { transform: translateX(-48px); } }

@@ -35,7 +35,7 @@ export function CollectionHero({
   return (
     <div
       className={cn(
-        "collection-hero relative overflow-hidden px-4 pb-5 pt-6 sm:px-6",
+        "mobile-art-hero collection-hero relative overflow-hidden px-4 pb-5 pt-6 sm:px-6",
         banner && "collection-hero-illustrated",
         flush
           ? "border-b border-separator"

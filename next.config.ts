@@ -5,6 +5,7 @@ const accountApi = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000").
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ["shazamio-api", "shazamio-core"],
   poweredByHeader: false,
   compress: true,
   images: {

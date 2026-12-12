@@ -1,6 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
+import { ArrowLeft, Menu, SlidersHorizontal } from "lucide-react";
+import styles from "@/components/features/customization/CustomizeConsole.module.css";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -37,13 +40,16 @@ export default function CustomizePage() {
         !sidebarWide && "dock-offset--rail",
       )}
     >
-      <button
-        className="customize-mobile-menu"
-        onClick={() => setMobileNavOpen(true)}
-        aria-label="Open navigation"
-      >
-        Menu
-      </button>
+      <header className={styles.header}>
+        <span aria-hidden className={styles.mark}><SlidersHorizontal size={22} /></span>
+        <h1 id="customize-title">Customize</h1>
+        <Link href="/" className={styles.back} aria-label="Back to music">
+          <ArrowLeft size={16} aria-hidden /><span>Back to music</span>
+        </Link>
+        <button type="button" className={styles.menu} onClick={() => setMobileNavOpen(true)} aria-label="Open navigation">
+          <Menu size={20} aria-hidden />
+        </button>
+      </header>
       <CustomizeConsole />
     </main>
   );

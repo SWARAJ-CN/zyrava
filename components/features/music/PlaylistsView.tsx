@@ -13,14 +13,7 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { useLibrary, type Playlist } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import type { Song } from "@/lib/saavn";
-
-interface ApiPlaylist {
-  id: string;
-  title: string;
-  songCount: number;
-  language: string;
-}
+import type { PlaylistSummary as ApiPlaylist, Song } from "@/lib/saavn";
 
 type Selection = { mine: string } | { catalogue: ApiPlaylist };
 const grid = "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 xl:grid-cols-4";
@@ -62,7 +55,7 @@ function Catalogue({ query, onOpen }: { query: string; onOpen: (p: ApiPlaylist) 
       <button key={p.id} type="button" onClick={() => onOpen(p)} aria-label={`Open playlist ${p.title}`}
         className="snow-card group flex min-w-0 flex-col items-stretch rounded-2xl text-start focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
         <span className="relative overflow-hidden rounded-2xl">
-          <PlaylistCover images={[cataloguePlaylistCover]} sizes="(min-width: 1024px) 20vw, 45vw"
+          <PlaylistCover images={[p.image || cataloguePlaylistCover]} fallbackImage={cataloguePlaylistCover} sizes="(min-width: 1024px) 20vw, 45vw"
             className="aspect-square w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.035]" />
           <span className="absolute top-2 end-2 grid size-8 place-items-center rounded-full bg-black/65 text-white"><ArrowUpRight aria-hidden size={16} /></span>
           <PlaylistCoverCaption title={p.title} />
@@ -104,12 +97,12 @@ function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalo
 
   const title = mine?.name ?? remote?.title ?? catalogue?.title ?? "";
   const songs = mine?.songs ?? remote?.songs;
-  const covers = catalogue ? [cataloguePlaylistCover] : playlistImages(mine?.songs ?? []);
+  const covers = catalogue ? [remote?.image || catalogue.image || cataloguePlaylistCover] : playlistImages(mine?.songs ?? []);
   const runtime = songs?.length ? formatRuntime(songs.reduce((sum, s) => sum + (s.duration || 0), 0)) : "";
   const count = mine?.songs.length ?? remote?.songCount ?? catalogue?.songCount ?? 0;
   return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{title}</span>}>
     <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
-      <PlaylistCover images={covers} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
+      <PlaylistCover images={covers} fallbackImage={catalogue ? cataloguePlaylistCover : undefined} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
       <div className="min-w-0">
         <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
         <p className="mt-1 text-xs text-muted">{trackCount(count)}{runtime && " · " + runtime}</p>

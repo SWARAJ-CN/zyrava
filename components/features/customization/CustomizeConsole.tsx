@@ -9,6 +9,8 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { Cake, Check, Eye, Heart, Inbox, Layers, Palette } from "lucide-react";
+import styles from "./CustomizeConsole.module.css";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useCustomization } from "@/components/providers/CustomizationProvider";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -155,13 +157,10 @@ export function CustomizeConsole() {
   if (!user)
     return (
       <section className="customize-console">
-        <header className="customize-console-header">
-          <div>
-            <h1>Customize</h1>
-            <p>Sign in to save a design or see looks made for you.</p>
-            <Link href="/login?next=/customize">Sign in</Link>
-          </div>
-        </header>
+        <div className={styles.signIn}>
+          <p>Sign in to save a design or see looks made for you.</p>
+          <Link href="/login?next=/customize">Sign in</Link>
+        </div>
       </section>
     );
   return (
@@ -217,6 +216,10 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
   const [slot, setSlot] = useState<Slot>("headerAnimation");
   const [previewDesign, setPreviewDesign] =
     useState<CustomizationDesign | null>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (previewDesign) previewRef.current?.focus();
+  }, [previewDesign]);
   const [notice, setNotice] = useState<string | null>(null);
   const valid = isCustomizationConfig(draft);
   const lowContrast =
@@ -339,60 +342,55 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
   const previewCreator = previewDesign?.creator ?? me;
 
   return (
-    <section className="customize-console" aria-labelledby="customize-title">
-      <header className="customize-console-header">
-        <div>
-          <p className="customize-eyebrow">A LITTLE MORE YOU</p>
-          <h1 id="customize-title">Customize</h1>
-          <p>Your colours. Your moments. Made for someone.</p>
-        </div>
-        <Link href="/" className="customize-back" aria-label="Back to music">
-          <Icon name="music" />
-          <span>Back to music</span>
-        </Link>
-      </header>
-      <nav className="customize-navigation" aria-label="Customization sections">
+    <section className={`customize-console ${styles.console}`} aria-labelledby="customize-title">
+      <nav className={styles.navigation} aria-label="Customization sections">
         {(
           [
-            { id: "design", label: "Create a design" },
+            { id: "design", label: "Create", icon: Palette },
             {
               id: "received",
-              label: `Received${state.incoming.length ? ` · ${state.incoming.length}` : ""}`,
+              label: "Received", icon: Inbox,
             },
-            { id: "sent", label: "Your designs" },
+            { id: "sent", label: "Your designs", icon: Layers },
           ] as const
         ).map((item) => (
           <button
             type="button"
             key={item.id}
+            className="snow-tab"
             aria-pressed={panel === item.id}
             onClick={() => {
               setPanel(item.id);
               setPreviewDesign(null);
             }}
           >
-            {item.label}
+            <item.icon size={16} aria-hidden />{item.label}
+            {item.id === "received" && state.incoming.length > 0 && <span className={styles.count}>{state.incoming.length}</span>}
           </button>
         ))}
       </nav>
       {panel === "design" ? (
         <div className="customize-template-picker">
+          <div className={styles.templateHeading}>
+            <h2>Choose a template</h2>
+            <a href="#customize-preview" className={styles.previewLink}><Eye size={15} aria-hidden />Preview</a>
+          </div>
           <div
             role="tablist"
             aria-label="Customization occasion"
-            className="customize-template-tabs"
+            className={styles.templates}
           >
             {(
               [
                 {
                   id: "partner",
                   label: "For partner",
-                  detail: "A little world for someone you love",
+                  preset: DEFAULT_CUSTOMIZATION, icon: Heart,
                 },
                 {
                   id: "birthday",
                   label: "Birthday",
-                  detail: "A wish, a surprise, their favourite songs",
+                  preset: BIRTHDAY_CUSTOMIZATION, icon: Cake,
                 },
               ] as const
             ).map((item) => (
@@ -426,19 +424,26 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
                   }
                 }}
               >
+                <span aria-hidden className={styles.templateIcon} style={{ color: item.preset.accent, background: item.preset.background }}>
+                  <item.icon size={22} />
+                </span>
                 <strong>{item.label}</strong>
-                <span>{item.detail}</span>
+                <span className={styles.swatches} aria-hidden>
+                  {[item.preset.background, item.preset.surface, item.preset.accent, item.preset.text].map(color =>
+                    <i key={color} style={{ background: color }} />)}
+                </span>
+                {template === item.id && <Check size={15} aria-hidden className={styles.selected} />}
               </button>
             ))}
           </div>
           <p className="customize-help">
             {template === "birthday"
-              ? "A birthday wish with a warm gold and plum theme. Starts when they apply it; one day by default, or choose your own duration."
-              : "Create a personal gift with your own colours, message, and motion."}
+              ? "Gold and plum. Applies for one day by default."
+              : "Choose colours, a message and animations for your recipient."}
           </p>
         </div>
       ) : null}
-      <p className="customize-help">Saving and sending designs is free.</p>
+
       {saveError ? (
         <p className="customize-notice" role="alert">
           {saveError}
@@ -486,7 +491,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
           </Button>
         </div>
       ) : null}
-      <div className="customize-workspace">
+      <div className={`customize-workspace ${styles.workspace}`} data-preview={panel === "design" || !!previewDesign}>
         <div className="customize-editor">
           {panel === "design" ? (
             <form id="customize-form" onSubmit={submit}>
@@ -497,7 +502,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
               >
                 <fieldset className="customize-payment-fields" disabled={busy}>
                   <fieldset className="customize-section">
-                    <legend>01 · Who is it for?</legend>
+                    <legend>Recipient</legend>
                     <p className="customize-help">
                       Choose your own account or find someone by name, email or
                       phone number.
@@ -606,7 +611,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
                     </div>
                   </fieldset>
                   <fieldset className="customize-section">
-                    <legend>02 · Set the mood</legend>
+                    <legend>Name and colours</legend>
                     <label className="customize-label">
                       Design name
                       <input
@@ -683,7 +688,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
                     ) : null}
                   </fieldset>
                   <fieldset className="customize-section">
-                    <legend>03 · Add a little motion</legend>
+                    <legend>Animations</legend>
                     <p className="customize-help">
                       Select a location, then choose an animation. Watch it in
                       the preview.
@@ -772,7 +777,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
                     </div>
                   </fieldset>
                   <fieldset className="customize-section">
-                    <legend>04 · Say something lovely</legend>
+                    <legend>Messages</legend>
                     <label className="customize-label">
                       {template === "birthday"
                         ? "Birthday wish"
@@ -825,7 +830,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
                     </p>
                   </fieldset>
                   <fieldset className="customize-section">
-                    <legend>05 · How long should it stay?</legend>
+                    <legend>Duration</legend>
                     <label className="customize-label">
                       Customization duration
                       <select
@@ -923,11 +928,12 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
               <h2>{panel === "received" ? "Made for you" : "Made by you"}</h2>
               {(panel === "received" ? received : state.outgoing).length ===
               0 ? (
-                <p className="customize-empty">
+                <p className={styles.empty}>
+                  {panel === "received" ? <Inbox aria-hidden size={26} /> : <Layers aria-hidden size={26} />}
                   {busy
                     ? "Loading your designs…"
                     : panel === "received"
-                      ? "When someone creates a look for you, it will appear here with their name and masked contact."
+                      ? "Designs shared with you will appear here."
                       : "Your saved and sent designs will appear here."}
                 </p>
               ) : null}
@@ -1043,7 +1049,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
             </section>
           )}
         </div>
-        <aside className="customize-preview-column" aria-label="Design preview">
+        {(panel === "design" || previewDesign) && <aside ref={previewRef} id="customize-preview" tabIndex={-1} className="customize-preview-column" aria-label="Design preview">
           <div
             className="customize-slot-tabs"
             role="group"
@@ -1070,15 +1076,15 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
             Preview only. Your current app stays as it is until you apply a
             design. Animation respects reduced-motion settings.
           </p>
-        </aside>
+        </aside>}
       </div>
       <footer className="customize-console-footer">
         <p>
           {panel === "design"
             ? recipient?.id === me.id
-              ? "Free to save. Make this listening room yours."
+              ? "Free to apply to your account."
               : "Free to send. Your recipient chooses when to apply it."
-            : "You’re always in control of your own look."}
+            : "Saving and sending designs is free."}
         </p>
         {panel === "design" ? (
           <Button

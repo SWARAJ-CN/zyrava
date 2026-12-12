@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import Image from "next/image";
-import { ShareSongButton } from "@/components/features/music/ShareSongButton";
+import { Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useCustomization } from "@/components/providers/CustomizationProvider";
 import { CustomizationCredit } from "@/components/features/customization/CustomizationCredit";
@@ -10,28 +8,29 @@ import { PersonalDedication } from "@/components/PersonalDedication";
 import { Pagination, SegmentedControl } from "@/components/ui/Controls";
 import { Card, CardContent } from "@/components/ui/Card";
 import { useRegionalFeed } from "@/components/features/music/useRegionalFeed";
-import { Ellipsis, LoaderCircle, MapPin } from "lucide-react";
-import { Modal } from "@/components/ui/Modal";
+import { AudioLines, Download, Heart, ListMusic, LoaderCircle, MapPin, Music2, Podcast, Radio, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { EmptyState, Notice, Skeleton } from "@/components/ui/Feedback";
+import { EmptyState, Notice } from "@/components/ui/Feedback";
 import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
 import { RegionCarousel } from "@/components/features/music/RegionCarousel";
 import { NowPlayingPanel } from "@/components/features/music/NowPlayingPanel";
-import { songHueSeed } from "@/components/features/music/BeatGlow";
 import { HomeFeedOptions } from "@/components/features/music/HomeFeedOptions";
+import { HomeTrackSkeleton, HomeTrackCards, type ViewMode } from "@/components/features/music/HomeTrackCards";
+import { useSearchParams } from "next/navigation";
+import { selectHomeTab } from "@/components/features/music/home-tab";
 import { HomeHeader } from "@/components/features/music/HomeHeader";
 import { SearchWithSuggestions } from "@/components/features/music/SearchWithSuggestions";
 import { DiscoveryView } from "@/components/features/music/DiscoveryView";
 import { PlaylistsView } from "@/components/features/music/PlaylistsView";
 import { LikedView } from "@/components/features/music/LikedView";
 import { DownloadsView, OfflineView } from "@/components/features/music/DeviceViews";
-import { SaveToDevice } from "@/components/features/music/SongRows";
 import { ImportSongsModal } from "@/components/features/music/ImportSongsModal";
 import { useTaste } from "@/components/providers/TasteProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { LanguagePicker } from "@/components/features/music/LanguagePicker";
 import { QuickAccess, type Shortcut } from "@/components/features/music/QuickAccess";
+import { LinkSearch, type MatchedLink } from "@/components/features/music/LinkSearch";
 import { PlaylistStrip } from "@/components/features/music/PlaylistStrip";
 import { AnimatePresence, motion } from "framer-motion";
 import { VIBES } from "@/components/features/music/filters";
@@ -40,9 +39,7 @@ import { availableForDiscovery } from "@/lib/stream-recovery";
 import { selectDiscoveryTracks } from "@/lib/discovery-feed";
 import { rankSongs } from "@/lib/recommend";
 import { mixFeedPools, pickFreshTrending, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
-import { Waveform } from "@/components/features/music/Waveform";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
-import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { cn } from "@/lib/cn";
 import { dedupeSongs, songFingerprint, type Song } from "@/lib/saavn";
@@ -57,8 +54,6 @@ const MAX_CHAIN_PAGES = 12;
 const DAY_MS = 86_400_000;
 const MIX_POOLS_PER_PAGE = 4;
 
-type ViewMode = "small" | "large" | "list";
-
 const VIEW_OPTIONS = [
   { value: "list", label: "List", icon: <Icon name="list" aria-hidden /> },
   { value: "small", label: "Compact grid", icon: <Icon name="grid" aria-hidden /> },
@@ -67,29 +62,20 @@ const VIEW_OPTIONS = [
 
 const DEFAULT_VIEW: ViewMode = "list";
 
+const OFFLINE_TAB = { value: "offline", glyph: AudioLines, motif: "cabin", label: "Offline" } as const;
+
 const HOME_TABS = [
-  { value: "songs", motif: "santa", label: "Songs" },
-  { value: "liked", motif: "mitten", label: "Liked songs" },
-  { value: "playlists", motif: "tree", label: "Playlists" },
-  { value: "podcasts", motif: "mic", label: "Podcasts" },
-  { value: "artists", motif: "star", label: "Top Artists" },
-  { value: "radio", motif: "radio", label: "Radio" },
-  { value: "downloads", motif: "stocking", label: "Downloads" },
-  { value: "offline", motif: "cabin", label: "Offline" },
+  { value: "songs", glyph: Music2, motif: "santa", label: "Songs" },
+  { value: "liked", glyph: Heart, motif: "mitten", label: "Liked songs" },
+  { value: "playlists", glyph: ListMusic, motif: "tree", label: "Playlists" },
+  { value: "podcasts", glyph: Podcast, motif: "mic", label: "Podcasts" },
+  { value: "artists", glyph: Users, motif: "star", label: "Top Artists" },
+  { value: "radio", glyph: Radio, motif: "radio", label: "Radio" },
+  { value: "downloads", glyph: Download, motif: "stocking", label: "Downloads" },
+  OFFLINE_TAB,
 ] as const;
 
 type HomeTab = (typeof HOME_TABS)[number]["value"];
-
-const GRID_COLS: Record<Exclude<ViewMode, "list">, string> = {
-  small: "grid-cols-3 sm:grid-cols-4 lg:grid-cols-6",
-  large: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4",
-};
-
-const IMAGE_SIZES: Record<ViewMode, string> = {
-  small: "(min-width:1024px) 13vw, (min-width:640px) 22vw, 30vw",
-  large: "(min-width:1280px) 24vw, (min-width:640px) 30vw, 50vw",
-  list: "56px",
-};
 
 interface Library {
   /** The region label|attempt combo this chunk belongs to. */
@@ -104,6 +90,29 @@ type PagePayload = { songs?: Song[]; total?: number };
 type PageResult = PagePayload | { error: string } | null;
 
 export default function MusicPage() {
+  return <Suspense fallback={<HomeContent requestedTab="songs" />}><HomeFromUrl /></Suspense>;
+}
+
+function HomeFromUrl() {
+  const params = useSearchParams();
+  return <HomeContent requestedTab={params.get("tab") ?? "songs"} />;
+}
+
+function revealHomeTab(rail: HTMLElement, selected: HTMLElement) {
+  if (rail.scrollWidth <= rail.clientWidth) return;
+  const bounds = rail.getBoundingClientRect();
+  const tab = selected.getBoundingClientRect();
+  const mobile = window.matchMedia("(width < 48rem)").matches;
+  // Leave room beside the selected label for the next two mobile icons.
+  const margin = mobile ? Math.max(0, Math.min(96, (bounds.width - tab.width) / 2)) : 6;
+  const left = Math.min(0, tab.left - bounds.left - margin);
+  const right = Math.max(0, tab.right - bounds.right + margin);
+  if (Math.abs(left || right) < 1) return;
+  const smooth = mobile && window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+  rail.scrollBy({ left: left || right, behavior: smooth ? "smooth" : "instant" });
+}
+
+function HomeContent({ requestedTab }: { requestedTab: string }) {
   const [regions, setRegions] = useState(REGIONS);
   useEffect(() => {
     const controller = new AbortController();
@@ -120,6 +129,7 @@ export default function MusicPage() {
   const { personalThemeEnabled, showXmasUi } = useAuth();
   const { active:customization } = useCustomization();
   const [input, setInput] = useState("");
+  const [matchedLink, setMatchedLink] = useState<MatchedLink | null>(null);
   const [term, setTerm] = useState<string>(regions[0].label);
   /** Pages skipped before the feed opens — drawn once per visit. */
   const [feedOffset, setFeedOffset] = useState(() =>
@@ -135,29 +145,34 @@ export default function MusicPage() {
   /** Bumped by "Retry" to force a refetch without changing the query. */
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<ViewMode>(DEFAULT_VIEW);
-  const [homeTab, setHomeTab] = useState<HomeTab>("songs");
   const { isGuest, requireAuth } = useGuestLock();
-
-  /* The PWA shortcut (a long-press on the app icon) lands on /?tab=liked and
-     friends — the launcher's chosen panel is honoured once, on arrival. A trial
-     visitor is steered to the shelves instead of straight into them, since this
-     path never passes the tab bar's guard. */
+  const homeTab = isGuest ? "songs" : HOME_TABS.find(entry => entry.value === requestedTab)?.value ?? "songs";
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const tabRail = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get("tab");
-    if (!HOME_TABS.some((entry) => entry.value === asked)) return;
-    const wanted = asked as HomeTab;
-    if (isGuest && wanted !== "songs") return;
-    // Deferred one frame: the server's choice paints first, then the
-    // launcher's panel takes over without a hydration mismatch.
-    const timer = window.setTimeout(() => setHomeTab(wanted), 0);
-    return () => window.clearTimeout(timer);
-  }, [isGuest]);
+    const rail = tabRail.current;
+    const selected = rail?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!rail || !selected || searchOpen) return;
+    let timer: number;
+    // Measure once the selected label finishes expanding.
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => revealHomeTab(rail, selected), 50);
+    });
+    observer.observe(rail);
+    observer.observe(selected);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [homeTab, searchOpen]);
   const [shortcut, setShortcut] = useState<Shortcut | null>(null);
   const pendingShortcut = useRef<Shortcut | null>(null);
   useEffect(() => {
     function reveal(id: string) {
       if (id !== "for-you" && id !== "on-repeat" && id !== "region-library") return;
-      setHomeTab("songs");
+      selectHomeTab("songs");
       setShortcut(id);
       const target = document.getElementById(id);
       if (target) target.scrollIntoView({ block: "center" });
@@ -174,7 +189,6 @@ export default function MusicPage() {
     };
   }, []);
 
-  const [actionSong, setActionSong] = useState<Song | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
   /* Multi-check filters — languages and "why am I listening" vibes. An empty
@@ -201,8 +215,6 @@ export default function MusicPage() {
     index,
     playing,
     queueLabel,
-    visualizerReady,
-    getAnalyser,
     startQueue,
     appendQueue,
     setQueueEnd,
@@ -214,7 +226,6 @@ export default function MusicPage() {
     toggleShuffle,
   } = useMusicPlayer();
 
-  const { isLiked, toggleLike, openPicker } = useLibrary();
   const { locals } = useOffline();
   const { record: recordSearch } = useTaste();
   const lastSearchRef = useRef<string | null>(null);
@@ -224,9 +235,26 @@ export default function MusicPage() {
    *  browse; the shelves that hold a listener's own things are not. */
   const openTab = (value: HomeTab) => {
     if (value !== "songs" && !requireAuth("tab")) return;
-    setHomeTab(value);
+    selectHomeTab(value);
     if (value === "offline" && !locals.length) setImportOpen(true);
   };
+
+  function sectionButton(entry: (typeof HOME_TABS)[number]) {
+    const active = entry.value === homeTab;
+    const Glyph = entry.glyph;
+    return (
+      <button key={entry.value} type="button" aria-label={entry.label} title={entry.label}
+        aria-current={active || undefined} onClick={event => {
+          if (active && tabRail.current) revealHomeTab(tabRail.current, event.currentTarget);
+          openTab(entry.value);
+        }}
+        className={cn("home-section-button snow-tab", entry.value === "offline" && "home-offline-button")}>
+        {showXmasUi ? <ChristmasIcon motif={entry.motif} className="size-6 shrink-0" /> :
+          <Glyph aria-hidden className="size-[21px] shrink-0" strokeWidth={active ? 2.25 : 1.7} />}
+        <span aria-hidden className="home-section-label"><span>{entry.label}</span></span>
+      </button>
+    );
+  }
 
   const baseRegion = useMemo(
     () => regions.find((candidate) => candidate.label === term) ?? regions[0],
@@ -240,6 +268,7 @@ export default function MusicPage() {
     [term, regions]
   );
   const freeText = isRegion ? "" : term.trim();
+  const resultTitle = matchedLink?.query === freeText ? matchedLink.displayTitle ?? freeText : freeText;
   /** Catalogue playlist query: the typed phrase, or the region's own opener. */
   const playlistQuery = freeText || (baseRegion.label === "Mix" ? "global hits" : baseRegion.queries[0]);
   /** Tracks per numbered page: ten songs, then next. */
@@ -337,9 +366,22 @@ export default function MusicPage() {
     regional.toggle();
   };
   const changeSearch = (value: string) => {
+    setMatchedLink(null);
     regional.turnOff();
     pendingRegion.current = null;
     setInput(value);
+  };
+  const backToHome = () => {
+    searchScrollPending.current = false;
+    changeSearch("");
+    setSearchOpen(false);
+    setTerm(regions[0].label);
+    setBrowseBatch(0);
+    setError(null);
+    requestAnimationFrame(() => {
+      tabRail.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus({ preventScroll: true });
+      document.getElementById("top")?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   };
   const openRegion = (label: string, play = true) => {
     regional.turnOff();
@@ -808,25 +850,6 @@ export default function MusicPage() {
     setError(null);
   };
 
-  /** Live bars with a CSS mimic fallback where CORS blocks the analyser. */
-  const renderWave = (className: string, tone: string) => (
-    <span className={cn("grid place-items-center p-1", className)}>
-      {visualizerReady ? (
-        <Waveform
-          getAnalyser={getAnalyser}
-          active={playing}
-          className={cn("h-full w-full", tone)}
-        />
-      ) : (
-        <span className={cn("eq", tone)}>
-          <span />
-          <span />
-          <span />
-        </span>
-      )}
-    </span>
-  );
-
   const quickAccess = (
     <div ref={node => {
       if (node && pendingShortcut.current) {
@@ -836,6 +859,14 @@ export default function MusicPage() {
     }}>
       <QuickAccess regions={regions} active={shortcut} onChange={setShortcut} covers={covers}
         nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} />
+      <LinkSearch onSearch={(query, link) => {
+        clearFilters();
+        changeSearch(query);
+        setMatchedLink(link ?? null);
+        setTerm(query);
+        setAttempt(value => value + 1);
+        searchScrollPending.current = true;
+      }} />
     </div>
   );
 
@@ -843,67 +874,58 @@ export default function MusicPage() {
     <main
       id="top"
       className={cn(
-        "w-full px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-10",
-        (personalThemeEnabled || customization) ? "personal-home mx-0 max-w-none" : "mx-auto max-w-screen-2xl",
+        "w-full px-4 pb-24 pt-[var(--home-top-gap)] sm:px-6 lg:px-10",
+        (personalThemeEnabled || customization) && "personal-home",
         "dock-offset",
         !sidebarWide && "dock-offset--rail",
-        nowPlayingOpen && "xl:pe-[24rem]"
+        nowPlayingOpen && activeId && "dock-offset--now-playing"
       )}
     >
       {/* Spotify-style side preview — fixed, wide screens only. */}
       <NowPlayingPanel />
 
       <HomeHeader
-        title={homeTab === "songs" ? "Discover" : HOME_TABS.find(tab => tab.value === homeTab)?.label ?? "Discover"}
+        title={homeTab === "songs" ? undefined : HOME_TABS.find(tab => tab.value === homeTab)?.label}
         personal={personalThemeEnabled}
-        getAnalyser={getAnalyser}
-        playing={playing}
-        hueSeed={songHueSeed(activeId)}
-        onOpenDock={() => setMobileNavOpen(true)}
+        searchOpen={searchOpen}
         search={
-            <SearchWithSuggestions
-              value={input}
-              onChange={changeSearch}
-              onPick={(song) => startQueue([song], song.title, 0)}
-              onCommit={query => {
-                regional.turnOff();
-                setBrowseBatch(0);
-                setTerm(query);
-                setHomeTab("songs");
-                searchScrollPending.current = true;
-                requestAnimationFrame(scrollToSearchResults);
-              }}
-              className={personalThemeEnabled || customization ? "w-full" : "w-full sm:w-96"}
-            />
+          <SearchWithSuggestions
+            open={searchOpen} setOpen={setSearchOpen} trigger={searchTrigger}
+            value={matchedLink?.query === input ? matchedLink.displayTitle ?? input : input}
+            onChange={changeSearch}
+            onPick={(song) => startQueue([song], song.title, 0)}
+            onCommit={query => {
+              regional.turnOff();
+              setBrowseBatch(0);
+              setTerm(query);
+              selectHomeTab("songs");
+              searchScrollPending.current = true;
+              requestAnimationFrame(scrollToSearchResults);
+            }}
+          />
+        }
+        tabs={
+          <nav aria-label="Home sections" className="home-section-nav">
+            <div ref={tabRail} className="home-section-rail">
+              <div className="home-tabs">
+                <button type="button" aria-label="Open the dock" aria-haspopup="dialog"
+                  onClick={() => setMobileNavOpen(true)} className="home-section-button snow-tab md:hidden!">
+                  <Icon name="menu" aria-hidden className="size-5" />
+                </button>
+                <button ref={searchTrigger} type="button" aria-label="Search music" title="Search music"
+                  aria-expanded={searchOpen} aria-controls="home-music-search" onClick={() => setSearchOpen(true)}
+                  className="home-section-button snow-tab">
+                  <Icon name="search" aria-hidden className="size-5" />
+                </button>
+                {HOME_TABS.filter(entry => entry.value !== "offline").map(sectionButton)}
+              </div>
+              {sectionButton(OFFLINE_TAB)}
+            </div>
+          </nav>
         }
       />
 
       <HomeFeedOptions />
-
-      {/* Primary home tabs — everything below switches with them. */}
-      <nav
-        aria-label="Home sections"
-        className="home-tabs mt-4 flex min-w-0 max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-separator pb-2 md:flex-wrap md:overflow-visible"
-      >
-        {HOME_TABS.map((entry) => {
-          const active = homeTab === entry.value;
-          return (
-            <button
-              key={entry.value}
-              type="button"
-              onClick={() => openTab(entry.value)}
-              aria-current={active || undefined}
-              className={cn(
-                "relative min-h-11 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-colors sm:text-[13px] lg:px-4",
-                active ? "bg-accent-soft text-accent-soft-foreground" : "text-muted hover:bg-surface-secondary hover:text-foreground"
-              )}
-            >
-              {showXmasUi && <ChristmasIcon motif={entry.motif} className="size-6 shrink-0" />}
-              {entry.label}
-            </button>
-          );
-        })}
-      </nav>
 
       <AnimatePresence mode="wait" initial={false}>
       {homeTab === "songs" ? (
@@ -919,10 +941,17 @@ export default function MusicPage() {
       </div>}
       {!freeText && quickAccess}
 
-      <div id="library-list" ref={node => { if (node) scrollToSearchResults(); }} className="mt-6 flex scroll-mt-4 flex-wrap items-center justify-between gap-3">
+      <div id="library-list" ref={node => { if (node) scrollToSearchResults(); }}
+        className={cn("mt-6 flex flex-wrap items-center justify-between gap-3", freeText ? "scroll-mt-[calc(5rem+env(safe-area-inset-top))]" : "scroll-mt-4")}>
+        {freeText && <div className="w-full">
+          <button type="button" onClick={backToHome}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-separator bg-surface px-3.5 text-sm font-semibold hover:bg-surface-secondary">
+            <Icon name="chevron-left" aria-hidden className="size-4" />Back to home
+          </button>
+        </div>}
         <div className="flex min-w-0 items-center gap-2">
-          <h2 tabIndex={-1} className="min-w-0 break-words text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-            {freeText ? `Results for “${freeText}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
+          <h2 tabIndex={-1} className="min-w-0 break-words text-base font-bold tracking-tight text-foreground md:text-2xl">
+            {freeText ? `Results for “${resultTitle}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
           </h2>
           {(libraryTitle === "Mix" || area || regional.locating) && <button
             type="button" aria-label="Regional tracks" aria-pressed={!!area || regional.locating}
@@ -1023,208 +1052,9 @@ export default function MusicPage() {
 
       <Card aria-label={libraryTitle} aria-busy={fetching} className="mt-3 rounded-2xl border border-separator">
         {listLoading ? (
-          <CardContent
-            className={cn("p-3 sm:p-4", view === "list" ? "flex flex-col gap-1.5" : cn("grid gap-3 sm:gap-4", GRID_COLS[view]))}
-          >
-            {Array.from({ length: view === "large" ? 6 : 12 }).map((_, tileIndex) =>
-              view === "list" ? (
-                <Skeleton key={tileIndex} className="h-16 rounded-xl" />
-              ) : (
-                <div key={tileIndex} className="flex flex-col gap-2.5">
-                  <Skeleton className="aspect-square w-full rounded-xl" />
-                  <Skeleton className="h-3.5 w-3/4" />
-                  <Skeleton className="h-3 w-1/2" />
-                </div>
-              )
-            )}
-          </CardContent>
+          <HomeTrackSkeleton view={view} />
         ) : songs.length ? (
-          <CardContent
-            className={cn(
-              view === "list" ? "flex flex-col gap-1 p-2 sm:p-3" : cn("grid p-3 sm:p-4", GRID_COLS[view], "gap-3 sm:gap-4")
-            )}
-          >
-            {songs.map((song, songIndex) => {
-              const active = song.id === activeId;
-              if (view === "list") {
-                return (
-                  <div key={song.id} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => playFromPage(songIndex)}
-                      aria-label={`Play ${song.title} by ${song.artist}`}
-                      className={cn(
-                        "home-song-row group flex min-h-[68px] w-full items-center gap-3 rounded-lg pe-24 sm:pe-36 ps-2 py-2 text-start transition-all duration-150 hover:bg-surface-secondary sm:ps-3",
-                        active && "bg-accent-soft"
-                      )}
-                    >
-                    <span className="relative size-12 flex-none overflow-hidden rounded-xl bg-surface-muted sm:size-[52px]">
-                      {song.image ? (
-                        <Image
-                          src={song.image}
-                          alt=""
-                          width={112}
-                          height={112}
-                          sizes={IMAGE_SIZES.list}
-                          className="inset-0 h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="grid h-full place-items-center text-faint-foreground">
-                          <Icon name="music" size={16} />
-                        </span>
-                      )}
-                      <span
-                        className={cn(
-                          "absolute inset-0 grid place-items-center bg-black/50 transition-opacity duration-200",
-                          active ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                        )}
-                      >
-                        {active && playing ? (
-                          renderWave("h-full w-full", "text-white")
-                        ) : (
-                          <Icon name="play" size={16} className="fill-white text-white" />
-                        )}
-                      </span>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={cn(
-                          "block truncate text-sm font-semibold sm:text-[15px]",
-                          active ? "text-brand" : "text-foreground"
-                        )}
-                      >
-                        {song.title}
-                      </span>
-                      <span className="block truncate text-xs text-muted sm:text-[13px]">
-                        {song.artist}
-                        {song.album ? ` · ${song.album}` : ""}
-                      </span>
-                    </span>
-                    {active ? (
-                      <span className="hidden h-6 w-24 shrink-0 sm:block">
-                        {renderWave("h-full w-full", "text-brand")}
-                      </span>
-                    ) : null}
-                    <span className="hidden flex-none text-xs font-medium tabular-nums text-muted-foreground sm:block sm:text-[13px]">
-                      {formatSeconds(song.duration)}
-                    </span>
-                    </button>
-
-                    <div className="absolute end-1.5 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleLike(song)}
-                        aria-pressed={isLiked(song)}
-                        aria-label={
-                          isLiked(song)
-                            ? `Remove ${song.title} from Liked songs`
-                            : `Like ${song.title}`
-                        }
-                        title={isLiked(song) ? "Liked" : "Like this song"}
-                        className="grid size-11 sm:size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
-                      >
-                        <Icon
-                          name="heart"
-                          className={cn("size-4", isLiked(song) && "fill-danger text-danger")}
-                        />
-                      </button>
-                      <button type="button" aria-label={`More actions for ${song.title}`} aria-haspopup="dialog"
-                        onClick={() => setActionSong(song)} className="grid size-11 place-items-center rounded-full text-muted hover:bg-surface-secondary sm:hidden">
-                        <Ellipsis aria-hidden className="size-5" />
-                      </button>
-                      <div className="hidden items-center gap-0.5 sm:flex">
-                        <button
-                          type="button"
-                          onClick={() => openPicker(song)}
-                          aria-label={`Add ${song.title} to a playlist`}
-                          title="Add to playlist"
-                          className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
-                        >
-                          <Icon name="plus" className="size-4" />
-                        </button>
-                        <ShareSongButton song={song} />
-                        <SaveToDevice song={song} />
-                      </div>
-                    </div>
-                  </div>
-                );
-              }
-
-              const cover = view === "large" ? 500 : 300;
-              const src = song.imageLarge || song.image;
-              return (
-                <div key={song.id} className="group relative flex flex-col gap-2.5">
-                  <ShareSongButton song={song} className="absolute bottom-[4.5rem] end-2 z-10 bg-black/60 text-white hover:bg-black/80 hover:text-white" />
-                  <button
-                    type="button"
-                    onClick={() => toggleLike(song)}
-                    aria-pressed={isLiked(song)}
-                    aria-label={
-                      isLiked(song) ? `Remove ${song.title} from Liked songs` : `Like ${song.title}`
-                    }
-                    title={isLiked(song) ? "Liked" : "Like this song"}
-                    className="absolute start-2 top-2 z-10 grid size-8 place-items-center rounded-full bg-black/50 text-white/85 backdrop-blur transition-colors hover:bg-black/70 hover:text-white"
-                  >
-                    <Icon
-                      name="heart"
-                      className={cn("size-4", isLiked(song) && "fill-danger text-danger")}
-                    />
-                  </button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => playFromPage(songIndex)}
-                    aria-label={`Play ${song.title} by ${song.artist}`}
-                    className="snow-card relative aspect-square h-auto w-full overflow-hidden rounded-lg p-0 shadow-field transition-transform duration-300 hover:scale-[1.02]"
-                  >
-                    {src ? (
-                      <Image
-                        src={src}
-                        alt=""
-                        width={cover}
-                        height={cover}
-                        sizes={IMAGE_SIZES[view]}
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                    ) : (
-                      <Icon name="music" className="size-7 text-faint-foreground" />
-                    )}
-                    <span
-                      className={cn(
-                        "absolute inset-0 grid place-items-center bg-black/45 transition-opacity duration-200",
-                        active ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                      )}
-                    >
-                      {active && playing ? (
-                        renderWave("h-2/3 w-2/3", "text-white")
-                      ) : (
-                        <Icon name="play" size={view === "large" ? 22 : 18} className="fill-white text-white" />
-                      )}
-                    </span>
-                    {view === "large" ? (
-                      <span className="pointer-events-none absolute end-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
-                        {formatSeconds(song.duration)}
-                      </span>
-                    ) : null}
-                  </Button>
-                  <div className="min-w-0 pb-1">
-                    <p
-                      className={cn(
-                        "truncate text-sm font-semibold",
-                        active ? "text-brand" : "text-foreground",
-                        view === "small" && "text-xs sm:text-sm"
-                      )}
-                    >
-                      {song.title}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-muted" title={song.artist}>
-                      {song.artist}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </CardContent>
+          <HomeTrackCards songs={songs} view={view} activeId={activeId} onPlay={playFromPage} />
         ) : (
           <CardContent className="p-4">
             <EmptyState
@@ -1234,13 +1064,19 @@ export default function MusicPage() {
               title={
                 area ? "No regional tracks on this page" : activeVibes.length
                   ? "No songs matched the selected filters"
-                  : "Nothing matched that search"
+                  : matchedLink?.query === freeText && !error ? "Recording identified" : "Nothing matched that search"
               }
               description={
                 area ? "Tap the location pin to return to Mix tracks." : activeVibes.length
                   ? "Even the mixed vibe-and-language pool came back empty — untick a vibe or language and retry."
+                  : matchedLink?.query === freeText && !error ? "Zyrava couldn’t find this recording in its catalogue."
                   : "Try a shorter phrase, an artist name, or one of the regions above."
               }
+              action={matchedLink && matchedLink.query === freeText && (
+                <a href={matchedLink.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">
+                  Open on {matchedLink.label}
+                </a>
+              )}
             />
           </CardContent>
         )}
@@ -1285,7 +1121,7 @@ export default function MusicPage() {
           <PlaylistsView query={playlistQuery} />
         </motion.div>
       ) : homeTab === "podcasts" || homeTab === "artists" || homeTab === "radio" ? (
-        <DiscoveryView key={homeTab} section={homeTab} />
+        <DiscoveryView key={homeTab} section={homeTab} view={view} />
       ) : homeTab === "liked" ? (
         <motion.div
           key="liked"
@@ -1319,16 +1155,6 @@ export default function MusicPage() {
       ) : null}
       </AnimatePresence>
 
-      {actionSong && <Modal open onClose={() => setActionSong(null)} size="sm" title={actionSong.title} description={actionSong.artist}>
-        <div className="grid gap-2">
-          <button type="button" onClick={() => { setActionSong(null); openPicker(actionSong); }}
-            className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm font-semibold hover:bg-surface-secondary">
-            <Icon name="plus" className="size-5" />Add to playlist
-          </button>
-          <ShareSongButton song={actionSong} showLabel />
-          <SaveToDevice song={actionSong} showLabel />
-        </div>
-      </Modal>}
       <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
     </main>
   );
@@ -1353,11 +1179,4 @@ function FilterGroup({ label, options, selected, onToggle }: {
       })}
     </div>
   </fieldset>;
-}
-
-function formatSeconds(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "0:00";
-  const minutes = Math.floor(value / 60);
-  const seconds = Math.round(value % 60);
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }

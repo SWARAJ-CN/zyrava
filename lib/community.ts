@@ -44,6 +44,8 @@ export interface MessageItem {
   from: string;
   text: string;
   attachment?: MediaAttachment | null;
+  viewOnce?: boolean;
+  openedAt?: string | null;
   reply?: MessageReply | null;
   editedAt?: string | null;
   deleted?: boolean;
@@ -56,6 +58,7 @@ export interface MessageItem {
   seen?: boolean;
   /** Local-only: an optimistic bubble the server has not confirmed. */
   pending?: boolean;
+  uploadProgress?: number;
   failed?: boolean;
 }
 
@@ -132,11 +135,12 @@ export async function postMessage(
   text: string,
   clientId: string,
   attachmentId?: string,
-  replyTo?: string
+  replyTo?: string,
+  viewOnce?: boolean
 ): Promise<MessageItem> {
   const payload = await apiFetch<{ message: MessageItem }>("/api/community/message", {
     method: "POST",
-    body: { conversationId, text, clientId, attachmentId, replyTo },
+    body: { conversationId, text, clientId, attachmentId, replyTo, viewOnce },
   });
   return payload.message;
 }

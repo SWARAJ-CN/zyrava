@@ -17,7 +17,7 @@ export function ChatMedia({ attachment, onLoad }: { attachment: MediaAttachment;
     return () => { window.removeEventListener(MEDIA_FOCUS_EVENT, pause); element?.pause(); };
   }, [id]);
   if (attachment.kind === "audio") return <div className="mb-2 w-[min(20rem,62vw)]"><AudioMessagePlayer key={attachment.url} src={attachment.url} name={attachment.name} durationHint={attachment.duration} /></div>;
-  if (attachment.kind === "image") return <ImagePreview src={attachment.url} alt={attachment.name} width={attachment.width || 800} height={attachment.height || 600} label={`Open image: ${attachment.name}`} className="mb-2 block h-auto w-[min(20rem,62vw)] overflow-hidden rounded-xl bg-black/10">
+  if (attachment.kind === "image") return <ImagePreview src={attachment.url} alt={attachment.name} width={attachment.width || 800} height={attachment.height || 600} label={`Open image: ${attachment.name}`} className="mb-2 block h-auto w-[min(20rem,62vw)] overflow-hidden rounded-xl border-0 bg-transparent shadow-none">
     <Image unoptimized loading="eager" src={attachment.url} alt={attachment.name} width={attachment.width || 800} height={attachment.height || 600} sizes="(max-width: 640px) 75vw, 420px" className="max-h-80 w-full object-contain" onLoad={onLoad} />
   </ImagePreview>;
   return <div className="mb-2 w-[min(20rem,62vw)] overflow-hidden rounded-xl bg-black/10 p-2">

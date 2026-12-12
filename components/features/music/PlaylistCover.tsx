@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { useState } from "react";
 import type { Song } from "@/lib/saavn";
 import { cn } from "@/lib/cn";
 
@@ -21,16 +22,19 @@ export function playlistImages(songs: Song[]) {
   return [...covers];
 }
 
-export function PlaylistCover({ images, sizes, className }: {
+export function PlaylistCover({ images, sizes, className, fallbackImage }: {
   images: string[];
   sizes: string;
   className?: string;
+  fallbackImage?: string;
 }) {
+  const [failedImage, setFailedImage] = useState("");
   const collage = images.length >= 4;
   return <span aria-hidden="true" className={cn("relative isolate grid shrink-0 overflow-hidden bg-surface-secondary", collage && "grid-cols-2 grid-rows-2", className)}>
     {images.length ? images.slice(0, collage ? 4 : 1).map(src => (
       <span key={src} className="relative min-h-0 min-w-0 overflow-hidden">
-        <Image src={src} alt="" fill sizes={sizes} className="object-cover" />
+        <Image src={fallbackImage && failedImage === src ? fallbackImage : src} alt="" fill sizes={sizes} className="object-cover"
+          onError={fallbackImage && src !== fallbackImage && failedImage !== src ? () => setFailedImage(src) : undefined} />
       </span>
     )) : <span className="playlist-record grid size-full place-items-center">
       <span className="grid aspect-square w-1/4 place-items-center rounded-full bg-brand"><span className="size-1/5 rounded-full bg-black" /></span>

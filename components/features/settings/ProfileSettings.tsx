@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ImagePreview } from "@/components/ui/ImagePreview";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { ProfilePhotoCropper } from "./ProfilePhotoCropper";
+import { PhotoCropper } from "@/components/ui/PhotoCropper";
 import { ApiError, type ProfileChanges } from "@/lib/api";
 import { PHOTO_ACCEPT, discardMedia, uploadMedia, validateFile, type MediaAttachment } from "@/lib/media";
 
@@ -97,7 +97,7 @@ export function ProfileSettings() {
   };
   const url = photo?.url || user?.avatarUrl;
   return <section aria-labelledby="profile-title" className="w-full min-w-0">
-    {cropFile && <ProfilePhotoCropper file={cropFile} onChoose={choose} onCancel={() => setCropFile(null)} />}
+    {cropFile && <PhotoCropper file={cropFile} onChoose={choose} onCancel={() => setCropFile(null)} />}
     <header className="winter-profile-header mb-6">
       <p className="text-xs font-medium text-muted">Settings</p>
       <h1 id="profile-title" className="mt-1 text-3xl font-semibold tracking-tight">Your profile</h1>

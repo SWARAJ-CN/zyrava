@@ -54,7 +54,7 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
         <p data-sizer={mixDescription} className="featured-slide-line mt-2 text-sm font-medium opacity-85">
           <span>{mixed ? mixDescription : region.hint}</span>
         </p>
-        <div className="mt-5 flex flex-wrap items-center gap-2">
+        <div className="featured-mix-actions mt-5 flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => onPlay(region.label)} aria-label={mixed ? "Play the worldwide mix" : `Play ${region.label} mix`}
             className="inline-flex min-h-11 items-center gap-2 rounded-full bg-neutral-950 px-5 text-sm font-semibold text-white hover:bg-neutral-800">
             <Icon name="play" className="size-4 fill-current" />{nowPlaying === region.label ? "Play again" : "Play mix"}
@@ -69,7 +69,6 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
 
 export function RegionCarousel({ regions, ...props }: RegionCarouselProps & { regions: Region[] }) {
   const [[index, direction], setSlide] = useState([0, 1]);
-  const [rotating, setRotating] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -79,13 +78,13 @@ export function RegionCarousel({ regions, ...props }: RegionCarouselProps & { re
   }, [regions.length]);
 
   useEffect(() => {
-    if (!rotating || hovered || focused || reduceMotion) return;
+    if (hovered || focused || reduceMotion) return;
     const timer = window.setInterval(() => { if (!document.hidden) browse(1); }, 8000);
     return () => window.clearInterval(timer);
-  }, [rotating, hovered, focused, reduceMotion, browse]);
+  }, [hovered, focused, reduceMotion, browse]);
 
   return (
-    <section aria-label="Featured mixes" aria-roledescription="carousel" className="featured-mix" data-paused={!rotating}
+    <section aria-label="Featured mixes" aria-roledescription="carousel" className="featured-mix"
       onPointerEnter={event => setHovered(event.pointerType === "mouse")} onPointerLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
@@ -100,14 +99,6 @@ export function RegionCarousel({ regions, ...props }: RegionCarouselProps & { re
         <MixSlide key={index} {...props} region={regions[index]} direction={direction} reduceMotion={!!reduceMotion} />
       </AnimatePresence>
       <div className="featured-mix-controls">
-        {!reduceMotion && <button type="button" aria-label={rotating ? "Pause mix rotation" : "Resume mix rotation"}
-          onClick={() => {
-            if (!rotating) {
-              setFocused(false);
-              setHovered(false);
-            }
-            setRotating(!rotating);
-          }}><Icon name={rotating ? "pause" : "play"} className="size-3.5 fill-current" /></button>}
         <button type="button" aria-label="Previous region" onClick={() => browse(-1)}><Icon name="chevron-left" className="size-4" /></button>
         <button type="button" aria-label="Next region" onClick={() => browse(1)}><Icon name="chevron-right" className="size-4" /></button>
       </div>

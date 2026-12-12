@@ -5,7 +5,6 @@ import { Icon } from "@/components/ui/icons";
 import { CollectionHero, OutlineAction, RoundPlay } from "@/components/features/music/CollectionHero";
 import { SongRows, SongTableHead } from "@/components/features/music/SongRows";
 import { useLibrary } from "@/components/providers/LibraryProvider";
-import { useAuth } from "@/components/providers/AuthProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -23,7 +22,6 @@ function searchText(value: string): string {
 
 /** The private collection tab — Spotify's Liked Songs screen. */
 export function LikedView() {
-  const { showXmasUi } = useAuth();
   const { liked } = useLibrary();
   const { startQueue, shuffle, toggleShuffle } = useMusicPlayer();
   const { toast } = useToast();
@@ -87,9 +85,7 @@ export function LikedView() {
       <CollectionHero
         eyebrow="Collection"
         title="Liked songs"
-        glyph="heart"
-        image={liked[0]?.image}
-        banner={showXmasUi ? { src: "/christmas/liked-songs-loop.webp", still: "/christmas/liked-songs.webp" } : undefined}
+        banner={{ src: "/liked-songs-hero.gif", still: "/liked-songs-hero-still.webp" }}
         meta={`${liked.length} ${liked.length === 1 ? "song" : "songs"}${
           length ? ` · ${length}` : ""
         } · saved to your account`}

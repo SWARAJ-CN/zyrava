@@ -45,33 +45,12 @@
   background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--winter-gold) 10%, transparent), transparent 44rem),
     var(--background);
 }
-:root[data-christmas-app] :is(.home-header-standard, .home-glass-header) {
+:root[data-christmas-app] .home-glass-header {
   padding: 1.55rem clamp(.75rem, 2vw, 1.75rem) .85rem;
   border: 1px solid var(--separator);
   border-radius: 1.25rem;
   background: var(--winter-light-string), var(--surface);
 }
-:root[data-christmas-app] .home-wordmark-backdrop { inset-block-start: .8rem; }
-:root[data-christmas-app] .home-tabs {
-  padding: .35rem;
-  border: 1px solid var(--separator);
-  border-radius: 1rem;
-  background: var(--surface);
-}
-:root[data-christmas-app] .home-tabs > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .42rem;
-  padding-inline: .55rem;
-  border-radius: .75rem;
-}
-:root[data-christmas-app] .home-tabs > button[aria-current="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-soft-foreground);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
-}
-
 :root[data-christmas-app] .featured-slide {
   background: linear-gradient(90deg, #f6edcf 4%, #f4eccfd9 40%, transparent 73%),
     url("/christmas/winter-groove.svg") right bottom / cover no-repeat,
@@ -149,21 +128,28 @@
   object-fit: contain;
   object-position: center;
 }
-:root[data-christmas-app] .collection-hero-illustrated {
+.collection-hero-illustrated {
   display: grid;
   isolation: isolate;
-  padding: 0 0 2.75rem;
-  background: #64afb1 url("/christmas/liked-songs-treeline.svg") repeat-x bottom center / auto 2.75rem;
-  --foreground: #101e20;
-  --muted: #163335;
-  --accent: #552332;
-  --accent-foreground: #fff5ec;
-  --accent-soft: #d8eded;
-  --separator: #386465;
-  --surface-secondary: #b1d8d8;
-  --background: #d8eded;
-  --focus: #341720;
+}
+.liked-collection .collection-hero-illustrated {
+  --foreground: #fff;
+  --muted: #cdd4e8;
+  --accent: #c8f808;
+  --accent-foreground: #080818;
+  --accent-soft: #283878;
+  --separator: #59668d;
+  --surface-secondary: #181828;
+  --background: #080818;
+  --focus: #88f8f8;
+  --hero-gradient: linear-gradient(115deg, #181828, #080818 46%, #000 76%);
+  border: 0;
+  background: var(--hero-gradient);
   color: var(--foreground);
+}
+:root[data-christmas-app] .liked-collection .collection-hero-illustrated {
+  padding: 0 0 2.75rem;
+  background: url("/christmas/liked-songs-treeline.svg") repeat-x bottom center / auto 2.75rem, var(--hero-gradient);
 }
 :root[data-christmas-app] .collection-hero-illustrated > .winter-sky { z-index: auto; --flake-color: white; }
 .collection-hero-illustrated > div { position: relative; margin: 0; padding-inline: 1.25rem; }
@@ -178,19 +164,17 @@
   max-width: 100%;
   max-height: 100%;
   margin: auto;
-  mask-image: radial-gradient(ellipse 50% 50% at center, black 67%, transparent 100%);
+  border-radius: .75rem;
 }
 @media (width < 48rem) {
-  :root[data-christmas-app] .collection-hero-illustrated {
-    grid-template-columns: minmax(0, 1fr) 36%;
-    padding: .75rem 1rem 1.5rem;
-    background-size: auto 1.5rem;
+  :root[data-christmas-app] .liked-collection .collection-hero-illustrated {
+    padding: 1.1rem 1.1rem 1.5rem;
+    background-size: auto 1.5rem, auto;
   }
-  .collection-hero-illustrated > div:first-of-type { grid-area: 1 / 1; padding: 0; }
-  .collection-hero-banner { grid-area: 1 / 2; }
+  :root[data-christmas-app] .liked-collection .collection-hero-banner { mask-image: linear-gradient(#000 76%, transparent); }
+  .collection-hero-illustrated > div:first-of-type { padding: 0; }
   .collection-hero-illustrated > div:last-of-type {
-    grid-column: 1 / -1;
-    padding: .5rem 0 0;
+    padding: .85rem 0 0;
   }
 }
 @media (width >= 48rem) {
@@ -310,7 +294,7 @@
    the existing radius so image clipping, focus rings and hit areas still work. */
 .auth-stage[data-christmas] .auth-card,
 :root[data-christmas-app] :is(
-  .snow-card, .card, .app-card, .featured-mix, .collection-hero, .home-header-standard,
+  .snow-card, .card, .app-card, .featured-mix, .collection-hero,
   .home-glass-header, .home-tabs, .home-filters, .winter-profile-header, .winter-music-header,
   .payment-history-card, .customize-current, .customize-preview, .customize-design-card,
   .support-card, .sticky-player-card, .modal__dialog

@@ -2,13 +2,29 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, AudioLines, ChevronRight, Pause, Play, Radio, Search } from "lucide-react";
+import { ArrowLeft, ChevronRight, Pause, Play, Radio, Search } from "lucide-react";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { Button } from "@/components/ui/Button";
-import { CenteredSpinner, EmptyState } from "@/components/ui/Feedback";
+import { DiscoverySkeleton } from "./DiscoverySkeleton";
+import { EmptyState } from "@/components/ui/Feedback";
 import { cn } from "@/lib/cn";
-import { formatSeconds } from "@/lib/lyrics";
+import { Card } from "@/components/ui/Card";
+import { HomeTrackCards } from "./HomeTrackCards";
 import type { DiscoveryItem, Song } from "@/lib/saavn";
+import styles from "./RadioView.module.css";
+
+// Each trace repeats after 240 units, so the dial can scroll without a jump.
+const signalTrace = "c20 0 20 -14 40 -14s20 32 40 32 20 -46 40 -46 20 38 40 38 20 -18 40 -18 20 8 40 8";
+
+function SignalBackground() {
+  return <div aria-hidden="true" className={styles.signal}>
+    <svg viewBox="0 0 480 76" preserveAspectRatio="none" className={styles.traces}>
+      <g className={styles.farTrace}><path d={`M-240 42 ${signalTrace} ${signalTrace} ${signalTrace} ${signalTrace}`} /></g>
+      <g className={styles.nearTrace}><path d={`M0 34 ${signalTrace} ${signalTrace} ${signalTrace}`} /></g>
+    </svg>
+    <span className={styles.scale} />
+  </div>;
+}
 
 function StationArt({ station, large = false }: { station: DiscoveryItem; large?: boolean }) {
   const [failed, setFailed] = useState("");
@@ -16,7 +32,7 @@ function StationArt({ station, large = false }: { station: DiscoveryItem; large?
     large ? "size-20 sm:size-32" : "size-14 sm:size-16")}>
     {station.image && station.image !== failed
       ? <Image src={station.image} alt="" fill sizes={large ? "(min-width:640px) 128px, 80px" : "64px"} className="object-cover" onError={() => setFailed(station.image)} />
-      : <Radio className="size-1/2" />}
+      : <span className="text-lg font-bold">{station.title.trim().slice(0, 1)}</span>}
   </span>;
 }
 
@@ -32,12 +48,15 @@ interface RadioProps {
 
 export function RadioView({ selected, onSelect, items, songs, loading, error, retry }: RadioProps) {
   const [query, setQuery] = useState("");
-  const { startQueue, current, playing, togglePlay } = useMusicPlayer();
+  const { startQueue, current, playing, togglePlay, radioStation } = useMusicPlayer();
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStation = useRef("");
-  const currentIndex = songs.findIndex(song => song.id === current?.id);
+  const currentIndex = selected && selected.id === radioStation?.id ? songs.findIndex(song => song.id === current?.id) : -1;
   const stationPlaying = currentIndex >= 0 && playing;
+  const tuned = !!current && !!radioStation && (!selected || selected.id === radioStation.id);
+
+  const heroStation = selected ?? (tuned ? radioStation : null);
 
   useEffect(() => {
     if (selected) {
@@ -60,7 +79,7 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
   function playTrack(index: number) {
     if (!selected || !songs[index]) return;
     if (index === currentIndex) togglePlay();
-    else startQueue(songs, selected.title, index);
+    else startQueue(songs, selected.title, index, selected);
   }
 
   const filter = query.trim().toLowerCase();
@@ -70,33 +89,16 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
 
   let content;
   if (loading) {
-    content = <CenteredSpinner label={selected ? "Loading station tracks…" : "Loading stations…"} />;
+    content = <DiscoverySkeleton section="radio" detail={!!selected} />;
   } else if (error) {
     content = <EmptyState title={selected ? "Couldn’t load this station" : "Couldn’t load stations"} description={error}
       action={<Button variant="secondary" onClick={retry}>Retry</Button>} />;
   } else if (selected && songs.length) {
     content = <section aria-label="Station tracks">
       <h3 className="mb-3 text-xl font-bold tracking-tight">Station tracks</h3>
-      <ol className="snow-card divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
-        {songs.map((song, index) => {
-          const active = index === currentIndex;
-          const action = active && playing ? "Pause" : active ? "Resume" : "Play";
-          return <li key={song.id}>
-            <button type="button" aria-label={action + " " + song.title} onClick={() => playTrack(index)}
-              className={cn("flex min-h-16 w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-secondary focus-visible:-outline-offset-2 sm:px-5", active && "bg-brand-soft")}>
-              <span aria-hidden className={cn("grid size-10 shrink-0 place-items-center rounded-full", active ? "bg-accent text-accent-foreground" : "bg-surface-secondary text-muted")}>
-                {active && playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block wrap-anywhere text-sm font-semibold">{song.title}</span>
-                {song.artist && <span className="block truncate text-xs text-muted">{song.artist}</span>}
-              </span>
-              {active && <AudioLines aria-label={playing ? "Playing" : "Paused"} className="size-4 shrink-0 text-brand" />}
-              {song.duration > 0 && <span className="text-xs tabular-nums text-muted">{formatSeconds(song.duration)}</span>}
-            </button>
-          </li>;
-        })}
-      </ol>
+      <Card className="rounded-2xl border border-separator">
+        <HomeTrackCards songs={songs} activeId={songs[currentIndex]?.id ?? null} onPlay={playTrack} />
+      </Card>
     </section>;
   } else if (selected || !items.length) {
     content = <EmptyState icon={<Radio />} title={selected ? "No station tracks available" : "No stations available"} />;
@@ -123,11 +125,13 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
 
   return <section ref={section} aria-label="Radio" className="mt-5 min-w-0 scroll-mt-4">
     {selected && <Button variant="ghost" size="sm" className="mb-3" onClick={() => onSelect(null)}><ArrowLeft aria-hidden size={16} />Back to stations</Button>}
-    <header className="winter-music-header mb-5 overflow-hidden rounded-3xl bg-linear-to-br from-[#254342] via-[#14312f] to-[#0c2026] text-white">
-      <div className="flex flex-wrap items-center gap-4 p-5 sm:gap-6 sm:p-7">
-        {selected && <StationArt station={selected} large />}
+    <header className={cn(styles.hero, "winter-music-header mb-5 overflow-hidden rounded-3xl text-white")} data-state={tuned ? playing ? "playing" : "paused" : "idle"}>
+      <SignalBackground />
+      <div className="relative flex flex-wrap items-center gap-3 p-4 sm:gap-5 sm:px-7 sm:py-6">
+        {heroStation && <StationArt station={heroStation} large />}
         <div className="min-w-0 flex-1">
-          <h2 ref={heading} tabIndex={-1} className="wrap-anywhere text-2xl font-bold leading-tight tracking-tight sm:text-4xl">{selected?.title ?? "Station directory"}</h2>
+          <h2 ref={heading} tabIndex={-1} className="wrap-anywhere text-2xl font-bold leading-tight tracking-tight sm:text-4xl">{heroStation?.title ?? "Station directory"}</h2>
+          {tuned && <p className="mt-1 truncate text-sm text-emerald-100">{current.title}</p>}
           {selected?.subtitle && <p className="mt-1 text-sm text-white/80">{selected.subtitle}</p>}
           {selected?.language && selected.language.toLowerCase() !== selected.subtitle?.toLowerCase() &&
             <p className="mt-1 text-xs font-medium text-[#a1ebcb] capitalize">{selected.language}</p>}
@@ -135,15 +139,16 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
             {stationPlaying ? <Pause aria-hidden size={15} /> : <Play aria-hidden size={15} fill="currentColor" />}
             {stationPlaying ? "Pause station" : currentIndex >= 0 ? "Resume station" : "Play station"}
           </Button>}
+          {!selected && tuned && <Button variant="secondary" size="sm" className="mt-2" onClick={togglePlay}>
+            {playing ? <Pause aria-hidden size={15} /> : <Play aria-hidden size={15} />}
+            {playing ? "Pause station" : "Resume station"}
+          </Button>}
         </div>
         {!selected && <label className="music-search-field flex min-h-11 w-full items-center gap-2 rounded-xl border border-white/25 bg-black/25 px-3 sm:w-64">
           <Search aria-hidden size={16} />
           <input type="search" aria-label="Find a station" placeholder="Search stations or languages" value={query}
             onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-white/70" />
         </label>}
-      </div>
-      <div aria-hidden className="relative mx-5 h-4 border-b border-white/20 bg-[repeating-linear-gradient(90deg,rgba(171,220,205,.45)_0_1px,transparent_1px_9px)] sm:mx-7">
-        <span className="absolute bottom-0 start-[38%] h-5 w-1 rounded-t-full bg-[#88f2c8]" />
       </div>
     </header>
     {content}

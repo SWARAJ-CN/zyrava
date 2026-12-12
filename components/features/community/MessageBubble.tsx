@@ -1,17 +1,18 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { Button } from "@heroui/react";
-import { Check, CheckCheck, MoreHorizontal, Reply } from "lucide-react";
+import { Check, CheckCheck, Clock, MoreHorizontal, Reply } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAT_REACTIONS, type MessageItem } from "@/lib/community";
 import { ChatText } from "./ChatText";
 import Image from "next/image";
 import { stickerFromText } from "@/lib/chat-stickers";
 import { StickerSound } from "./StickerSound";
+import { ViewOnceMedia } from "./ViewOnceMedia";
 import { ChatMedia } from "./ChatMedia";
 
-export function MessageBubble({ message, currentUserId, name, onOptions, optionsOpen, onReplyJump, onRetry, onMediaLoad }: {
-  message: MessageItem; currentUserId: string; name: string; onOptions: (anchor: HTMLElement) => void; optionsOpen: boolean; onReplyJump: (messageId: string) => void; onRetry: () => void; onMediaLoad: () => void;
+export function MessageBubble({ message, currentUserId, name, onOptions, optionsOpen, onReplyJump, onRetry, onCancelUpload, onMediaLoad }: {
+  message: MessageItem; currentUserId: string; name: string; onOptions: (anchor: HTMLElement) => void; optionsOpen: boolean; onReplyJump: (messageId: string) => void; onRetry: () => void; onCancelUpload: () => void; onMediaLoad: () => void;
 }) {
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const origin = useRef({ x: 0, y: 0 });
@@ -20,18 +21,58 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
   const cancel = () => { if (hold.current) clearTimeout(hold.current); hold.current = null; };
   useEffect(() => () => { if (hold.current) clearTimeout(hold.current); }, []);
   const sticker = message.deleted ? undefined : stickerFromText(message.text);
+  const borderless = !message.viewOnce && !message.deleted && (sticker || message.attachment?.kind === "image" || message.attachment?.kind === "audio");
+  const isTextBubble = !message.deleted && !message.attachment && !sticker;
+  const progress = message.uploadProgress;
+  const uploadingPhoto = progress !== undefined && message.attachment?.kind === "image";
+  const sendingVoice = message.pending && message.attachment?.kind === "audio";
+  const uploadMeter = !sendingVoice && progress !== undefined && (
+    <div className={cn("flex items-center justify-center gap-2", uploadingPhoto ? "absolute inset-0 flex-col bg-black/25 text-white" : "my-2 text-inherit")}>
+      <div role="progressbar" aria-label="Attachment upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}
+        className="relative grid size-14 place-items-center rounded-full bg-black/75 text-xs font-semibold tabular-nums text-white">
+        <svg aria-hidden="true" viewBox="0 0 48 48" className="absolute inset-0 size-full -rotate-90 fill-none" strokeWidth="3">
+          <circle cx="24" cy="24" r="21" className="stroke-white/25" />
+          <circle cx="24" cy="24" r="21" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - progress}
+            strokeLinecap="round" className="stroke-white motion-safe:transition-[stroke-dashoffset]" />
+        </svg>
+        {progress}%
+      </div>
+      <button type="button" onClick={onCancelUpload} className="rounded-full bg-black/75 px-3 py-2 text-xs font-medium text-white">Cancel</button>
+    </div>
+  );
+  let pendingStatus;
+  if (sendingVoice) {
+    const clock = <Clock aria-hidden="true" className="size-3.5 opacity-75" />;
+    pendingStatus = progress !== undefined ? (
+      <button type="button" onClick={onCancelUpload} aria-label="Cancel voice message upload"
+        title="Sending voice message · Cancel upload" className="grid size-6 place-items-center rounded-full hover:bg-black/10">
+        {clock}
+      </button>
+    ) : <span role="img" aria-label="Sending voice message">{clock}</span>;
+  } else if (progress === undefined) {
+    pendingStatus = <span>Sending…</span>;
+  }
   const time = new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return <div className={cn("flex", message.mine ? "justify-end" : "justify-start")}>
-    <div data-message-id={message.id} tabIndex={-1} className={cn("chat-bubble relative min-w-0 max-w-[min(34rem,90%)] rounded-2xl px-3.5 py-2.5 outline-none data-[reply-highlight=true]:outline-2 data-[reply-highlight=true]:outline-offset-4 data-[reply-highlight=true]:outline-accent", message.mine ? "rounded-br-sm bg-accent text-accent-foreground" : "rounded-bl-sm border border-dock-line bg-background text-foreground")}
+  return <div className={cn("chat-result flex", message.mine ? "justify-end" : "justify-start")}>
+    <div data-message-id={message.id} data-glass={isTextBubble ? (message.mine ? "outgoing" : "incoming") : undefined}
+      tabIndex={-1} className={cn("chat-bubble relative min-w-0 max-w-[min(34rem,90%)] rounded-2xl outline-none data-[reply-highlight=true]:outline-2 data-[reply-highlight=true]:outline-offset-4 data-[reply-highlight=true]:outline-accent", borderless ? "text-foreground" : cn("px-3.5 py-2.5", message.mine ? "rounded-br-sm bg-accent text-accent-foreground" : "rounded-bl-sm border border-dock-line bg-background text-foreground"))}
       style={{ WebkitTouchCallout: "none" }}
       onContextMenu={event => { if (canAct && !(event.target as HTMLElement).closest("a")) { event.preventDefault(); cancel(); onOptions(event.currentTarget); } }}
       onPointerDown={event => { suppressClick.current = false; if (!canAct || event.button !== 0 || (event.target as HTMLElement).closest("button,a,input,video")) return; origin.current = { x: event.clientX, y: event.clientY }; cancel(); const anchor = event.currentTarget; hold.current = setTimeout(() => { hold.current = null; suppressClick.current = true; onOptions(anchor); }, 500); }}
       onPointerMove={event => { if (Math.hypot(event.clientX - origin.current.x, event.clientY - origin.current.y) > 10) cancel(); }} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
       onClickCapture={event => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}>
-      <span className="winter-sky" aria-hidden="true" />
+      {!borderless && <span className="winter-sky" aria-hidden="true" />}
       {message.reply ? <Button variant="ghost" isDisabled={message.reply.deleted} aria-label={message.reply.deleted ? "Original message unavailable" : "Go to original message"} onPress={() => { if (message.reply) onReplyJump(message.reply.id); }} className="mb-2 flex h-auto w-full justify-start items-start whitespace-normal gap-2 text-inherit rounded-lg border-l-2 border-current bg-black/10 p-2.5 text-left text-xs transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-65"><Reply className="mt-0.5 size-3.5 shrink-0 opacity-70" /><div className="min-w-0"><p className="font-semibold">{message.reply.from === currentUserId ? "You" : name}</p><p className="line-clamp-2 break-words opacity-80">{message.reply.deleted ? "Message unavailable" : message.reply.text || (message.reply.kind === "image" ? "Photo" : message.reply.kind === "video" ? "Video" : "Voice message")}</p></div></Button> : null}
       {message.deleted ? <p className="py-1 text-xs italic opacity-65">Message deleted</p> : <>
-        {message.attachment ? <ChatMedia attachment={message.attachment} onLoad={onMediaLoad} /> : null}
+        {message.attachment && (uploadingPhoto ? (
+          <div className="relative mb-2 grid min-h-32 w-[min(20rem,62vw)] place-items-center overflow-hidden rounded-xl bg-surface-secondary">
+            <Image unoptimized loading="eager" src={message.attachment.url} alt={message.attachment.name}
+              width={message.attachment.width || 800} height={message.attachment.height || 600}
+              onLoad={onMediaLoad} className="max-h-80 w-full scale-105 object-contain blur-sm" />
+            {uploadMeter}
+          </div>
+        ) : message.viewOnce ? <ViewOnceMedia message={message} kind={message.attachment.kind} /> : <ChatMedia attachment={message.attachment} onLoad={onMediaLoad} />)}
+        {!uploadingPhoto && uploadMeter}
         {sticker ? <div className="relative w-[min(12rem,56vw)]">
           <Image unoptimized src={sticker.image} alt={sticker.label} width={192} height={192} className="aspect-square w-full rounded-xl object-contain" onLoad={onMediaLoad} />
           {sticker.audio && <StickerSound key={sticker.audio} src={sticker.audio} />}
@@ -39,7 +80,7 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
       </>}
       <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px]">
         {message.editedAt && !message.deleted ? <span className="opacity-65">edited</span> : null}<time className="opacity-70" dateTime={message.createdAt}>{time}</time>
-        {message.pending ? <span>sending…</span> : message.failed ? <Button variant="ghost" size="sm" onPress={onRetry} className="h-auto min-w-0 p-0 text-[10px] font-semibold text-danger underline underline-offset-2">failed — retry</Button> : message.mine ? <span className="inline-flex items-center gap-1 font-medium opacity-80" aria-label={message.seen ? "Seen" : "Sent"}>{message.seen ? <CheckCheck className="size-3.5" aria-hidden /> : <Check className="size-3.5" aria-hidden />}{message.seen ? "Seen" : "Sent"}</span> : null}
+        {message.pending ? pendingStatus : message.failed ? <Button variant="ghost" size="sm" onPress={onRetry} className="h-auto min-w-0 p-0 text-[10px] font-semibold text-danger underline underline-offset-2">failed — retry</Button> : message.mine ? <span className="inline-flex items-center gap-1 font-medium opacity-80" aria-label={message.seen ? "Seen" : "Sent"}>{message.seen ? <CheckCheck className="size-3.5" aria-hidden /> : <Check className="size-3.5" aria-hidden />}{message.seen ? "Seen" : "Sent"}</span> : null}
         {canAct ? <Button variant="ghost" isIconOnly size="sm" onPress={event => { if (event.target instanceof HTMLElement) onOptions(event.target); }} aria-label="Message options" aria-haspopup="menu" aria-expanded={optionsOpen} className="-mr-1 grid size-7 min-w-0 p-0 text-inherit shrink-0 place-items-center rounded-full opacity-65 hover:bg-black/10 hover:opacity-100 focus-visible:outline-2"><MoreHorizontal className="size-4" /></Button> : null}
       </div>
       {message.reactions?.length && !message.deleted ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Message reactions">{CHAT_REACTIONS.map(emoji => { const reactions = message.reactions?.filter(reaction => reaction.emoji === emoji) ?? []; return reactions.length ? <Button variant="secondary" size="sm" key={emoji} onPress={event => { if (event.target instanceof HTMLElement) onOptions(event.target); }} aria-label={`${emoji}, ${reactions.length} reaction${reactions.length > 1 ? "s" : ""}`} aria-pressed={reactions.some(reaction => reaction.userId === currentUserId)} className="flex h-auto min-h-7 min-w-0 items-center gap-1 rounded-full bg-background/90 px-2 text-xs text-foreground aria-pressed:ring-1 aria-pressed:ring-current">{emoji}<span className="text-[10px]">{reactions.length}</span></Button> : null; })}</div> : null}

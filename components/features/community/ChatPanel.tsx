@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { Input, Tabs } from "@heroui/react";
+import { AnimatePresence } from "framer-motion";
+import { Tabs } from "@heroui/react";
 import { MessageBubble } from "./MessageBubble";
 import { MessageActions, ConversationActions } from "./ChatActions";
 import { MessageComposer } from "./MessageComposer";
-import { Loader2, MessagesSquare, MoreVertical, UserPlus, Users, X } from "lucide-react";
+import { Headphones, Loader2, MailOpen, MessagesSquare, MoreVertical, Music2, Music4, Send, UserPlus, Users, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +26,8 @@ type Rail = (typeof COMMUNITY_TABS)[number]["id"];
 
 const ROW =
   "flex w-full items-start gap-3 rounded-2xl px-3 py-3.5 text-start text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent";
+
+const CONTACT_CARD = cn(ROW, "chat-contact-card chat-result relative");
 
 const loadingLabels = {
   threads: "Loading chats",
@@ -54,11 +57,30 @@ function ChatListSkeleton({ variant }: { variant: keyof typeof loadingLabels }) 
   );
 }
 
+function EmptyRequests({ direction }: { direction: "incoming" | "outgoing" }) {
+  const incoming = direction === "incoming";
+  return (
+    <div className="chat-result flex flex-col items-center gap-2 px-3 py-4 text-center">
+      <div aria-hidden="true" className="relative h-16 w-28 text-accent">
+        <span className="absolute inset-x-5 bottom-0 h-12 -rotate-6 rounded-[50%] bg-accent/10" />
+        {incoming ? <>
+          <MailOpen className="absolute bottom-1 left-8 size-11 -rotate-6 fill-background" strokeWidth={1.4} />
+          <Music2 className="absolute right-6 top-0 size-5 rotate-12" strokeWidth={1.6} />
+        </> : <>
+          <span className="absolute bottom-3 left-4 h-5 w-11 -rotate-12 rounded-b-full border-b-2 border-dashed border-accent/50" />
+          <Send className="absolute right-5 top-2 size-10 -rotate-6 fill-background" strokeWidth={1.4} />
+        </>}
+      </div>
+      <p className="text-xs text-muted">{incoming ? "Nobody is waiting." : "You have not asked anyone yet."}</p>
+    </div>
+  );
+}
+
 function OutgoingRequest({ request, onCancel }: { request: RequestItem; onCancel: (id: string) => Promise<void> }) {
   const [canceling, setCanceling] = useState(false);
   return (
-    <div className={cn(ROW, "items-center text-muted")}>
-      <Presence online={request.user.online} />
+    <div className={cn(CONTACT_CARD, "items-center text-muted")}>
+      <Avatar person={request.user} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold text-foreground">{request.user.name}</p>
         <p className="text-[11px]">Pending</p>
@@ -71,20 +93,6 @@ function OutgoingRequest({ request, onCancel }: { request: RequestItem; onCancel
         Cancel
       </Button>
     </div>
-  );
-}
-
-/** The presence dot every list shares, so green means the same thing anywhere. */
-function Presence({ online, size = "md" }: { online: boolean; size?: "sm" | "md" }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex-none rounded-full",
-        size === "md" ? "size-2.5" : "size-2",
-        online ? "bg-[oklch(0.78_0.16_150)]" : "bg-faint-foreground/45"
-      )}
-    />
   );
 }
 
@@ -121,15 +129,14 @@ function SectionTitle({ children }: { children: ReactNode }) {
 
 function Avatar({ person, preview = true }: { person: ChatPerson; preview?: boolean }) {
   return (
-    <span className="relative flex-none">
-      {person.avatarUrl && preview ? <ImagePreview src={person.avatarUrl} alt={`${person.name}’s profile photo`} title={`${person.name}’s photo`} label={`View ${person.name}’s photo`} width={600} height={600} className="size-11 overflow-hidden rounded-2xl bg-accent-soft">
+    <span className={cn("relative inline-flex size-11 shrink-0 rounded-full", person.online && "ring-2 ring-green-500 ring-offset-2 ring-offset-background")}>
+      {person.avatarUrl && preview ? <ImagePreview src={person.avatarUrl} alt={`${person.name}’s profile photo`} title={`${person.name}’s photo`} label={`View ${person.name}’s photo`} width={600} height={600} className="size-11 overflow-hidden rounded-full bg-accent-soft">
         <Image loading="eager" src={person.avatarUrl} alt="" width={88} height={88} className="size-full object-cover" />
-      </ImagePreview> : <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-sm font-semibold text-foreground">
-        {person.avatarUrl ? <Image loading="eager" src={person.avatarUrl} alt="" width={88} height={88} className="size-11 rounded-2xl object-cover" /> : initials(person.name)}
+      </ImagePreview> : <span className="grid size-11 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-foreground">
+        {person.avatarUrl ? <Image loading="eager" src={person.avatarUrl} alt="" width={88} height={88} className="size-11 rounded-full object-cover" /> : initials(person.name)}
       </span>}
-      <span className="pointer-events-none absolute -bottom-0.5 -end-0.5 rounded-full bg-background p-[2px]">
-        <Presence online={person.online} size="sm" />
-      </span>
+      {!person.online && <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 end-0.5 size-1.5 rounded-full bg-red-500 ring-2 ring-background" />}
+      <span className="sr-only">{person.online ? "Online" : "Offline"}</span>
     </span>
   );
 }
@@ -142,11 +149,9 @@ export function ChatPanel() {
   const { user } = useAuth();
   const {
     chatOpen,
-    messageSoundEnabled,
-    toggleMessageSound,
     closeChat,
     connected,
-    loading,
+    historyState,
     inboxLoading,
     peopleLoading,
     peopleError,
@@ -166,7 +171,7 @@ export function ChatPanel() {
     loadOlder,
     revealMessage,
     sendText,
-    retryMessage, changeMessage, clearChat, blockChat, removeContact,
+    retryMessage, cancelUpload, changeMessage, clearChat, blockChat, removeContact,
     askToChat,
     cancelRequest,
     respondTo,
@@ -188,6 +193,21 @@ export function ChatPanel() {
     if (draftKey) setDrafts((previous) => ({ ...previous, [draftKey]: text }));
   }, [draftKey]);
   const [threadQuery, setThreadQuery] = useState("");
+  const [requestQuery, setRequestQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchLabel = rail === "people" ? "Find another listener" : rail === "requests" ? "Search requests" : "Search your chats";
+  const searchValue = rail === "people" ? peopleQuery : rail === "requests" ? requestQuery : threadQuery;
+  const setSearchValue = rail === "people" ? searchPeople : rail === "requests" ? setRequestQuery : setThreadQuery;
+  const closeSearch = () => {
+    setSearchValue("");
+    setSearchOpen(false);
+    requestAnimationFrame(() => searchButton.current?.focus({ preventScroll: true }));
+  };
+  useEffect(() => {
+    if (chatOpen && searchOpen) searchInput.current?.focus({ preventScroll: true });
+  }, [chatOpen, searchOpen]);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pinnedRef = useRef(true);
   const previousThreadRef = useRef<string | null>(null);
@@ -242,6 +262,7 @@ export function ChatPanel() {
     const dialog = dialogRef.current;
     if (!chatOpen || !dialog) return;
     dialog.showModal();
+    dialog.focus({ preventScroll: true });
     const viewport = window.visualViewport;
     const resize = () => {
       dialog.style.height = `${viewport?.height ?? window.innerHeight}px`;
@@ -314,6 +335,7 @@ export function ChatPanel() {
 
   if (!chatOpen) return null;
 
+  const matchesRequest = (request: RequestItem) => request.user.name.toLowerCase().includes(requestQuery.trim().toLowerCase());
   const railCounts: Record<Rail, number> = {
     threads: unreadThreads,
     people: 0,
@@ -326,38 +348,14 @@ export function ChatPanel() {
       aria-label="ZYRAVA community chat"
       onCancel={(event) => {
         event.preventDefault();
-        if (activeId) selectConversation(null);
+        if (searchOpen && !activeId) closeSearch();
+        else if (activeId) selectConversation(null);
         else closeChat();
       }}
       className="community-dialog fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-background p-0 text-foreground"
     >
     <div className="winter-sky" aria-hidden="true" />
     <div className="community-shell flex h-full min-h-0 flex-col">
-      {/* Head */}
-      <header className="community-header flex flex-none items-center gap-3 border-b border-dock-line px-4 py-2 sm:px-6 md:min-h-20 md:py-3">
-        <Button variant="secondary" size="icon" onClick={closeChat} aria-label="Back to music" className="size-11 shrink-0 rounded-2xl text-foreground hover:bg-accent-soft">
-          <Icon name="chevron-right" className="size-5 rotate-180" />
-        </Button>
-        <div className="hidden min-w-0 flex-1 md:block">
-          <p className="truncate text-lg font-bold leading-tight tracking-tight text-foreground">
-            Community
-          </p>
-          <p className="mt-1 flex items-center gap-1.5 truncate text-xs font-medium leading-normal text-muted">
-            <Presence online={connected} size="sm" />
-            {connected ? "Connected · Keep the conversation going" : "Connecting to your community…"}
-          </p>
-        </div>
-        <Button variant="ghost" size="icon" onClick={toggleMessageSound} className="ms-auto"
-          title={messageSoundEnabled ? "Mute message sounds" : "Enable message sounds"}
-          aria-label={messageSoundEnabled ? "Mute message sounds" : "Enable message sounds"}
-          aria-pressed={messageSoundEnabled}>
-          <Icon name={messageSoundEnabled ? "volume-2" : "volume-x"} className="size-4" />
-        </Button>
-        <Button variant="ghost" size="icon" onClick={closeChat} title="Close community" aria-label="Close community">
-          <Icon name="x" className="size-4" />
-        </Button>
-      </header>
-
       {error ? (
         <p className="flex-none border-b border-dock-line bg-danger-soft/40 px-4 py-2 text-[12px] text-danger">
           {error}
@@ -373,47 +371,39 @@ export function ChatPanel() {
           )}
         >
           <Tabs selectedKey={rail} onSelectionChange={key => setRail(key as Rail)} className="min-h-0 flex-1 gap-0">
-          <Tabs.List aria-label="Community sections" className="community-tabs mx-4 mb-2 mt-4 flex w-auto flex-none self-stretch gap-1 rounded-2xl bg-surface-secondary p-1.5">
-            {COMMUNITY_TABS.map(({ id: entry, label, icon: TabIcon }) => (
-              <Tabs.Tab
-                key={entry}
-                id={entry}
-                className={cn(
-                  "min-h-11 flex-1 rounded-xl px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-accent",
-                  rail === entry
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted hover:bg-background hover:text-foreground"
-                )}
-              >
-                <span title={label} className="inline-flex items-center">
-                  <TabIcon aria-hidden="true" className="size-5" />
-                  <span className="sr-only">{label}</span>
-                </span>
-                {railCounts[entry] ? (
-                  <span className="ms-1.5 tabular-nums">{railCounts[entry]}</span>
-                ) : null}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
+            <div className="shrink-0 px-2 pt-3 sm:px-3">
+              <div className="chat-nav" data-searching={searchOpen}>
+                <div className="chat-nav-sections" inert={searchOpen} aria-hidden={searchOpen}>
+                  <button type="button" onClick={closeChat} aria-label="Back to music" title="Back to music" className="chat-nav-action">
+                    <Icon name="chevron-right" className="size-5 rotate-180" />
+                  </button>
+                  <Tabs.List aria-label="Community sections" className="chat-tab-list" data-section={rail}>
+                    {COMMUNITY_TABS.map(({ id, label, icon: TabIcon }) => (
+                      <Tabs.Tab key={id} id={id} aria-label={railCounts[id] ? `${label} (${railCounts[id]})` : label} className="chat-nav-tab">
+                        <TabIcon aria-hidden="true" className="size-[18px] shrink-0" />
+                        <span aria-hidden="true" className="chat-tab-label">{label}</span>
+                        {railCounts[id] > 0 && <span className="chat-tab-count">{railCounts[id] > 99 ? "99+" : railCounts[id]}</span>}
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                  <button ref={searchButton} type="button" onClick={() => setSearchOpen(true)} aria-label="Search" aria-expanded={searchOpen} className="chat-nav-action">
+                    <Icon name="search" className="size-5" />
+                  </button>
+                </div>
+                <div className="chat-nav-search" inert={!searchOpen} aria-hidden={!searchOpen}>
+                  <Icon name="search" className="size-5 shrink-0" />
+                  <input ref={searchInput} type="search" aria-label={searchLabel} placeholder={searchLabel} value={searchValue}
+                    onChange={event => setSearchValue(event.target.value)}
+                    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); } }} />
+                  <button type="button" onClick={closeSearch} aria-label="Close search" className="chat-nav-action"><X className="size-5" /></button>
+                </div>
+              </div>
+              <span role="status" className="mt-1 block pe-2 text-end text-[11px] text-muted">{connected ? "Connected" : "Connecting"}</span>
+            </div>
 
           <Tabs.Panel id={rail} className="dock-scroll min-h-0 flex-1 overflow-y-auto px-2.5 py-3">
             {rail === "people" ? (
               <div className="flex flex-col gap-2">
-                <label className="relative block">
-                  <Icon
-                    name="search"
-                    className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted"
-                    strokeWidth={1.9}
-                  />
-                  <Input
-                    type="search"
-                    value={peopleQuery}
-                    onChange={(event) => searchPeople(event.target.value)}
-                    placeholder="Find another listener"
-                    aria-label="Find another listener"
-                    className="h-12 w-full rounded-xl border border-dock-line bg-surface-secondary/40 ps-9 pe-3 text-[13px] text-foreground outline-none transition-colors placeholder:text-faint-foreground focus:border-brand"
-                  />
-                </label>
                 {peopleLoading && (
                   <>
                     <SectionTitle>Find your people</SectionTitle>
@@ -421,7 +411,7 @@ export function ChatPanel() {
                   </>
                 )}
                 {people.map((person) => (
-                  <div key={person.id} className={cn(ROW, "text-foreground")}>
+                  <div key={person.id} className={CONTACT_CARD}>
                     <Avatar person={person} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{person.name}</p>
@@ -463,9 +453,8 @@ export function ChatPanel() {
                 ))}
                 {peopleError && <p role="alert" className="px-2.5 py-4 text-sm text-danger">{peopleError}</p>}
                 {!people.length && !peopleLoading && !peopleError ? (
-                  <p className="px-2.5 py-6 text-center text-[12px] text-muted">
-                    No other listeners here yet. Ask a friend to sign up — the community is only as
-                    good as its company.
+                  <p className="chat-result px-2.5 py-6 text-center text-[12px] text-muted">
+                    {peopleQuery.trim() ? "No listeners match your search." : "No other listeners here yet. Ask a friend to sign up — the community is only as good as its company."}
                   </p>
                 ) : null}
               </div>
@@ -475,9 +464,9 @@ export function ChatPanel() {
               <div className="flex flex-col gap-4">
                 <section>
                   <SectionTitle>Waiting for you</SectionTitle>
-                  {inboxLoading ? <ChatListSkeleton variant="incoming" /> : requests.incoming.length ? (
-                    requests.incoming.map((request) => (
-                      <div key={request.id} className={cn(ROW, "text-foreground")}>
+                  {inboxLoading ? <ChatListSkeleton variant="incoming" /> : requests.incoming.some(matchesRequest) ? (
+                    requests.incoming.filter(matchesRequest).map((request) => (
+                      <div key={request.id} className={CONTACT_CARD}>
                         <Avatar person={request.user} />
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-semibold">{request.user.name}</p>
@@ -503,18 +492,18 @@ export function ChatPanel() {
                       </div>
                     ))
                   ) : (
-                    <p className="px-2.5 py-4 text-[12px] text-muted">Nobody is waiting.</p>
+                    requestQuery.trim() ? <p className="px-3 py-4 text-xs text-muted">No matching incoming requests.</p> : <EmptyRequests direction="incoming" />
                   )}
                 </section>
 
                 <section>
                   <SectionTitle>Asked by you</SectionTitle>
-                  {inboxLoading ? <ChatListSkeleton variant="outgoing" /> : requests.outgoing.length ? (
-                    requests.outgoing.map((request) => (
+                  {inboxLoading ? <ChatListSkeleton variant="outgoing" /> : requests.outgoing.some(matchesRequest) ? (
+                    requests.outgoing.filter(matchesRequest).map((request) => (
                       <OutgoingRequest key={request.id} request={request} onCancel={cancelRequest} />
                     ))
                   ) : (
-                    <p className="px-2.5 py-4 text-[12px]">You have not asked anyone yet.</p>
+                    requestQuery.trim() ? <p className="px-3 py-4 text-xs text-muted">No matching outgoing requests.</p> : <EmptyRequests direction="outgoing" />
                   )}
                 </section>
               </div>
@@ -522,11 +511,6 @@ export function ChatPanel() {
 
             {rail === "threads" ? (
               <div className="flex flex-col gap-1">
-                <label className="relative mb-4 block">
-                  <Icon name="search" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                  <Input type="search" value={threadQuery} onChange={(event) => setThreadQuery(event.target.value)} placeholder="Search your chats" aria-label="Search your chats" className="h-12 w-full rounded-xl border border-dock-line bg-surface-secondary/40 ps-10 pe-3 text-sm outline-none focus:border-brand" />
-                </label>
-                <SectionTitle>Your conversations</SectionTitle>
                 {conversations.length > 0 && !conversations.some((thread) => thread.user.name.toLowerCase().includes(threadQuery.trim().toLowerCase())) ? <p className="px-3 py-6 text-sm text-muted">No chats match “{threadQuery}”.</p> : null}
                 {inboxLoading ? <ChatListSkeleton variant="threads" /> : conversations.length ? (
                   conversations.filter((thread) => thread.user.name.toLowerCase().includes(threadQuery.trim().toLowerCase())).map((thread) => (
@@ -536,7 +520,7 @@ export function ChatPanel() {
                       onClick={() => selectConversation(thread.id)}
                       aria-current={activeId === thread.id || undefined}
                       className={cn(
-                        ROW, "h-auto justify-start whitespace-normal",
+                        CONTACT_CARD, "h-auto justify-start whitespace-normal",
                         activeId === thread.id
                           ? "bg-accent-soft text-foreground ring-1 ring-inset ring-accent/20"
                           : "text-muted hover:bg-dock-hover hover:text-foreground"
@@ -562,15 +546,13 @@ export function ChatPanel() {
                             <span className="grid size-5 flex-none place-items-center rounded-full bg-accent text-[10px] font-bold text-accent-foreground tabular-nums">
                               {thread.unread > 9 ? "9+" : thread.unread}
                             </span>
-                          ) : (
-                            <Presence online={thread.user.online} size="sm" />
-                          )}
+                          ) : null}
                         </span>
                       </span>
                     </Button>
                   ))
                 ) : (
-                  <p className="px-2.5 py-6 text-[12px] text-muted">
+                  <p className="chat-result px-2.5 py-6 text-[12px] text-muted">
                     Your next conversation starts here.
                     <Button onClick={() => setRail("people")} className="mx-auto mt-4 rounded-xl px-5">Find people</Button>
                   </p>
@@ -584,10 +566,17 @@ export function ChatPanel() {
         {/* Thread */}
         <section
           className={cn(
-            "community-thread min-h-0 flex-1 flex-col md:flex",
+            "community-thread relative isolate min-h-0 flex-1 flex-col md:flex",
             activeId ? "flex" : "hidden"
           )}
         >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 grid select-none place-items-center overflow-hidden text-accent opacity-[0.14] forced-colors:hidden">
+            <div className="relative h-32 w-44 sm:scale-125">
+              <Headphones className="absolute bottom-2 left-6 size-24 -rotate-12" strokeWidth={1.15} />
+              <Music4 className="absolute right-6 top-3 size-8 rotate-12" strokeWidth={1.35} />
+              <Music2 className="absolute right-1 top-14 size-5 -rotate-6" strokeWidth={1.5} />
+            </div>
+          </div>
           {activeConversation ? (
             <>
               <header className="flex flex-none items-center gap-3 border-b border-dock-line bg-background/90 px-4 py-4 sm:px-6">
@@ -595,7 +584,7 @@ export function ChatPanel() {
                   variant="ghost" size="icon"
                   onClick={() => selectConversation(null)}
                   aria-label="Back to the list"
-                  className="grid size-9 flex-none place-items-center rounded-lg text-muted transition-colors hover:bg-dock-hover hover:text-foreground md:hidden"
+                  className="grid size-11 flex-none place-items-center rounded-full bg-surface-secondary text-muted transition-colors hover:bg-dock-hover hover:text-foreground md:hidden"
                 >
                   <Icon name="chevron-right" className="size-4 rotate-180" strokeWidth={2} />
                 </Button>
@@ -604,18 +593,9 @@ export function ChatPanel() {
                   <p className="truncate text-[13px] font-semibold text-foreground">
                     {activeConversation.user.name}
                   </p>
-                  <p
-                    className={cn(
-                      "truncate text-[11px]",
-                      typingLabel ? "text-brand" : "text-muted"
-                    )}
-                  >
-                    {typingLabel ??
-                      (activeConversation.user.online
-                        ? "Online now"
-                        : activeConversation.user.lastSeenAt
-                          ? `Last seen ${formatStamp(activeConversation.user.lastSeenAt)}`
-                          : "Offline")}
+                  <p className="truncate text-[11px] text-muted">
+                    {activeConversation.user.online ? "Online now" : activeConversation.user.lastSeenAt
+                      ? `Last seen ${formatStamp(activeConversation.user.lastSeenAt)}` : "Offline"}
                   </p>
                 </div>
                 <Button ref={threadMenuButton} variant="ghost" size="icon" aria-label="Chat options" aria-haspopup="menu" aria-expanded={threadOptions?.id === activeConversation.id} onClick={() => { setOptionsFor(null); setThreadOptions(current => current?.id === activeConversation.id || !threadMenuButton.current ? null : { id: activeConversation.id, anchor: threadMenuButton.current }); }} className="shrink-0 rounded-full"><MoreVertical className="size-5" /></Button>
@@ -635,27 +615,41 @@ export function ChatPanel() {
                   if (node) olderAnchorRef.current = { height: node.scrollHeight, top: node.scrollTop };
                   loadOlder();
                 }} className="rounded-full px-4 text-xs font-medium text-muted hover:text-foreground">{olderLoading ? "Loading…" : "Earlier messages"}</Button></div> : null}
+                {(!messages.length && historyState === "loading" || olderLoading) && (
+                  <div role="status" className="mb-4 flex flex-col gap-3">
+                    <span className="sr-only">Loading messages</span>
+                    <Skeleton className="h-10 w-2/5 self-start rounded-2xl rounded-bl-sm" />
+                    <Skeleton className="h-14 w-1/2 self-end rounded-2xl rounded-br-sm" />
+                    {!olderLoading && <Skeleton className="h-10 w-1/3 self-start rounded-2xl rounded-bl-sm" />}
+                  </div>
+                )}
                 {grouped.map((group) => (
                   <div key={group.day} className="flex flex-col gap-2.5">
                     <p className="py-2 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-faint-foreground">
                       {group.day}
                     </p>
-                    {group.rows.map(message => <MessageBubble key={message.id} message={message} currentUserId={user?.id ?? ""} name={activeConversation.user.name}
-                      optionsOpen={optionsFor?.id === message.id} onReplyJump={id => void jumpToReply(id)} onOptions={anchor => { setThreadOptions(null); setOptionsFor(current => current?.id === message.id ? null : { id: message.id, anchor }); }} onRetry={() => retryMessage(message.clientId)} onMediaLoad={() => { const node = scrollRef.current; if (node && pinnedRef.current) node.scrollTop = node.scrollHeight; }} />)}
+                    {group.rows.map(message => <MessageBubble key={message.clientId || message.id} message={message} currentUserId={user?.id ?? ""} name={activeConversation.user.name}
+                      optionsOpen={optionsFor?.id === message.id} onReplyJump={id => void jumpToReply(id)} onOptions={anchor => { setThreadOptions(null); setOptionsFor(current => current?.id === message.id ? null : { id: message.id, anchor }); }} onRetry={() => retryMessage(message.clientId)} onCancelUpload={() => cancelUpload(message.clientId)} onMediaLoad={() => { const node = scrollRef.current; if (node && pinnedRef.current) node.scrollTop = node.scrollHeight; }} />)}
                   </div>
                 ))}
-                {!messages.length && !loading ? (
-                  <p className="pt-8 text-center text-[12px] text-muted">
+                {!messages.length && historyState === "ready" && !typingLabel ? (
+                  <p className="chat-result pt-8 text-center text-[12px] text-muted">
                     Nothing said yet. Break it — what are you listening to?
                   </p>
                 ) : null}
+                {typingLabel && <div role="status" className="mt-2 inline-flex items-center gap-1 rounded-2xl rounded-bl-sm bg-surface-secondary px-4 py-3 text-muted">
+                  <span className="sr-only">{typingLabel}</span>
+                  {[0, 1, 2].map(dot => <span key={dot} aria-hidden="true" className="size-1.5 rounded-full bg-current motion-safe:animate-bounce" style={{ animationDelay: `${dot * 140}ms` }} />)}
+                </div>}
               </div>
 
-              {activeConversation.messagingDisabled ? <div className="flex-none border-t border-dock-line p-4 text-center text-sm text-muted">{activeConversation.blockedByMe ? <>You blocked this user. <Button variant="ghost" size="sm" onClick={() => { if (threadMenuButton.current) setThreadOptions({ id: activeConversation.id, anchor: threadMenuButton.current }); }} className="font-semibold text-accent underline">Manage block</Button></> : "Messaging is unavailable in this conversation."}</div> : <MessageComposer key={draftKey} conversationId={activeConversation.id} name={activeConversation.user.name}
-                draft={draft} setDraft={setDraft} reply={replyTarget} onCancelReply={() => setReply(null)} onSend={async (text, attachment) => { const target = replyTarget; setReply(null); return sendText(text, attachment, target ?? undefined); }} onTyping={reportTyping} onStopTyping={reportTypingStop} />}
-              {selectedMessage && optionsFor ? <MessageActions key={selectedMessage.id} anchor={optionsFor.anchor} message={selectedMessage} currentUserId={user?.id ?? ""} disabled={!!activeConversation.messagingDisabled}
-                onReply={() => { setReply(selectedMessage); setOptionsFor(null); }} onChange={action => changeMessage(selectedMessage, action)} onClose={() => setOptionsFor(null)} /> : null}
-              {threadOptions?.id === activeConversation.id ? <ConversationActions key={activeConversation.id} anchor={threadOptions.anchor} conversation={activeConversation} onRemove={() => removeContact(activeConversation.id)} onBlock={blocked => blockChat(activeConversation.id, blocked)} onClear={async () => { await clearChat(activeConversation.id); setReply(null); }} onClose={() => setThreadOptions(null)} /> : null}
+              {activeConversation.messagingDisabled ? <div className="flex-none border-t border-dock-line p-4 text-center text-sm text-muted">{activeConversation.blockedByMe ? <>You blocked this user. <Button variant="ghost" size="sm" onClick={() => { if (threadMenuButton.current) setThreadOptions({ id: activeConversation.id, anchor: threadMenuButton.current }); }} className="font-semibold text-accent underline">Manage block</Button></> : "Messaging is unavailable in this conversation."}</div> : <MessageComposer key={draftKey} name={activeConversation.user.name}
+                draft={draft} setDraft={setDraft} reply={replyTarget} onCancelReply={() => setReply(null)} onSend={(text, attachment) => { const queued = sendText(text, attachment, replyTarget ?? undefined); if (queued) setReply(null); return queued; }} onTyping={reportTyping} onStopTyping={reportTypingStop} />}
+              <AnimatePresence>
+                {selectedMessage && optionsFor ? <MessageActions key={`message-${selectedMessage.id}`} anchor={optionsFor.anchor} message={selectedMessage} currentUserId={user?.id ?? ""} disabled={!!activeConversation.messagingDisabled}
+                  onReply={() => { setReply(selectedMessage); setOptionsFor(null); }} onChange={action => changeMessage(selectedMessage, action)} onClose={() => setOptionsFor(null)} /> : null}
+                {threadOptions?.id === activeConversation.id ? <ConversationActions key={`conversation-${activeConversation.id}`} anchor={threadOptions.anchor} conversation={activeConversation} onRemove={() => removeContact(activeConversation.id)} onBlock={blocked => blockChat(activeConversation.id, blocked)} onClear={async () => { await clearChat(activeConversation.id); setReply(null); }} onClose={() => setThreadOptions(null)} /> : null}
+              </AnimatePresence>
             </>
           ) : (
             <div className="hidden flex-1 flex-col items-center justify-center gap-3 px-6 text-center md:flex">

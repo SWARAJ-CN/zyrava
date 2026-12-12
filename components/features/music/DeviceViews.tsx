@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+import offlineCassette from "./offline-cassette.webp";
 import { useMemo, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
 import {
@@ -55,6 +57,13 @@ function useDevicePlayback(tracks: OfflineTrack[], label: string) {
   return { songs, playAll, shufflePlay, shuffle, runtime, bytes, count };
 }
 
+function DeviceHeroArt({ src }: { src: string }) {
+  return (
+    <Image src={src} alt="" width={600} height={400} unoptimized
+      className="hero-illustration pointer-events-none ms-auto h-auto w-[min(30%,6rem)] select-none @lg:absolute @lg:end-[3%] @lg:top-1/2 @lg:w-[26%] @lg:max-w-60 @lg:max-h-[85%] @lg:-translate-y-1/2 @lg:object-contain" />
+  );
+}
+
 function Panel({ children }: { children: ReactNode }) {
   return (
     <div className="snow-card mt-4 rounded-xl border border-separator bg-surface p-2 sm:p-3">{children}</div>
@@ -97,7 +106,7 @@ export function DownloadsView() {
   );
 
   return (
-    <section className="mt-8">
+    <section className="@container mt-8 @lg:[&_.collection-hero]:pe-[32%]">
       <CollectionHero
         eyebrow="On this device"
         title="Downloads"
@@ -116,6 +125,7 @@ export function DownloadsView() {
         >
           <Icon name="shuffle" className="size-4.5" />
         </OutlineAction>
+        <DeviceHeroArt src="/downloads-player.webp" />
       </CollectionHero>
 
       {songs.length ? (
@@ -149,7 +159,7 @@ export function OfflineView({ onImport }: { onImport: () => void }) {
   );
 
   return (
-    <section className="mt-8">
+    <section className="@container mt-8 @lg:[&_.collection-hero]:pe-[32%]">
       <CollectionHero
         eyebrow="Your files"
         title="Offline playing"
@@ -170,6 +180,7 @@ export function OfflineView({ onImport }: { onImport: () => void }) {
         <OutlineAction onClick={onImport} label="Add songs from this device">
           <Icon name="plus" className="size-5" />
         </OutlineAction>
+        <DeviceHeroArt src={offlineCassette.src} />
       </CollectionHero>
 
       {songs.length ? (

@@ -1,0 +1,122 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: .65rem;
+}
+
+.featured { grid-column: 1 / -1; min-width: 0; }
+.sleeveSize, .sleeve { min-height: clamp(10.5rem, 19vw, 14.5rem); }
+
+.sleeve {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  border: 1px solid #64866c;
+  border-radius: 1.4rem;
+  color: #f6fff0;
+  background: linear-gradient(112deg, #132e29 12%, #204a3b 59%, #6b8b60);
+}
+
+.sleeveCopy {
+  position: relative;
+  width: 57%;
+  padding: clamp(1rem, 3vw, 2.25rem);
+  padding-inline-end: 0;
+}
+
+.sleeveTitle {
+  display: block;
+  font-size: clamp(1.55rem, 3.3vw, 3.25rem);
+  font-weight: 750;
+  letter-spacing: -.045em;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.leadRank {
+  display: inline-block;
+  margin-bottom: .6rem;
+  color: #beed9e;
+  font-weight: 700;
+  font-size: .95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.subtitle {
+  display: block;
+  margin-top: .45rem;
+  font-size: .83rem;
+  line-height: 1.35;
+  color: #d1e6d9;
+  overflow-wrap: anywhere;
+}
+
+.record {
+  position: absolute;
+  inset-inline-end: 2%;
+  top: 50%;
+  translate: 0 -50%;
+  width: min(46%, 21rem);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 3px, #96d1aa26 3.5px 4px),
+    conic-gradient(from 30deg, #101f1d, #456052, #142a22, #0d201d, #455e4e, #101f1d);
+  box-shadow: -8px 12px 28px #06161066;
+}
+
+.record::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -2%;
+  top: 22%;
+  width: 25%;
+  height: 48%;
+  background: url("/artist-tonearm.webp") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.recordLabel {
+  position: relative;
+  width: 68%;
+  aspect-ratio: 1;
+  border: 3px solid #102b22;
+  border-radius: 50%;
+  font-size: clamp(1.6rem, 4vw, 3rem);
+}
+
+.openIcon {
+  position: absolute;
+  inset-block-end: .8rem;
+  inset-inline-end: .8rem;
+  width: 2rem;
+  height: 2rem;
+  padding: .4rem;
+  border-radius: 50%;
+  background: #d5f1bc;
+  color: #14352a;
+}
+
+.artistRow {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  min-width: 0;
+  padding: .75rem;
+  border: 1px solid var(--separator);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+@media (hover: hover) {
+  button.artistRow:hover { background: var(--surface-secondary); border-color: var(--brand); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recordLabel, .openIcon { transition: transform 220ms ease; }
+  button.sleeve:is(:hover, :focus-visible) .recordLabel { transform: scale(1.035); }
+  button.sleeve:is(:hover, :focus-visible) .openIcon { transform: translate(2px, -2px); }
+}

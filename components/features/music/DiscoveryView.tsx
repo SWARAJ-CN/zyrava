@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { TopArtistsView } from "./TopArtistsView";
 import { PodcastView } from "./PodcastView";
+import type { ViewMode } from "./HomeTrackCards";
 import { RadioView } from "./RadioView";
 import type { DiscoveryItem, DiscoverySection, Song } from "@/lib/saavn";
 
@@ -10,7 +11,7 @@ const sections = { podcasts: PodcastView, artists: TopArtistsView, radio: RadioV
 
 type CatalogueResult = { items?: DiscoveryItem[]; songs?: Song[]; error?: string };
 
-export function DiscoveryView({ section }: { section: DiscoverySection }) {
+export function DiscoveryView({ section, view }: { section: DiscoverySection; view: ViewMode }) {
   const [selected, setSelected] = useState<DiscoveryItem | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; data: CatalogueResult } | null>(null);
@@ -41,6 +42,6 @@ export function DiscoveryView({ section }: { section: DiscoverySection }) {
   }, [url, key]);
 
   const View = sections[section];
-  return <View selected={selected} onSelect={setSelected} items={data?.items ?? []} songs={data?.songs ?? []}
+  return <View view={view} selected={selected} onSelect={setSelected} items={data?.items ?? []} songs={data?.songs ?? []}
     loading={!data} error={data?.error} retry={() => setAttempt(n => n + 1)} />;
 }

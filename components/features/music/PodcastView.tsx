@@ -2,10 +2,13 @@
 
 import Image from "next/image";
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, AudioLines, ChevronRight, Clock3, Mic, Pause, Play, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, Mic, Pause, Play, Search } from "lucide-react";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { Button } from "@/components/ui/Button";
-import { CenteredSpinner, EmptyState } from "@/components/ui/Feedback";
+import { Card } from "@/components/ui/Card";
+import { HomeTrackCards, type ViewMode } from "./HomeTrackCards";
+import { DiscoverySkeleton } from "./DiscoverySkeleton";
+import { EmptyState } from "@/components/ui/Feedback";
 import { cn } from "@/lib/cn";
 import type { DiscoveryItem, Song } from "@/lib/saavn";
 
@@ -22,24 +25,27 @@ function PodcastArtwork({ src, className, sizes }: { src?: string; className: st
 
 function ShowHeader({ show, featured, children }: { show: DiscoveryItem; featured: boolean; children?: ReactNode }) {
   return (
-    <header className="snow-card relative isolate flex min-w-0 flex-wrap items-center gap-x-4 gap-y-4 overflow-hidden rounded-3xl bg-[#10292d] p-5 text-white sm:gap-x-7 sm:p-8">
+    <header className="mobile-art-hero podcast-hero snow-card relative isolate grid min-w-0 grid-cols-[minmax(0,1fr)_26%] items-center gap-x-3 gap-y-3 @lg:grid-cols-[auto_minmax(0,1fr)_20%] overflow-hidden rounded-3xl bg-[#10292d] p-5 text-white @lg:gap-x-6 @lg:p-7">
       <span aria-hidden className="winter-podcast-backdrop pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,#305c58,transparent_65%),linear-gradient(120deg,#173436,#091b23)]" />
-      <PodcastArtwork src={show.image} sizes="(max-width: 640px) 80px, 144px" className="size-20 shadow-lg sm:size-36 sm:rounded-2xl" />
-      <div className="min-w-0 flex-1">
+      <PodcastArtwork src={show.image} sizes="(max-width: 640px) 56px, 112px" className="podcast-hero-cover col-start-1 row-start-1 size-14 shadow-lg @lg:size-28 @lg:rounded-2xl" />
+      <div className="col-start-1 row-start-2 min-w-0 @lg:col-start-2 @lg:row-start-1">
         {featured && <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#a2edd1]"><Mic aria-hidden size={14} />Featured show</p>}
         <h2 className="wrap-anywhere text-xl font-bold leading-tight tracking-tight sm:text-3xl">{show.title}</h2>
         {show.subtitle && <p className="mt-1.5 text-sm text-white/75">{show.subtitle}</p>}
         {children && <div className="mt-4">{children}</div>}
       </div>
+      <Image src="/podcast-studio-mic.webp" alt="" width={419} height={480} unoptimized
+        className="hero-illustration pointer-events-none col-start-2 row-span-2 row-start-1 max-h-36 w-full rotate-6 select-none object-contain @lg:col-start-3 @lg:row-span-1 @lg:max-h-44" />
     </header>
   );
 }
 
-export function PodcastView({ selected, onSelect, items, songs, error, loading, retry }: {
+export function PodcastView({ selected, onSelect, items, songs, view, error, loading, retry }: {
   selected: DiscoveryItem | null;
   onSelect: (show: DiscoveryItem | null) => void;
   items: DiscoveryItem[];
   songs: Song[];
+  view: ViewMode;
   error?: string;
   loading: boolean;
   retry: () => void;
@@ -63,35 +69,16 @@ export function PodcastView({ selected, onSelect, items, songs, error, loading, 
 
   let content;
   if (loading) {
-    content = <CenteredSpinner label={selected ? "Loading episodes…" : "Loading podcasts…"} />;
+    content = <DiscoverySkeleton section="podcasts" detail={!!selected} view={view} />;
   } else if (error) {
     content = <EmptyState title={selected ? "Couldn’t load episodes" : "Couldn’t load podcasts"} description={error}
       action={<Button variant="secondary" onClick={retry}>Retry</Button>} />;
   } else if (selected && songs.length) {
     content = <section aria-label="Episodes" className="mt-6">
       <h3 className="mb-3 flex items-baseline gap-2 text-xl font-bold">Episodes <span className="text-sm font-normal text-muted">{songs.length}</span></h3>
-      <ol className="snow-card divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
-        {songs.map((episode, index) => {
-          const active = index === currentIndex;
-          const Action = active && playing ? Pause : Play;
-          return <li key={episode.id}>
-            <button type="button" aria-label={`${active && playing ? "Pause" : "Play"} ${episode.title}`}
-              onClick={() => playEpisode(index)}
-              className={cn("flex min-h-20 w-full items-center gap-3 p-3 text-start hover:bg-surface-secondary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand sm:gap-4 sm:px-5", active && "bg-brand-soft")}>
-              <PodcastArtwork src={episode.image || selected.image} sizes="48px" className="size-12" />
-              <span className="min-w-0 flex-1">
-                <span className="block wrap-anywhere text-sm font-semibold leading-snug sm:text-base">{episode.title}</span>
-                <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                  {active && <span className="inline-flex items-center gap-1 font-semibold text-brand"><AudioLines aria-hidden size={13} />{playing ? "Playing" : "Paused"}</span>}
-                  {episode.artist && <span className="min-w-0 truncate">{episode.artist}</span>}
-                  {episode.duration > 0 && <span className="inline-flex items-center gap-1 tabular-nums"><Clock3 aria-hidden size={12} />{Math.ceil(episode.duration / 60)} min</span>}
-                </span>
-              </span>
-              <span className={cn("grid size-10 shrink-0 place-items-center rounded-full", active ? "bg-accent text-accent-foreground" : "bg-surface-secondary text-foreground")}><Action aria-hidden className="size-4 fill-current" /></span>
-            </button>
-          </li>;
-        })}
-      </ol>
+      <Card className="rounded-2xl border border-separator">
+        <HomeTrackCards songs={songs} view={view} activeId={current?.id ?? null} onPlay={playEpisode} fallbackArtwork={selected.image} />
+      </Card>
     </section>;
   } else if (selected || !items.length) {
     content = <EmptyState icon={<Mic />} title={selected ? "No episodes available" : "No podcasts available"} />;
@@ -128,7 +115,7 @@ export function PodcastView({ selected, onSelect, items, songs, error, loading, 
     </>;
   }
 
-  return <section ref={sectionRef} aria-label="Podcasts" className="mt-5 min-w-0 scroll-mt-4">
+  return <section ref={sectionRef} aria-label="Podcasts" className="@container mt-5 min-w-0 scroll-mt-4">
     {selected && <>
       <Button variant="ghost" size="sm" className="mb-3" onClick={() => onSelect(null)}><ArrowLeft aria-hidden size={15} />Back to podcasts</Button>
       <ShowHeader show={selected} featured={false}>

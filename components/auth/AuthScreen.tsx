@@ -416,17 +416,17 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                   {capsLock ? <span role="status" className="text-xs text-warning">Caps Lock is on.</span> : null}
                 </label>
 
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs">
+                <div className="grid gap-1">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 justify-self-start text-xs">
                     <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
                       className="size-4 shrink-0 accent-brand" />
-                    Remember me for 30 days
+                    Remember me
                   </label>
                   {!linkToken && (
-                    <button type="button" title="Continue with Google" aria-label="Continue with Google"
+                    <button type="button"
                       disabled={busy || status === "loading"} onClick={() => void continueWithGoogle()}
-                      className="grid size-11 place-items-center rounded-full border border-separator bg-surface transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent">
-                      <GoogleIcon />
+                      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-separator bg-surface px-4 text-sm font-semibold transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-accent">
+                      <GoogleIcon /> Continue with Google
                     </button>
                   )}
                 </div>
