@@ -695,6 +695,20 @@ test('intimate image requests trigger the chat warning on sends, edits and media
   }
 });
 
+test('a blocked media upload explains the bare chest rule without exposing scanner details', async () => {
+  const { apiFetch, ChatSafetyError } = loader({ fetch: async () => Response.json({
+    safety: 'explicit_media', error: 'PRIVATE_TEST_KEY',
+  }, { status: 422 }) })('lib/api.ts');
+  await assert.rejects(apiFetch('/api/media/complete'), error => {
+    assert.ok(error instanceof ChatSafetyError);
+    assert.equal(error.status, 422);
+    assert.equal(error.reason, 'explicit_media');
+    assert.match(error.message, /nudity or a bare chest/);
+    assert.doesNotMatch(error.message, /PRIVATE_TEST_KEY/);
+    return true;
+  });
+});
+
 test('chat warnings use public reasons and never render raw provider diagnostics', async () => {
   const load = loader({ fetch: async () => Response.json({
     safety: 'private_details', error: 'PRIVATE_TEST_KEY',

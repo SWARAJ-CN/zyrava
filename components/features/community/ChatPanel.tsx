@@ -1,6 +1,7 @@
 "use client";
 
 import { updateDraft, type ChatDrafts } from "@/lib/chat-drafts";
+import { chatPreviewText } from "@/lib/chat-stickers";
 import { userMessage } from "@/lib/user-error";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
@@ -574,7 +575,7 @@ export function ChatPanel() {
                         <span className="mt-1 flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate text-[11.5px]">
                             {thread.lastMessage
-                              ? `${thread.lastMessage.from === user?.id ? "You: " : ""}${thread.lastMessage.text}`
+                              ? chatPreviewText(thread.lastMessage.text, thread.lastMessage.from === user?.id)
                               : "Say hello"}
                           </span>
                           {thread.unread ? (

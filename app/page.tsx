@@ -920,9 +920,9 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
                 type="button" aria-pressed={!!area} aria-busy={regional.locating}
                 title={area ? "Turn off regional tracks" : regional.locating ? "Cancel location lookup" : "Show tracks for my region"}
                 onClick={toggleRegionalFeed}
-                className={cn("region-toggle inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
-                  area ? "border-transparent bg-brand text-brand-foreground hover:bg-brand-hover"
-                    : "border-brand/25 bg-accent-soft text-brand hover:border-brand/60")}>
+                className={cn("region-toggle inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
+                  area ? "border-transparent bg-success text-success-foreground hover:bg-success-hover focus-visible:outline-success"
+                    : "border-neutral-300 bg-neutral-100 text-neutral-700 hover:bg-neutral-200 focus-visible:outline-neutral-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700")}>
                 {regional.locating ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
                   : area ? <MapPinCheck aria-hidden className="size-4" /> : <MapPin aria-hidden className="size-4" />}
                 {regional.locating ? "Locating…" : "Region based"}

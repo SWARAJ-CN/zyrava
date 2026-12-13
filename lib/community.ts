@@ -59,6 +59,7 @@ export interface MessageItem {
   /** Local-only: an optimistic bubble the server has not confirmed. */
   pending?: boolean;
   uploadProgress?: number;
+  uploadWaiting?: boolean;
   failed?: boolean;
 }
 

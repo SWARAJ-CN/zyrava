@@ -81,18 +81,21 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname === "/api" || url.pathname.startsWith("/api/")) return;
 
-  // Named icons and animations also get a fresh cache on each deployment.
+  // Cache sticker artwork on demand. Leave audio range requests to the browser.
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
-    url.pathname.startsWith("/animations/")
+    url.pathname.startsWith("/animations/") ||
+    (request.destination === "image" && url.pathname.startsWith("/stickers/") && !url.search)
   ) {
     event.respondWith(
       caches.open(ASSETS).then(async (cache) => {
         const hit = await cache.match(request);
         if (hit) return hit;
         const response = await fetch(request);
-        if (response.ok) cache.put(request, response.clone());
+        if (response.status === 200 && !response.redirected) {
+          cache.put(request, response.clone()).catch(() => { /* Full cache, still display the response. */ });
+        }
         return response;
       })
     );

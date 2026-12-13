@@ -1,4 +1,17 @@
-import type { MessageItem } from "@/lib/community";
+import type { ConversationItem, MessageItem } from "@/lib/community";
+
+/** The HTTP send can finish before the socket summary, or while disconnected.
+ * Never replace a newer summary with a late response or a retried message. */
+export function withMessagePreview(thread: ConversationItem, message: MessageItem): ConversationItem {
+  if (thread.id !== message.conversationId || message.pending || message.failed || message.deleted ||
+    thread.updatedAt >= message.createdAt) return thread;
+  const kind = message.attachment?.kind;
+  const text = message.text || (kind === "image" ? "Photo" : kind === "video" ? "Video" : kind === "audio" ? "Voice message" : "Attachment");
+  return {
+    ...thread, updatedAt: message.createdAt,
+    lastMessage: { text, from: message.from, at: message.createdAt },
+  };
+}
 
 /** HTTP acknowledgements and socket pushes may arrive in either order. */
 export function mergeMessage(list: MessageItem[], incoming: MessageItem): MessageItem[] {

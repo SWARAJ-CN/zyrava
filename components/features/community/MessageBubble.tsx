@@ -4,9 +4,11 @@ import { Button } from "@heroui/react";
 import { Check, CheckCheck, Clock, MoreHorizontal, Reply } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAT_REACTIONS, type MessageItem } from "@/lib/community";
+import { CHAT_CHECK_PROGRESS } from "@/lib/media";
 import { ChatText } from "./ChatText";
 import Image from "next/image";
-import { stickerFromText } from "@/lib/chat-stickers";
+import { chatPreviewText, stickerFromText } from "@/lib/chat-stickers";
+import { StickerImage } from "./StickerImage";
 import { StickerSound } from "./StickerSound";
 import { ViewOnceMedia } from "./ViewOnceMedia";
 import { ChatMedia } from "./ChatMedia";
@@ -22,6 +24,8 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
   useEffect(() => () => { if (hold.current) clearTimeout(hold.current); }, []);
   const sticker = message.deleted ? undefined : stickerFromText(message.text);
   const progress = message.uploadProgress;
+  const uploadStatus = message.uploadWaiting ? "Waiting to retry…"
+    : progress === CHAT_CHECK_PROGRESS && (message.attachment?.kind === "video" ? "Checking video…" : "Checking image…");
   const uploadingVisual = progress !== undefined && (message.attachment?.kind === "image" || message.attachment?.kind === "video");
   const borderless = !message.deleted && (uploadingVisual || (!message.viewOnce && (sticker || message.attachment)));
   const isTextBubble = !message.deleted && !message.attachment && !sticker;
@@ -37,6 +41,7 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
         </svg>
         {progress}%
       </div>
+      {uploadStatus && <span role="status" className="rounded-full bg-black/75 px-3 py-1 text-xs font-medium text-white">{uploadStatus}</span>}
       <button type="button" onClick={onCancelUpload} className="rounded-full bg-black/75 px-3 py-2 text-xs font-medium text-white">Cancel</button>
     </div>
   );
@@ -62,7 +67,7 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
       onPointerMove={event => { if (Math.hypot(event.clientX - origin.current.x, event.clientY - origin.current.y) > 10) cancel(); }} onPointerUp={cancel} onPointerCancel={cancel} onPointerLeave={cancel}
       onClickCapture={event => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}>
       {!borderless && <span className="winter-sky" aria-hidden="true" />}
-      {message.reply ? <Button variant="ghost" isDisabled={message.reply.deleted} aria-label={message.reply.deleted ? "Original message unavailable" : "Go to original message"} onPress={() => { if (message.reply) onReplyJump(message.reply.id); }} className="mb-2 flex h-auto w-full justify-start items-start whitespace-normal gap-2 text-inherit rounded-lg border-l-2 border-current bg-black/10 p-2.5 text-left text-xs transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-65"><Reply className="mt-0.5 size-3.5 shrink-0 opacity-70" /><div className="min-w-0"><p className="font-semibold">{message.reply.from === currentUserId ? "You" : name}</p><p className="line-clamp-2 break-words opacity-80">{message.reply.deleted ? "Message unavailable" : message.reply.text || (message.reply.kind === "image" ? "Photo" : message.reply.kind === "video" ? "Video" : "Voice message")}</p></div></Button> : null}
+      {message.reply ? <Button variant="ghost" isDisabled={message.reply.deleted} aria-label={message.reply.deleted ? "Original message unavailable" : "Go to original message"} onPress={() => { if (message.reply) onReplyJump(message.reply.id); }} className="mb-2 flex h-auto w-full justify-start items-start whitespace-normal gap-2 text-inherit rounded-lg border-l-2 border-current bg-black/10 p-2.5 text-left text-xs transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-65"><Reply className="mt-0.5 size-3.5 shrink-0 opacity-70" /><div className="min-w-0"><p className="font-semibold">{message.reply.from === currentUserId ? "You" : name}</p><p className="line-clamp-2 break-words opacity-80">{message.reply.deleted ? "Message unavailable" : chatPreviewText(message.reply.text) || (message.reply.kind === "image" ? "Photo" : message.reply.kind === "video" ? "Video" : "Voice message")}</p></div></Button> : null}
       {message.deleted ? <p className="py-1 text-xs italic opacity-65">Message deleted</p> : <>
         {message.attachment && (uploadingVisual ? (
           <div className="relative mb-2 grid min-h-32 w-[min(20rem,62vw)] place-items-center overflow-hidden rounded-xl bg-surface-secondary">
@@ -77,7 +82,7 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
         ) : message.viewOnce ? <ViewOnceMedia message={message} kind={message.attachment.kind} /> : <ChatMedia attachment={message.attachment} onLoad={onMediaLoad} />)}
         {!uploadingVisual && uploadMeter}
         {sticker ? <div className="relative w-[min(12rem,56vw)]">
-          <Image unoptimized src={sticker.image} alt={sticker.label} width={192} height={192} className="aspect-square w-full rounded-xl object-contain" onLoad={onMediaLoad} />
+          <StickerImage key={sticker.id} sticker={sticker} onMediaLoad={onMediaLoad} />
           {sticker.audio && <StickerSound key={sticker.audio} src={sticker.audio} />}
         </div> : message.text ? <p className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed"><ChatText text={message.text} /></p> : null}
       </>}

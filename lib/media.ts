@@ -1,12 +1,13 @@
 "use client";
 
 import { UserFacingError } from "./user-error";
-import { apiFetch } from "./api";
+import { apiFetch, ApiError, ChatSafetyError, RateLimitError } from "./api";
 
 export type MediaKind = "image" | "video" | "audio";
 export interface ChatFile { file: File; duration: number; viewOnce?: boolean }
 export interface MediaAttachment { id: string; kind: MediaKind; url: string; name: string; width: number; height: number; bytes: number; duration: number }
 export const CHAT_MEDIA_MAX_BYTES = 1_500_000_000;
+export const CHAT_CHECK_PROGRESS = 98;
 const CHUNK_BYTES = 16 * 1024 ** 2;
 export const MEDIA_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,image/heic,image/avif,video/mp4,video/quicktime,video/webm,video/x-matroska,audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/x-wav,audio/ogg,audio/flac,audio/webm";
 export const AUDIO_ACCEPT = MEDIA_ACCEPT.split(",").filter(type => type.startsWith("audio/")).join(",");
@@ -55,13 +56,67 @@ interface UploadGrant {
   fields: Record<string, string | number | boolean>;
 }
 
-async function sendFile(file: File, grant: UploadGrant, signal: AbortSignal, onProgress: (value: number) => void) {
+interface RetryOptions {
+  signal: AbortSignal;
+  onWaiting?: (waiting: boolean) => void;
+}
+interface UploadOptions extends RetryOptions {
+  purpose: "chat" | "avatar";
+  conversation?: string;
+  onProgress: (value: number) => void;
+  /** Owned by the local chat draft, only after all bytes were accepted. */
+  resume?: { uploadId?: string };
+}
+
+function waitForRetry(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+function temporaryCheckFailure(error: unknown) {
+  return error instanceof ApiError && !(error instanceof ChatSafetyError)
+    && [0, 429, 502, 503, 504].includes(error.status);
+}
+
+// Retry only explicit throttling on writes. Completion also tolerates a
+// dropped connection because the server shares checks by upload ID.
+export async function retryMediaRequest<T>(
+  request: () => Promise<T>, { signal, onWaiting }: RetryOptions, checking = false,
+): Promise<T> {
+  const backoff = [5000, 15000, 45000];
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    try { return await request(); }
+    catch (error) {
+      signal.throwIfAborted();
+      const limited = error instanceof RateLimitError;
+      if (attempt >= backoff.length || !(limited || (checking && temporaryCheckFailure(error)))) throw error;
+      const delay = limited ? error.retryAfterMs ?? backoff[attempt] : 1000 * 2 ** attempt;
+      if (delay > 120_000) throw error;
+      onWaiting?.(true);
+      await waitForRetry(Math.max(1000, delay), signal);
+      onWaiting?.(false);
+    }
+  }
+}
+
+async function sendFile(file: File, grant: UploadGrant, options: UploadOptions) {
+  const { signal, onProgress } = options;
   const chunked = file.size > CHUNK_BYTES;
   let signedAt = Date.now();
   for (let start = 0; start < file.size; start += CHUNK_BYTES) {
     signal.throwIfAborted();
     if (Date.now() - signedAt >= 45 * 60_000) {
-      grant = await apiFetch<UploadGrant>("/api/media/renew", { method: "POST", body: { uploadId: grant.uploadId } });
+      grant = await retryMediaRequest(() => apiFetch<UploadGrant>("/api/media/renew", {
+        method: "POST", body: { uploadId: grant.uploadId }, signal,
+      }), options);
       signedAt = Date.now();
       signal.throwIfAborted();
     }
@@ -69,7 +124,7 @@ async function sendFile(file: File, grant: UploadGrant, signal: AbortSignal, onP
     const data = new FormData();
     Object.entries(grant.fields).forEach(([key, value]) => data.append(key, String(value)));
     data.append("file", chunked ? file.slice(start, end, file.type) : file, file.name);
-    await new Promise<void>((resolve, reject) => {
+    await retryMediaRequest(() => new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", grant.url);
       xhr.timeout = 600_000;
@@ -85,6 +140,7 @@ async function sendFile(file: File, grant: UploadGrant, signal: AbortSignal, onP
       xhr.responseType = "json";
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else if (xhr.status === 429) reject(new RateLimitError(xhr.getResponseHeader("Retry-After")));
         else reject(new UserFacingError("We couldn’t upload this file. Check its format and try again."));
       };
       xhr.onerror = () => reject(new UserFacingError("Upload interrupted. Check your connection and try again."));
@@ -94,42 +150,53 @@ async function sendFile(file: File, grant: UploadGrant, signal: AbortSignal, onP
       signal.addEventListener("abort", abort, { once: true });
       xhr.onloadend = () => signal.removeEventListener("abort", abort);
       xhr.send(data);
-    });
+    }), options);
   }
 }
 
 export const discardMedia = (uploadId: string) => apiFetch("/api/media/discard", { method: "POST", body: { uploadId } }).catch(() => undefined);
 
-export async function uploadMedia(file: File, options: { purpose: "chat" | "avatar"; conversation?: string; signal: AbortSignal; onProgress: (value: number) => void }): Promise<MediaAttachment> {
+export async function uploadMedia(file: File, options: UploadOptions): Promise<MediaAttachment> {
   const kind = validateFile(file, options.purpose === "avatar");
-  let uploadId: string | undefined;
+  const { signal, resume, onProgress } = options;
+  let uploadId = resume?.uploadId;
   try {
-    if (options.signal.aborted) throw new DOMException("Upload canceled", "AbortError");
-    if (options.purpose === "chat") file = await prepareChatFile(file, options.signal);
-    const grant = await apiFetch<UploadGrant>("/api/media/sign", { method: "POST", body: {
-      purpose: options.purpose, kind, conversation: options.conversation, name: file.name.slice(0, 120), size: file.size,
-    } });
-    uploadId = grant.uploadId;
-    if (options.signal.aborted) throw new DOMException("Upload canceled", "AbortError");
-    await sendFile(file, grant, options.signal, options.onProgress);
-    if (options.signal.aborted) throw new DOMException("Upload canceled", "AbortError");
-    options.onProgress(95);
-    // The server holds completion requests during a scan and returns 202 for long jobs.
+    signal.throwIfAborted();
+    if (!uploadId) {
+      if (options.purpose === "chat") file = await prepareChatFile(file, signal);
+      const grant = await retryMediaRequest(() => apiFetch<UploadGrant>("/api/media/sign", { method: "POST", body: {
+        purpose: options.purpose, kind, conversation: options.conversation, name: file.name.slice(0, 120), size: file.size,
+      } }), options);
+      uploadId = grant.uploadId;
+      signal.throwIfAborted();
+      await sendFile(file, grant, options);
+      signal.throwIfAborted();
+      if (resume) resume.uploadId = uploadId;
+    }
+    // The transfer has finished. Chat files still need server approval.
+    onProgress(options.purpose === "chat" ? CHAT_CHECK_PROGRESS : 95);
+    // Even an immediate 202 must leave a gap between status checks.
     while (true) {
-      options.signal.throwIfAborted();
-      const result = await apiFetch<{ attachment: MediaAttachment } | { scanning: true }>(
-        "/api/media/complete", { method: "POST", body: { uploadId } },
-      );
-      options.signal.throwIfAborted();
+      const result = await retryMediaRequest(() => apiFetch<{ attachment: MediaAttachment } | { scanning: true; retryAfterMs?: number }>(
+        "/api/media/complete", { method: "POST", body: { uploadId }, signal },
+      ), options, true);
+      signal.throwIfAborted();
       if ("attachment" in result) {
-        options.onProgress(100);
+        if (resume) delete resume.uploadId;
+        onProgress(100);
         return result.attachment;
       }
       if (result.scanning !== true) throw new UserFacingError("Please try uploading again.");
-      options.onProgress(98);
+      const delay = typeof result.retryAfterMs === "number" ? result.retryAfterMs : 2000;
+      await waitForRetry(Math.min(30_000, Math.max(2000, delay)), signal);
     }
   } catch(error) {
+    if (!signal.aborted && uploadId && resume?.uploadId === uploadId && temporaryCheckFailure(error)) {
+      throw new UserFacingError("Your file uploaded. Tap retry to finish the safety check.");
+    }
+    if (resume) delete resume.uploadId;
     if (uploadId) void discardMedia(uploadId);
+    if (error instanceof RateLimitError) throw new UserFacingError("Uploads are busy. Please retry later.");
     throw error;
   }
 }

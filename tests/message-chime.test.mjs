@@ -30,19 +30,29 @@ test('message chimes wait for a gesture, vary without consecutive repeats, and t
 });
 
 const provider=ts.createSourceFile('community.tsx',fs.readFileSync('components/providers/CommunityProvider.tsx','utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+const stickers = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/chat-stickers.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:stickers});
 let handler;
 function visit(node){if(ts.isCallExpression(node)&&node.expression.getText(provider)==='onCommunityEvent'&&node.arguments[0]?.text==='message:new')handler=node.arguments[1].getText(provider);ts.forEachChild(node,visit);}visit(provider);assert.ok(handler);
 function notifications({open=false,active=null,hidden=false,enabled=true}={}){
- const events=[];const ctx={
+ const events=[],descriptions=[];const ctx={
+  chatPreviewText:stickers.chatPreviewText,
   receivedIdsRef:{current:new Set()},seenIdsRef:{current:new Set()},setMessagesByConversation:()=>{},
   chatOpenRef:{current:open},activeIdRef:{current:active},document:{hidden,hasFocus:()=>true},
   conversationsRef:{current:[{id:'thread',user:{name:'Friend'}}]},setConversations:()=>{},
   setRemoteUnread:()=>events.push('badge'),messageSoundEnabledRef:{current:enabled},
-  messageChimeRef:{current:{play:()=>events.push('sound')}},toast:{toast:()=>events.push('toast')},
+  messageChimeRef:{current:{play:()=>events.push('sound')}},toast:{toast:({description})=>{descriptions.push(description);events.push('toast');}},
  };
  const receive=vm.runInNewContext(ts.transpile(`(${handler})`,{target:ts.ScriptTarget.ES2022}),ctx);
- return {events,receive:(mine=false)=>receive({message:{id:'message',conversationId:'thread',text:'Hello',mine}})};
+ return {events,descriptions,receive:(mine=false,text='Hello')=>receive({message:{id:'message',conversationId:'thread',text,mine}})};
 }
+test('incoming sticker alerts show only the sticker label for both silent and sound packs',()=>{
+ for(const audio of [false,true]){
+  const h=notifications();
+  h.receive(false,stickers.stickerText(stickers.CHAT_STICKERS.find(item=>Boolean(item.audio)===audio)));
+  assert.deepEqual(h.descriptions,['Sticker']);
+ }
+});
 test('incoming alerts get a sound and toast once; outgoing and actively read messages stay quiet',()=>{
  const h=notifications();h.receive();h.receive();assert.deepEqual(h.events,['badge','sound','toast']);
  const mine=notifications();mine.receive(true);assert.deepEqual(mine.events,[]);

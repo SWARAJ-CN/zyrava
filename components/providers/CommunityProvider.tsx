@@ -1,6 +1,7 @@
 "use client";
 
 import { userMessage } from "@/lib/user-error";
+import { chatPreviewText } from "@/lib/chat-stickers";
 import {
   createContext,
   useCallback,
@@ -14,13 +15,13 @@ import {
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ApiError, ChatSafetyError, scanUnavailableNotice } from "@/lib/api";
-import { uploadMedia, discardMedia, fileKind, type ChatFile, type MediaAttachment } from "@/lib/media";
+import { ApiError, ChatSafetyError, RateLimitError, scanUnavailableNotice } from "@/lib/api";
+import { CHAT_CHECK_PROGRESS, uploadMedia, discardMedia, fileKind, retryMediaRequest, type ChatFile, type MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE } from "@/lib/community-online-notice";
 import { createMessageChime } from "@/lib/message-chime";
-import { mergeMessage, applyReadReceipt, applyMessageChange, removeMessage } from "@/lib/community-messages";
+import { mergeMessage, applyReadReceipt, applyMessageChange, removeMessage, withMessagePreview } from "@/lib/community-messages";
 import { useToast } from "@/components/providers/ToastProvider";
 import {
   mutateMessage, removeChatContact, clearConversation, blockConversation, type MessageAction,
@@ -183,7 +184,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     .some(messages => messages.some(message => message.pending)), [messagesByConversation]);
   useDeferAppUpdate(sending);
   const [historyStates, setHistoryStates] = useState<Record<string, "ready" | "error">>({});
-  const uploads = useRef(new Map<string, { draft: ChatFile; preview: string; controller?: AbortController }>());
+  const uploads = useRef(new Map<string, { draft: ChatFile; preview: string; controller?: AbortController; uploadId?: string }>());
   const [olderLoading, setOlderLoading] = useState(false);
   const [typingPairs, setTypingPairs] = useState<Record<string, string[]>>({});
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
@@ -225,6 +226,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     return () => {
       for (const upload of accountUploads.values()) {
         upload.controller?.abort();
+        if (!upload.controller && upload.uploadId) void discardMedia(upload.uploadId);
         URL.revokeObjectURL(upload.preview);
       }
       accountUploads.clear();
@@ -475,21 +477,18 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         const viewing = activeIdRef.current === message.conversationId;
         if (!message.mine && !duplicate) {
           const thread = conversationsRef.current.find((item) => item.id === message.conversationId);
-          setConversations((current) =>
-            current.map((thread) =>
-              thread.id === message.conversationId && (!open || !viewing)
-                ? { ...thread, unread: thread.unread + 1, updatedAt: message.createdAt }
-                : thread.id === message.conversationId
-                  ? { ...thread, updatedAt: message.createdAt }
-                  : thread
-            )
-          );
+          setConversations(current => current.map(item => {
+            const updated = withMessagePreview(item, message);
+            return item.id === message.conversationId && (!open || !viewing)
+              ? { ...updated, unread: item.unread + 1 }
+              : updated;
+          }));
           if (!open || !viewing) {
             if (!open) setRemoteUnread((count) => count + 1);
             if (messageSoundEnabledRef.current) messageChimeRef.current?.play();
             toast.toast({
               title: thread?.user.name ?? "A listener",
-              description: message.text.slice(0, 120) || (message.attachment ? `Sent ${message.attachment.kind === "image" ? "a photo" : message.attachment.kind === "video" ? "a video" : "audio"}` : "New message"),
+              description: chatPreviewText(message.text).slice(0, 120) || (message.attachment ? `Sent ${message.attachment.kind === "image" ? "a photo" : message.attachment.kind === "video" ? "a video" : "audio"}` : "New message"),
               variant: "info",
             });
           }
@@ -815,29 +814,41 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         if (upload) {
           const controller = new AbortController();
           upload.controller = controller;
+          let progress = -1;
           attachment = await uploadMedia(upload.draft.file, {
             purpose: "chat",
             conversation: conversationId,
             signal: controller.signal,
+            resume: upload,
+            onWaiting: uploadWaiting => updateLocal({ uploadWaiting }),
             onProgress: value => {
-              if (!controller.signal.aborted) updateLocal({ uploadProgress: value });
+              if (!controller.signal.aborted && value > progress) {
+                progress = value;
+                updateLocal({ uploadProgress: value });
+              }
             },
           });
           if (controller.signal.aborted || userIdRef.current !== owner) {
             void discardMedia(attachment.id);
             return false;
           }
-          updateLocal({ attachment, uploadProgress: undefined });
-          uploads.current.delete(clientId);
-          URL.revokeObjectURL(upload.preview);
+          updateLocal({ attachment, uploadProgress: undefined, uploadWaiting: false });
         }
-        const saved = await postMessage(conversationId, text, clientId, attachment?.id, replyTo, viewOnce);
+        const send = () => postMessage(conversationId, text, clientId, attachment?.id, replyTo, viewOnce);
+        const saved = upload?.controller ? await retryMediaRequest(send, {
+          signal: upload.controller.signal,
+          onWaiting: uploadWaiting => updateLocal({ uploadWaiting, uploadProgress: uploadWaiting ? 100 : undefined }),
+        }) : await send();
         if (userIdRef.current !== owner) return false;
         setError(null);
         setMessagesFor(conversationId, current => mergeMessage(current, { ...saved, pending: false, seen: saved.seen || seenIdsRef.current.has(saved.id) }));
+        setConversations(current => current.map(thread => withMessagePreview(thread, saved)));
         return true;
       } catch (cause) {
-        if (userIdRef.current !== owner || upload?.controller?.signal.aborted) return false;
+        if (userIdRef.current !== owner || upload?.controller?.signal.aborted) {
+          if (upload && attachment?.id) void discardMedia(attachment.id);
+          return false;
+        }
         if (cause instanceof ChatSafetyError && cause.reason !== "scan_unavailable") {
           setMessagesFor(conversationId, list => list.filter(item => item.id !== "local:" + clientId));
           if (upload) {
@@ -854,13 +865,22 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           return false;
         }
         if (upload) upload.controller = undefined;
-        updateLocal({ pending: false, failed: true, uploadProgress: undefined });
+        updateLocal({ pending: false, failed: true, uploadProgress: undefined, uploadWaiting: false });
         if (cause instanceof ChatSafetyError && cause.reason === "scan_unavailable") {
           toast.toast({ ...scanUnavailableNotice, variant: "error", showProgress: true });
+        } else if (cause instanceof RateLimitError && attachment?.id) {
+          setError("Your file uploaded. Tap retry in a moment to send it.");
         } else {
           setError(userMessage(cause, "That message did not send."));
         }
         return false;
+      } finally {
+        // After approval, a manual send retry uses the attachment on the
+        // message. Until then, keep the draft and any completed transfer.
+        if (upload && attachment?.id && uploads.current.get(clientId) === upload) {
+          uploads.current.delete(clientId);
+          URL.revokeObjectURL(upload.preview);
+        }
       }
     },
     [setMessagesFor, toast]
@@ -907,6 +927,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     const upload = uploads.current.get(clientId);
     if (!activeId || !upload) return;
     upload.controller?.abort();
+    if (!upload.controller && upload.uploadId) void discardMedia(upload.uploadId);
     uploads.current.delete(clientId);
     URL.revokeObjectURL(upload.preview);
     setMessagesFor(activeId, list => list.filter(message => message.clientId !== clientId));
@@ -917,9 +938,12 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       if (!activeId) return;
       const failed = (messagesByConversation[activeId] ?? []).find((item) => item.clientId === clientId);
       if (!failed?.failed) return;
+      const upload = uploads.current.get(clientId);
+      const uploadProgress = upload ? (upload.uploadId ? CHAT_CHECK_PROGRESS : 0) : undefined;
+      setError(null);
       setMessagesFor(activeId, (current) =>
         current.map((item) =>
-          item.clientId === clientId ? { ...item, pending: true, failed: false, uploadProgress: uploads.current.has(clientId) ? 0 : undefined } : item
+          item.clientId === clientId ? { ...item, pending: true, failed: false, uploadProgress } : item
         )
       );
       void deliver(activeId, failed.text, clientId, failed.attachment ?? undefined, failed.reply?.id, failed.viewOnce, restore);

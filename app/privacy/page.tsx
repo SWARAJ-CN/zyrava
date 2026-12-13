@@ -14,7 +14,7 @@ const sections = [
   },
   {
     title: "Listening and discovery",
-    text: "Zyrava uses your plays, skips, searches, likes and playlists to keep your library up to date and recommend music. Your device saves your preferences, a copy of your library details and any music you download for offline listening. When you paste a music or social link, we use it to find the track. If you turn on regional tracks, we ask for permission to use your location to find music from your region.",
+    text: "Zyrava uses your plays, skips, searches, likes and playlists to keep your library up to date and recommend music. Your device saves your preferences, a copy of your library details and any music you download for offline listening. When you search by link, admins can see the link without tracking parameters, when you searched and the result. We keep this history for up to a year. Signed-in searches are linked to your account. Guest searches are listed anonymously. If you turn on regional tracks, we ask for permission to use your location to find music from your region.",
   },
   {
     title: "Chat, feedback and notifications",

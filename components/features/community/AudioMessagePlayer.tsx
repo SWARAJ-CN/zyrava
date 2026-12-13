@@ -18,7 +18,12 @@ export function AudioMessagePlayer({ src, name = "Voice message", durationHint =
   const [loading, setLoading] = useState(false);
   const [time, setTime] = useState(0);
   const [measuredDuration, setDuration] = useState(0);
-  const duration = measuredDuration || durationHint;
+  // Some browsers initially report just the first fragment of a voice note.
+  // Keep the recorder/server duration for both the slider and the clock.
+  const duration = Math.max(measuredDuration, Number.isFinite(durationHint) ? durationHint : 0);
+  const voiceNote = name.startsWith("Voice note");
+  // Recheck old notes saved as zero or one second without preloading the whole thread.
+  const preload = voiceNote && durationHint < 2 ? "metadata" : "none";
   const playRequest = useRef({ version: 0 });
   const [rate, setRate] = useState(1);
   const [error, setError] = useState(false);
@@ -30,8 +35,20 @@ export function AudioMessagePlayer({ src, name = "Voice message", durationHint =
     return () => { requestState.version++; window.removeEventListener(MEDIA_FOCUS_EVENT, pause); element?.pause(); };
   }, [id]);
   const metadata = () => {
-    const value = audio.current?.duration;
-    if (value && Number.isFinite(value)) setDuration(value);
+    const element = audio.current;
+    if (!element) return;
+    const { duration: reported, buffered, currentTime } = element;
+    // Older notes can also have short or missing server metadata. A later
+    // buffered range or playback position proves more audio is available.
+    const end = buffered.length ? buffered.end(buffered.length - 1) : 0;
+    const value = Math.max(Number.isFinite(reported) ? reported : 0, Number.isFinite(end) ? end : 0, currentTime);
+    if (Number.isFinite(value) && value > duration) setDuration(previous => Math.max(previous, value));
+  };
+  const updateTime = () => {
+    if (scrubbing.current) return;
+    const position = audio.current?.currentTime || 0;
+    if (position > duration) metadata();
+    setTime(position);
   };
   const toggle = async () => {
     const element = audio.current;
@@ -51,8 +68,8 @@ export function AudioMessagePlayer({ src, name = "Voice message", durationHint =
     if (audio.current) { try { audio.current.currentTime = next; } catch { /* metadata not ready */ } }
   };
   return <div role="group" aria-label={`Audio player: ${name}`} className="w-full min-w-0 rounded-2xl bg-background/90 p-3 text-foreground">
-    <audio ref={audio} src={src} preload="none" onLoadedMetadata={metadata} onDurationChange={metadata}
-      onTimeUpdate={() => { if (!scrubbing.current) setTime(audio.current?.currentTime || 0); }}
+    <audio ref={audio} src={src} preload={preload} onLoadedMetadata={metadata} onDurationChange={metadata}
+      onProgress={metadata} onTimeUpdate={updateTime}
       onPlay={() => { setPlaying(true); focusMedia(id); }} onPlaying={() => setLoading(false)}
       onPause={() => { setPlaying(false); setLoading(false); }} onEnded={() => { setPlaying(false); setTime(0); }}
       onWaiting={() => setLoading(true)} onError={() => { setError(true); setLoading(false); setPlaying(false); }} />
@@ -61,13 +78,13 @@ export function AudioMessagePlayer({ src, name = "Voice message", durationHint =
         {loading ? <Loader2 className="size-4 animate-spin" /> : error ? <RotateCcw className="size-4" /> : playing ? <Pause className="size-4 fill-current" /> : <Play className="ms-0.5 size-4 fill-current" />}
       </Button>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 text-xs font-semibold"><AudioLines aria-hidden className="size-3.5 shrink-0 text-accent" /><span className="truncate">{name.startsWith("Voice note") ? "Voice message" : name}</span></div>
+        <div className="flex items-center gap-1.5 text-xs font-semibold"><AudioLines aria-hidden className="size-3.5 shrink-0 text-accent" /><span className="truncate">{voiceNote ? "Voice message" : name}</span></div>
         <Slider aria-label="Audio playback position" minValue={0} maxValue={duration || 1} step={0.1} value={Math.min(time, duration || 1)} isDisabled={!duration || error}
           onChange={value => { scrubbing.current = true; seek(value); }} onChangeEnd={value => { seek(value); scrubbing.current = false; }} className="w-full py-2">
           <Slider.Track className="h-1.5 rounded-full"><Slider.Fill /><Slider.Thumb className="size-3" /></Slider.Track>
         </Slider>
         <div className="text-[11px] leading-none tabular-nums text-muted">
-          {clock(time)} <span aria-hidden="true">/</span> {duration ? clock(duration) : "–:––"}
+          {clock(time)} <span aria-hidden="true">/</span> {duration ? clock(Math.max(1, Math.round(duration))) : "–:––"}
         </div>
       </div>
       <Button variant="ghost" size="sm" aria-label={`Playback speed ${rate} times. Change speed`} onClick={() => { const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(next); if (audio.current) audio.current.playbackRate = next; }} className="h-10 min-w-10 shrink-0 rounded-full bg-surface-secondary px-2 text-xs font-semibold tabular-nums">{rate}×</Button>

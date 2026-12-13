@@ -342,9 +342,9 @@ export async function POST(request: Request) {
       if (identified.size > 512) identified.delete(identified.keys().next().value!);
       return Response.json(result);
     }
-    return Response.json({ error: "Couldn’t identify a song from this link." }, { status: 422 });
+    return Response.json({ error: "Couldn’t identify a song from this link.", sourceUrl: link?.url ?? input.url }, { status: 422 });
   } catch (error) {
-    if (error instanceof LookupError) return Response.json({ error: error.message }, { status: error.status });
-    return Response.json({ error: "The platform couldn’t be reached. Try again in a moment." }, { status: 503 });
+    if (error instanceof LookupError) return Response.json({ error: error.message, sourceUrl: input.url }, { status: error.status });
+    return Response.json({ error: "The platform couldn’t be reached. Try again in a moment.", sourceUrl: input.url }, { status: 503 });
   }
 }

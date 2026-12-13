@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, AudioLines, Camera, Video } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { spotifyTrackUrl } from "@/lib/spotify-track-link";
 
 const platforms = [
@@ -12,6 +13,7 @@ const platforms = [
 ] as const;
 
 type Platform = typeof platforms[number];
+type SearchRecord = { url: string; outcome: "identified" | "no_match" | "unavailable"; query?: string };
 
 export type MatchedLink = { label: string; url: string; query: string; displayTitle?: string };
 
@@ -49,12 +51,13 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = value.trim();
-    if (!platform || !text || busy) return;
+    if (!platform || !text || busy || lookup.current) return;
     if (byTitle) { onSearch(text); return; }
     const controller = new AbortController();
     lookup.current = controller;
     setBusy(true);
     setError("");
+    let record: SearchRecord | undefined;
     try {
       const response = await fetch("/api/music/link-search", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -63,12 +66,17 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
       const data = await response?.json().catch(() => null);
       if (controller.signal.aborted) return;
       if (response?.ok && data?.query) {
+        record = { url: data.sourceUrl, outcome: "identified", query: data.query };
         onSearch(data.query, { label: platform.label, url: data.sourceUrl, query: data.query, displayTitle: data.displayTitle });
         return;
+      }
+      if (data?.sourceUrl) {
+        record = { url: data.sourceUrl, outcome: response?.status === 422 ? "no_match" : "unavailable" };
       }
       // The listener's device can reach Spotify even when the app server cannot.
       const sourceUrl = platform.id === "spotify" && spotifyTrackUrl(text);
       if (sourceUrl && response?.status !== 400) {
+        record ??= { url: sourceUrl, outcome: "unavailable" };
         const preview = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(sourceUrl)}`, {
           credentials: "omit", referrerPolicy: "no-referrer",
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
@@ -77,6 +85,7 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
         if (controller.signal.aborted) return;
         if (metadata?.provider_name === "Spotify" && typeof metadata.title === "string" && metadata.title.trim()) {
           const query = metadata.title.trim().slice(0, 200);
+          record = { url: sourceUrl, outcome: "identified", query };
           onSearch(query, { label: platform.label, url: sourceUrl, query });
           return;
         }
@@ -89,6 +98,13 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
     } catch {
       if (!controller.signal.aborted) setError("Couldn’t reach link search. Try again.");
     } finally {
+      // One entry per finished lookup, including cache hits and Spotify's
+      // device fallback. Never send the raw input or delay listener results.
+      if (record && !controller.signal.aborted) {
+        void apiFetch("/api/home-feed/link-searches", {
+          method: "POST", body: { source: platform.id, ...record },
+        }).catch(() => { /* History is optional when the account API is offline. */ });
+      }
       if (lookup.current === controller) { lookup.current = null; setBusy(false); }
     }
   }

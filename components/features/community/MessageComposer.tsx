@@ -18,11 +18,14 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { VideoMessagePlayer } from "./VideoMessagePlayer";
 import { validateFile, type ChatFile } from "@/lib/media";
 import { MAX_CHAT_MESSAGE, type MessageItem } from "@/lib/community";
-
-import { CHAT_STICKERS, stickerText, type ChatSticker } from "@/lib/chat-stickers";
+import { chatPreviewText, stickerText, type ChatSticker } from "@/lib/chat-stickers";
+import { ChatPickerSkeleton } from "./ChatPickerSkeleton";
 
 const ChatEmojiPicker = dynamic(() => import("./ChatEmojiPicker"), {
-  loading: () => <p role="status" className="p-2 text-sm text-muted">Loading emoji…</p>,
+  loading: () => <ChatPickerSkeleton />,
+});
+const ChatStickerPicker = dynamic(() => import("./ChatStickerPicker"), {
+  loading: () => <ChatPickerSkeleton stickers />,
 });
 
 export function MessageComposer({ name, safetyNotice, draft, rejection, setDraft, onSend, onTyping, onStopTyping, reply, onCancelReply }: {
@@ -103,8 +106,8 @@ export function MessageComposer({ name, safetyNotice, draft, rejection, setDraft
     onStopTyping();
     textarea.current?.focus();
   };
-  return <footer className="community-composer max-h-[60dvh] flex-none overflow-y-auto border-t border-dock-line bg-background px-2 pt-1.5 sm:px-4">
-    {reply ? <div className="mb-3 flex items-center gap-3 rounded-xl border-l-2 border-accent bg-surface-secondary p-3"><Reply className="size-4 shrink-0 text-accent" /><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-accent">Replying to {reply.mine ? "yourself" : name}</p><p className="truncate text-xs text-muted">{reply.text || (reply.attachment?.kind === "image" ? "Photo" : reply.attachment?.kind === "video" ? "Video" : "Voice message")}</p></div><Button variant="ghost" size="icon" onClick={onCancelReply} aria-label="Cancel reply" className="size-8"><X className="size-4" /></Button></div> : null}
+  return <footer className={`community-composer ${palette && !recording ? "max-h-[80dvh]" : "max-h-[60dvh]"} flex-none overflow-y-auto border-t border-dock-line bg-background px-2 pt-1.5 sm:px-4`}>
+    {reply ? <div className="mb-3 flex items-center gap-3 rounded-xl border-l-2 border-accent bg-surface-secondary p-3"><Reply className="size-4 shrink-0 text-accent" /><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-accent">Replying to {reply.mine ? "yourself" : name}</p><p className="truncate text-xs text-muted">{chatPreviewText(reply.text) || (reply.attachment?.kind === "image" ? "Photo" : reply.attachment?.kind === "video" ? "Video" : "Voice message")}</p></div><Button variant="ghost" size="icon" onClick={onCancelReply} aria-label="Cancel reply" className="size-8"><X className="size-4" /></Button></div> : null}
     {selected ? <div className={`mb-3 overflow-hidden rounded-2xl p-3 ${selected.kind === "image" ? "border border-dock-line bg-surface-secondary/40" : ""}`}>
       <div className="mb-3 flex items-center gap-3"><div className="min-w-0 flex-1"><p className="truncate text-xs font-medium">{selected.file.name.startsWith("Voice note ") ? "Voice message" : selected.file.name}</p></div><Button variant="ghost" size="icon" onClick={remove} aria-label="Remove attachment" className="size-9 rounded-full"><X className="size-4" /></Button></div>
       {selected.kind === "image" ? <Image src={selected.preview} unoptimized loading="eager" width={640} height={480} alt="Attachment preview" className="max-h-52 w-full rounded-xl object-contain" />
@@ -130,15 +133,8 @@ export function MessageComposer({ name, safetyNotice, draft, rejection, setDraft
           className="snow-tab min-h-10 rounded-full px-3 text-sm font-semibold aria-pressed:bg-accent-soft" onClick={() => setPalette(tab)}>{tab}</button>)}
         <button type="button" className="ms-auto grid size-10 place-items-center" aria-label="Close picker" onClick={() => setPalette(null)}><X className="size-4" /></button>
       </div>
-      {palette === "Emoji" ? <ChatEmojiPicker disabled={false} onPick={insertEmoji} /> : (
-        <div className="scrollbar-none flex max-h-40 flex-wrap gap-1 overflow-y-auto" role="group" aria-label="Stickers">
-          {CHAT_STICKERS.map(sticker => <button type="button" key={sticker.id} disabled={!!selected}
-            aria-label={`Send ${sticker.label} sticker`} title={`Send ${sticker.label} sticker`}
-            className="rounded-lg p-1 hover:bg-surface-secondary disabled:opacity-40" onClick={() => void sendSticker(sticker)}>
-            <Image src={sticker.image} alt="" width={64} height={64} unoptimized className="size-16 rounded-md object-contain" />
-          </button>)}
-        </div>
-      )}
+      {palette === "Emoji" ? <ChatEmojiPicker disabled={false} onPick={insertEmoji} />
+        : <ChatStickerPicker disabled={!!selected} onPick={sendSticker} />}
     </div> : null}
     <div className="flex items-end gap-1 sm:gap-2">
       {!recording && <Button variant="ghost" size="icon" aria-label="Emoji and stickers" aria-expanded={!!palette}
@@ -149,7 +145,7 @@ export function MessageComposer({ name, safetyNotice, draft, rejection, setDraft
       <TextArea aria-invalid={!!warning} aria-describedby={warning ? "chat-language-warning" : safetyNotice && !draft && !selected ? "chat-safety-note" : undefined} ref={textarea} value={draft} rows={1} hidden={recording} maxLength={MAX_CHAT_MESSAGE} aria-label={`Message to ${name}`} placeholder={selected ? "Add a caption…" : "Write a message…"}
         onChange={event => { setDraft(event.target.value); onTyping(); }} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }}
         className={`${recording ? "hidden" : ""} my-0.5 max-h-32 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl bg-surface-secondary/50 px-3 py-2 text-base leading-5 text-foreground`} />
-      {!selected && !draft.trim() ? <VoiceRecorder onPreview={choose} onActiveChange={setRecording} /> :
+      {!selected && !draft.trim() ? <VoiceRecorder onPreview={choose} onActiveChange={setRecording} onError={setError} /> :
         <Button onClick={submit} size="icon" aria-label={selected ? "Send attachment" : "Send message"} className="size-11 shrink-0 rounded-full"><Send className="size-4" /></Button>}
 
     </div>

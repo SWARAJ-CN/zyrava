@@ -9,6 +9,7 @@ import { AUDIO_ACCEPT, PHOTO_ACCEPT, VIDEO_ACCEPT, validateFile, type MediaKind 
 import { VideoMessagePlayer } from "./VideoMessagePlayer";
 import { focusMedia } from "@/lib/media-focus";
 import { AudioMessagePlayer } from "./AudioMessagePlayer";
+import { VoiceRecorder } from "./VoiceRecorder";
 import { ChatPopover } from "./ChatPopover";
 import { cn } from "@/lib/cn";
 
@@ -34,6 +35,7 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
   const [result, setResult] = useState<Capture | null>(null);
   const [error, setError] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
 
   const releaseDevices = useCallback(() => {
     if (timer.current) clearInterval(timer.current);
@@ -52,18 +54,18 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
   useEffect(() => () => dispose(), [dispose]);
 
   const reset = (next = kind) => {
-    dispose(); setResult(null); setStage("options"); setSeconds(0); setCameraReady(false); setError(""); setKind(next);
+    dispose(); setResult(null); setStage("options"); setSeconds(0); setCameraReady(false); setRecordingVoice(false); setError(""); setKind(next);
   };
   const showPreview = (file: File, duration: number) => {
     validateFile(file);
     const url = URL.createObjectURL(file); previewUrl.current = url;
     setResult({ file, url, duration }); setStage("preview");
   };
-  const record = (input: MediaStream, type: "audio" | "video", ticket: number) => {
-    const candidates = type === "audio" ? ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"] : ["video/webm;codecs=vp8,opus", "video/mp4", "video/webm"];
+  const record = (input: MediaStream, ticket: number) => {
+    const candidates = ["video/webm;codecs=vp8,opus", "video/mp4", "video/webm"];
     const mimeType = candidates.find(value => MediaRecorder.isTypeSupported(value));
     if (!mimeType) throw new UserFacingError("Recording isn't supported in this browser. Choose a file instead.");
-    const active = new MediaRecorder(input, { mimeType, audioBitsPerSecond: 96000, ...(type === "video" ? { videoBitsPerSecond: 900000 } : {}) });
+    const active = new MediaRecorder(input, { mimeType, audioBitsPerSecond: 96000, videoBitsPerSecond: 900000 });
     recorder.current = active;
     const chunks: Blob[] = []; let bytes = 0; const started = Date.now();
     const stop = () => { if (active.state === "recording") { setStage("processing"); active.stop(); } };
@@ -76,8 +78,8 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
       if (generation.current !== ticket) return;
       releaseDevices(); recorder.current = null;
       const baseType = active.mimeType.split(";")[0];
-      const extension = baseType.includes("mp4") ? type === "audio" ? "m4a" : "mp4" : baseType.includes("ogg") ? "ogg" : "webm";
-      const file = new File(chunks, `${type === "audio" ? "Voice note" : "Video"} ${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`, { type: baseType });
+      const extension = baseType.includes("mp4") ? "mp4" : "webm";
+      const file = new File(chunks, `Video ${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`, { type: baseType });
       try { showPreview(file, Math.max(1, (Date.now() - started) / 1000)); }
       catch(cause) { setError(userMessage(cause, "Couldn't save this recording.")); setStage("options"); }
     };
@@ -85,20 +87,16 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
     timer.current = setInterval(() => { const elapsed = Math.floor((Date.now() - started) / 1000); setSeconds(elapsed); if (elapsed >= LIMIT_SECONDS) stop(); }, 250);
   };
   const openDevice = async () => {
-    if (stage !== "options") return;
+    if (stage !== "options" || kind === "audio") return;
     if (!navigator.mediaDevices?.getUserMedia) { setError("Camera and microphone access needs HTTPS and a supported browser. You can still choose a file."); return; }
     if (kind !== "image" && typeof MediaRecorder === "undefined") { setError("This browser can't record. Choose a file or use your device camera."); return; }
     setError(""); setStage("requesting"); const ticket = ++generation.current;
     try {
-      if (kind === "audio") focusMedia("capture");
-      const input = await navigator.mediaDevices.getUserMedia({ audio: kind !== "image", video: kind !== "audio" ? { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } : false });
+      const input = await navigator.mediaDevices.getUserMedia({ audio: kind !== "image", video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
       if (generation.current !== ticket) { input.getTracks().forEach(track => track.stop()); return; }
       stream.current = input;
-      if (kind === "audio") record(input, "audio", ticket);
-      else {
-        setStage("camera");
-        if (video.current) { video.current.srcObject = input; await video.current.play(); }
-      }
+      setStage("camera");
+      if (video.current) { video.current.srcObject = input; await video.current.play(); }
     } catch(cause) {
       if (generation.current !== ticket) return;
       dispose(); setStage("options");
@@ -158,13 +156,15 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
             {/* Always mounted so a granted stream can be attached before the next render. */}
             <video ref={video} muted playsInline autoPlay onLoadedMetadata={() => setCameraReady(true)} aria-label="Live camera preview" className={cn("mb-4 max-h-56 w-full rounded-xl bg-black object-contain", kind === "audio" || !["camera", "recording"].includes(stage) ? "hidden" : "block")} />
             {stage === "options" ? <div key={kind} className="chat-result space-y-2">
-              <Button onClick={() => void openDevice()} className="h-12 w-full justify-start gap-3 rounded-xl text-sm"><span className="grid size-7 place-items-center">{kind === "audio" ? <Mic className="size-5" /> : <Camera className="size-5" />}</span>{kind === "audio" ? "Record voice" : kind === "video" ? "Open video camera" : "Open camera"}</Button>
-              <Button variant="ghost" onClick={() => gallery.current?.click()} className="h-12 w-full justify-start gap-3 rounded-xl text-sm"><span className="grid size-7 place-items-center">{kind === "audio" ? <FileAudio className="size-5" /> : <FolderOpen className="size-5" />}</span>{kind === "audio" ? "Choose audio file" : kind === "video" ? "Choose video" : "Choose image"}</Button>
+              {kind === "audio"
+                ? <VoiceRecorder picker onPreview={showPreview} onActiveChange={setRecordingVoice} onError={setError} />
+                : <Button onClick={() => void openDevice()} className="h-12 w-full justify-start gap-3 rounded-xl text-sm"><span className="grid size-7 place-items-center"><Camera className="size-5" /></span>{kind === "video" ? "Open video camera" : "Open camera"}</Button>}
+              {!recordingVoice && <Button variant="ghost" onClick={() => gallery.current?.click()} className="h-12 w-full justify-start gap-3 rounded-xl text-sm"><span className="grid size-7 place-items-center">{kind === "audio" ? <FileAudio className="size-5" /> : <FolderOpen className="size-5" />}</span>{kind === "audio" ? "Choose audio file" : kind === "video" ? "Choose video" : "Choose image"}</Button>}
               {kind !== "audio" ? <Button variant="ghost" size="sm" onClick={() => deviceCamera.current?.click()} className="w-full text-xs text-muted">Use device camera instead</Button> : null}
             </div> : null}
             {stage === "camera" ? <Button disabled={!cameraReady} onClick={() => {
               if (kind === "image") takePhoto();
-              else if (stream.current) { try { record(stream.current, "video", generation.current); } catch(cause) { reset(); setError(userMessage(cause, "Couldn't record video.")); } }
+              else if (stream.current) { try { record(stream.current, generation.current); } catch(cause) { reset(); setError(userMessage(cause, "Couldn't record video.")); } }
             }} className="h-12 w-full gap-2 rounded-xl"><Camera className="size-4" />{kind === "image" ? "Take photo" : "Start recording"}</Button> : null}
             {recording ? <div className="text-center"><div className="mb-4 flex items-center justify-center gap-2"><span className="size-2 rounded-full bg-red-400 motion-safe:animate-pulse" /><span className="text-xl font-semibold tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span><span className="sr-only" role="status">Recording</span></div><Button onClick={() => { if (recorder.current?.state === "recording") { setStage("processing"); recorder.current.stop(); } }} className="h-12 w-full gap-2 rounded-xl"><Square className="size-4 fill-current" />Stop recording</Button><p className="mt-3 text-[10px] text-muted">Up to 3 minutes. You can review it before sending.</p></div> : null}
             {busy ? <div className="py-5 text-center"><p role="status" className="text-sm text-muted">{stage === "requesting" ? "Waiting for camera or microphone access…" : "Preparing your preview…"}</p><Button variant="ghost" size="sm" onClick={() => reset()} className="mt-3">Cancel</Button></div> : null}

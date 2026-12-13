@@ -3,6 +3,39 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
+test('sticker artwork is cached on demand, leaving audio, failed loads and private media uncached', async () => {
+  const origin = 'https://app.test';
+  const handlers = {}, saved = new Map();
+  let requests = 0;
+  const self = { location: { origin }, addEventListener(type, handle) { handlers[type] = handle; } };
+  vm.runInNewContext(fs.readFileSync('public/sw.js', 'utf8'), {
+    self, URL, importScripts() { self.zyravaBuild = 'test'; },
+    fetch: async () => new Response('image', { status: ++requests === 1 ? 503 : 200 }),
+    caches: { open: async () => ({
+      match: async request => saved.get(request.url),
+      put: async (request, response) => saved.set(request.url, response),
+    }) },
+  });
+  function load(path, destination = 'image') {
+    let response;
+    handlers.fetch({
+      request: { url: origin + path, method: 'GET', destination },
+      respondWith(promise) { response = promise; },
+    });
+    return response;
+  }
+  const image = '/stickers/mssgs/funny-drama-cat-popcorn.webp';
+  assert.equal(load('/api/media/private'), undefined);
+  assert.equal(load('/stickers/ttstickers/voice.ogg', 'audio'), undefined);
+  assert.equal(load(image + '?preview'), undefined);
+  assert.equal(requests, 0);
+  assert.equal((await load(image)).status, 503);
+  assert.equal(saved.size, 0);
+  assert.equal((await load(image)).status, 200);
+  assert.equal((await load(image)).status, 200);
+  assert.equal(requests, 2);
+});
+
 test('only the anonymous offline document can replace the offline shell', async () => {
   const handlers = {};
   const writes = [];

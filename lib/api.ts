@@ -21,6 +21,18 @@ export class ApiError extends UserFacingError {
   }
 }
 
+export class RateLimitError extends ApiError {
+  readonly retryAfterMs?: number;
+
+  constructor(header: string | null) {
+    super("Too many attempts. Wait a moment and try again.", 429);
+    const value = header?.trim();
+    if (!value) return;
+    const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+    if (Number.isFinite(delay)) this.retryAfterMs = Math.max(0, delay);
+  }
+}
+
 export const scanUnavailableNotice = {
   title: "We couldn’t complete the safety check.",
   description: "Your message wasn’t sent. Please try again shortly.",
@@ -32,7 +44,7 @@ export const safetyMessages = {
   listed_link: "A link matches a domain on a threat list. Remove the link before sending.",
   abuse: "Your message contains inappropriate language. Please edit it before sending.",
   unsafe_code: "Active code and executable markup aren’t allowed in chat.",
-  explicit_media: "This upload may contain nudity. Please choose another file.",
+  explicit_media: "This upload may show nudity or a bare chest. Please choose another file.",
   scan_unavailable: `${scanUnavailableNotice.title} ${scanUnavailableNotice.description}`,
 };
 
@@ -51,7 +63,7 @@ const fieldHints = new Map([
   ["body.currentPassword", "Enter your current password."],
 ]);
 
-function requestFailure(path: string, status: number, details?: unknown) {
+function requestFailure(path: string, status: number, details?: unknown, retryAfter: string | null = null) {
   const account = path.startsWith("/api/auth/") || path.startsWith("/api/profile");
   if (status === 422 && account && Array.isArray(details)) {
     const hints = details.slice(0, 6).flatMap((field) => {
@@ -66,7 +78,7 @@ function requestFailure(path: string, status: number, details?: unknown) {
     return new ApiError("Please check your password or sign in again.", status);
   if (status === 409 && account)
     return new ApiError("Those details may already be in use. Check them or sign in again.", status);
-  if (status === 429) return new ApiError("Too many attempts. Wait a moment and try again.", status);
+  if (status === 429) return new RateLimitError(retryAfter);
   if (status === 401) return new ApiError("Your session has expired. Sign in again.", status);
   if (status === 403) return new ApiError("We couldn’t confirm your access. Reload the page and try again.", status);
   if (status === 413) return new ApiError("Try a smaller file or a shorter message.", status);
@@ -141,7 +153,7 @@ async function requestCsrf(force = false): Promise<string> {
           | { csrfToken?: string }
           | null;
         if (!response.ok || typeof payload?.csrfToken !== "string" || !payload.csrfToken) {
-          throw requestFailure("/api/auth/csrf", response.status);
+          throw requestFailure("/api/auth/csrf", response.status, undefined, response.headers.get("Retry-After"));
         }
         csrfToken = payload.csrfToken;
         return csrfToken;
@@ -156,6 +168,7 @@ async function requestCsrf(force = false): Promise<string> {
 interface ApiOptions {
   method?: "GET" | "POST";
   body?: unknown;
+  signal?: AbortSignal;
   /** Send the bearer token; false for auth bootstrap calls. */
   auth?: boolean;
   /** Internal: prevents an infinite retry loop. */
@@ -163,6 +176,7 @@ interface ApiOptions {
 }
 
 export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  options.signal?.throwIfAborted();
   if (!path.startsWith("/api/") || path.includes("\\") || !new URL(path, "https://local.invalid").pathname.startsWith("/api/")) {
     throw requestFailure(path, 400);
   }
@@ -178,15 +192,18 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
     response = await fetch(path, {
       method,
       headers,
+      signal: options.signal,
       credentials: "include",
       redirect: "error",
       cache: "no-store",
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
+    options.signal?.throwIfAborted();
     throw requestFailure(path, 0);
   }
 
+  options.signal?.throwIfAborted();
   // A stale CSRF cookie or an expired access token gets exactly one retry.
   if (!options.retried && (response.status === 403 || response.status === 401)) {
     if (response.status === 403 && method === "POST") {
@@ -212,7 +229,7 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
         && typeof reason === "string" && Object.hasOwn(safetyMessages, reason)) {
       throw new ChatSafetyError(reason as keyof typeof safetyMessages);
     }
-    throw requestFailure(path, response.status, payload?.details);
+    throw requestFailure(path, response.status, payload?.details, response.headers.get("Retry-After"));
   }
   if (payload === null || payload.error) throw requestFailure(path, 502);
 

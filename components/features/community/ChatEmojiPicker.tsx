@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import catalogue from "@/lib/emoji/catalogue.json";
+import { emojiHeight } from "./ChatPickerSkeleton";
 
 // Unicode Emoji 18.0 (emoji-test.txt), plus the two WhatsApp-specific flag sequences.
 const emoji = Object.values(catalogue).flatMap(entries => Object.entries(entries));
@@ -15,7 +16,7 @@ export default function ChatEmojiPicker({ disabled, onPick }: {
   const hasMore = limit < emoji.length;
 
   return (
-    <div role="group" aria-label="Emoji" className="scrollbar-none flex max-h-40 flex-wrap gap-1 overflow-y-auto overscroll-contain"
+    <div role="group" aria-label="Emoji" className={`scrollbar-none flex ${emojiHeight} flex-wrap gap-1 overflow-y-auto overscroll-contain`}
       onScroll={event => {
         const el = event.currentTarget;
         if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 48) setLimit(limit + PAGE_SIZE);
