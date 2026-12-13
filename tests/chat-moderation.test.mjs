@@ -37,21 +37,30 @@ test("browser checks every language and preserves context for innocent sentences
 });
 
 // Exercise the actual component event handlers without a browser dependency.
-function composer(draft, rejection, editing = false) {
-  const writes = [], changes = [];
+function composer(draft, rejection, editing = false, editFailure) {
+  const writes = [], changes = [], toasts = [];
+  let closed = false;
   let selection;
+  const originalText = "original text";
   const field = { focus() {}, setSelectionRange(start, end) { selection = draft.slice(start, end); } };
   const hooks = {
-    useState: initial => [editing && initial === "actions" ? "edit" : typeof initial === "function" ? initial() : initial, () => {}],
+    useState(initial) {
+      if (editing && initial === "actions") return ["edit", () => {}];
+      if (editing && initial === originalText) return [draft, () => {}];
+      return [typeof initial === "function" ? initial() : initial, () => {}];
+    },
     useRef: () => ({ current: field }), useMemo: factory => factory(), useEffect() {}, useLayoutEffect() {}, useCallback: fn => fn,
   };
   const imports = {
     react: hooks, "react/jsx-runtime": jsx, "next/dynamic": { default: () => null },
     "@heroui/react": { TextArea: "textarea", Menu: { Item: "item" } }, "@/lib/chat-drafts": drafts,
+    "@/lib/api": api, "@/components/providers/ToastProvider": { useToast: () => ({ toast: input => toasts.push(input) }) },
     "@/components/providers/AuthProvider": { useAuth: () => ({}) }, "@/lib/community": { MAX_CHAT_MESSAGE: 2000, CHAT_EDIT_WINDOW: 1200000 },
   };
   const root = editing ? load("components/features/community/ChatActions.tsx", imports).MessageActions({
-    message: { text: draft, mine: true, createdAt: new Date().toISOString() }, onChange: action => writes.push(action), onClose() {},
+    message: { text: originalText, mine: true, createdAt: new Date().toISOString() },
+    onChange: async action => { writes.push(action); if (editFailure) throw editFailure; },
+    onClose() { closed = true; },
   }) : load("components/features/community/MessageComposer.tsx", imports).MessageComposer({
     draft, rejection, name: "Listener", onSend: value => { writes.push(value); return true; },
     setDraft: value => changes.push(value), onStopTyping() {}, onTyping() {},
@@ -63,7 +72,7 @@ function composer(draft, rejection, editing = false) {
   const nodes = [...walk(root)];
   const input = nodes.find(node => node.type === "textarea").props;
   const send = nodes.find(node => editing ? node.props.children === "Save changes" : node.props["aria-label"] === "Send message").props;
-  return { input, send, writes, changes, selection: () => selection,
+  return { input, send, writes, changes, toasts, closed: () => closed, selection: () => selection,
     enter: (shiftKey = false, isComposing = false) => input.onKeyDown({ key: "Enter", shiftKey, nativeEvent: { isComposing }, preventDefault() {} }) };
 }
 
@@ -82,6 +91,20 @@ test("live errors, selection, Enter, button, edits and late server blocks keep t
   assert.equal(edit.send.disabled, true);
   edit.send.onClick();
   assert.deepEqual(edit.writes, []);
+});
+
+test("an unavailable safety check shows a progress toast and leaves the edit open", async () => {
+  const failure = new api.ChatSafetyError("scan_unavailable");
+  const edit = composer("updated text", undefined, true, failure);
+  assert.equal(edit.send.disabled, false);
+  edit.send.onClick();
+  await Promise.resolve();
+  assert.equal(edit.closed(), false);
+  assert.equal(edit.toasts.length, 1);
+  const [toast] = edit.toasts;
+  assert.equal(toast.variant, "error");
+  assert.equal(toast.showProgress, true);
+  assert.equal(toast.title + " " + toast.description, failure.message);
 });
 
 test("clean text can be sent unchanged, Shift+Enter and IME confirmation do not submit", () => {

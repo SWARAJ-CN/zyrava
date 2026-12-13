@@ -451,6 +451,25 @@ button[type="button"] {
   font-size: 0.75rem; line-height: 1.5; color: var(--muted);
   overflow-wrap: anywhere;
 }
+.toast-countdown {
+  display: block; margin-top: 0.625rem; height: 3px;
+  border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.toast-countdown > span {
+  display: block; height: 100%; background: var(--danger); border-radius: inherit;
+  transform-origin: left; animation: toast-countdown linear forwards;
+}
+.toast-countdown:dir(rtl) > span { transform-origin: right; }
+@keyframes toast-countdown { to { transform: scaleX(0); } }
+.toast-countdown > [data-paused],
+.zyrava-toasts:focus-within .toast-countdown > span { animation-play-state: paused; }
+@media (hover: hover) {
+  .zyrava-toasts:hover .toast-countdown > span { animation-play-state: paused; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-countdown { display: none; }
+}
 .zyrava-toasts .toast__indicator {
   width: 2rem; height: 2rem; padding: 0; border-radius: 0.75rem;
   background: color-mix(in srgb, currentColor 10%, transparent);

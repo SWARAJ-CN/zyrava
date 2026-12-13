@@ -1,6 +1,8 @@
 "use client";
 
 import { reviewDraft } from "@/lib/chat-drafts";
+import { ChatSafetyError, scanUnavailableNotice } from "@/lib/api";
+import { useToast } from "@/components/providers/ToastProvider";
 import { userMessage } from "@/lib/user-error";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Eraser, Pencil, Reply, Trash2, UserMinus, ArrowLeft } from "lucide-react";
@@ -16,6 +18,7 @@ export function MessageActions({ anchor, message, currentUserId, disabled, onRep
   onChange: (action: MessageAction) => Promise<void>; onClose: () => void;
 }) {
   const [view, setView] = useState<"actions" | "edit" | "delete">("actions");
+  const toast = useToast();
   const [text, setText] = useState(message.text);
   const issue = useMemo(() => view === "edit" ? reviewDraft(text) : null, [view, text]);
   const [busy, setBusy] = useState(false);
@@ -27,8 +30,16 @@ export function MessageActions({ anchor, message, currentUserId, disabled, onRep
   const act = async (action: MessageAction) => {
     if (busy || (action.action === "edit" && issue)) return;
     setBusy(true); setError("");
-    try { await onChange(action); onClose(); } catch (cause) { setError(userMessage(cause, "Couldn't update this message. Try again.")); }
-    finally { setBusy(false); }
+    try {
+      await onChange(action);
+      onClose();
+    } catch (cause) {
+      if (cause instanceof ChatSafetyError && cause.reason === "scan_unavailable") {
+        toast.toast({ ...scanUnavailableNotice, variant: "error", showProgress: true });
+      } else {
+        setError(userMessage(cause, "Couldn't update this message. Try again."));
+      }
+    } finally { setBusy(false); }
   };
   return <ChatDropdown anchor={anchor} title={view === "edit" ? "Edit message" : view === "delete" ? "Delete message" : "Message options"} onClose={() => { if (!busy) onClose(); }}>
     {view === "actions" ? <>

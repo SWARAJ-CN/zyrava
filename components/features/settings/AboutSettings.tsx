@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, Info, ShieldCheck } from "lucide-react";
+import { Info } from "lucide-react";
 import packageInfo from "@/package.json";
 import { SettingsSection } from "./SettingsSection";
 
@@ -20,14 +20,9 @@ export function AboutSettings() {
         <dt className="text-muted">Version</dt><dd className="tabular-nums">{packageInfo.version}</dd>
         <dt className="text-muted">Email</dt>
         <dd><a href="mailto:zyrava00@gmail.com" className="break-all text-brand hover:underline">zyrava00@gmail.com</a></dd>
+        <dt className="text-muted">Legal</dt>
+        <dd><Link href="/privacy" className="text-brand hover:underline">Privacy Policy</Link></dd>
       </dl>
-      <Link href="/privacy" className="group mt-5 flex min-h-14 w-full items-center gap-3 rounded-xl border border-separator bg-surface-secondary px-3 text-sm font-semibold text-foreground hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand motion-safe:transition-colors">
-        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-brand">
-          <ShieldCheck size={19} />
-        </span>
-        <span className="flex-1">Privacy Policy</span>
-        <ChevronRight aria-hidden size={17} className="shrink-0 text-muted group-hover:text-brand rtl:rotate-180" />
-      </Link>
       <ZyravaCredit />
     </SettingsSection>
   );

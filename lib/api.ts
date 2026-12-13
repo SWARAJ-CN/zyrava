@@ -21,6 +21,11 @@ export class ApiError extends UserFacingError {
   }
 }
 
+export const scanUnavailableNotice = {
+  title: "We couldn’t complete the safety check.",
+  description: "Your message wasn’t sent. Please try again shortly.",
+};
+
 export const safetyMessages = {
   intimate_request: "Requests for nude or intimate photos or videos aren’t allowed in chat.",
   private_details: "Never ask for or share one-time codes, passwords, PINs or payment details in chat.",
@@ -28,7 +33,7 @@ export const safetyMessages = {
   abuse: "Your message contains inappropriate language. Please edit it before sending.",
   unsafe_code: "Active code and executable markup aren’t allowed in chat.",
   explicit_media: "This upload may contain nudity. Please choose another file.",
-  scan_unavailable: "We couldn’t complete the safety check. Your message wasn’t sent. Please try again shortly.",
+  scan_unavailable: `${scanUnavailableNotice.title} ${scanUnavailableNotice.description}`,
 };
 
 export class ChatSafetyError extends ApiError {

@@ -14,7 +14,7 @@ import {
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ApiError, ChatSafetyError } from "@/lib/api";
+import { ApiError, ChatSafetyError, scanUnavailableNotice } from "@/lib/api";
 import { uploadMedia, discardMedia, fileKind, type ChatFile, type MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
@@ -855,11 +855,15 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         }
         if (upload) upload.controller = undefined;
         updateLocal({ pending: false, failed: true, uploadProgress: undefined });
-        setError(userMessage(cause, "That message did not send."));
+        if (cause instanceof ChatSafetyError && cause.reason === "scan_unavailable") {
+          toast.toast({ ...scanUnavailableNotice, variant: "error", showProgress: true });
+        } else {
+          setError(userMessage(cause, "That message did not send."));
+        }
         return false;
       }
     },
-    [setMessagesFor]
+    [setMessagesFor, toast]
   );
 
   const sendText = useCallback(

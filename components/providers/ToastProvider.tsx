@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Toast, toast as heroToast } from "@heroui/react";
+import { UNSAFE_PortalProvider } from "react-aria";
 import { announce } from "@/lib/announcer";
 import { useI18n } from "./I18nProvider";
 import { localeInfo } from "@/lib/i18n/locales";
@@ -12,6 +13,7 @@ interface ToastInput {
   title: string;
   description?: string;
   variant?: Variant;
+  showProgress?: boolean;
   action?: { label: string; onPress: () => void };
 }
 
@@ -30,6 +32,27 @@ const VARIANT: Record<Variant, "accent" | "success" | "warning" | "danger"> = {
   warning: "warning",
 };
 
+// A native modal makes the rest of the document inert, including body portals.
+function toastContainer() {
+  return document.querySelector<HTMLDialogElement>("dialog.community-dialog[open]") ?? document.body;
+}
+
+function ToastCountdown({ timeout }: { timeout: number }) {
+  const bar = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    // HeroUI pauses its timeout while the tab is hidden.
+    const sync = () => bar.current?.toggleAttribute("data-paused", document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+  return (
+    <span aria-hidden="true" className="toast-countdown">
+      <span ref={bar} style={{ animationDuration: `${timeout}ms` }} />
+    </span>
+  );
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { locale } = useI18n();
   /* A toast carries the shop's own words, written in the language of the
@@ -38,7 +61,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const speech = localeInfo(locale).speech;
 
   const value = useMemo<ToastContextValue>(() => {
-    const show = ({ title, description, variant = "info", action }: ToastInput) => {
+    const show = ({ title, description, variant = "info", action, showProgress }: ToastInput) => {
+      const timeout = action ? 8000 : variant === "error" ? 6000 : 3500;
       const activate = () => { heroToast.close(id); action?.onPress(); };
       const content = action ? (
         <button type="button" onClick={activate} className="block w-full rounded-lg text-start focus-visible:outline-2 focus-visible:outline-accent">
@@ -47,14 +71,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <span className="mt-2 block text-xs font-semibold text-brand">{action.label} →</span>
         </button>
       ) : title;
+      const detail = action ? undefined : description;
       const id = heroToast(content, {
-        description: action ? undefined : description,
+        description: showProgress ? <>{detail}<ToastCountdown timeout={timeout} /></> : detail,
         variant: VARIANT[variant],
-        timeout: action ? 8000 : variant === "error" ? 6000 : 3500,
+        timeout,
       });
       /* The voice says what the toast says, so the reader does not have to
          look at the screen to know something went through. */
-      announce(description ? `${title}. ${description}` : title, { lang: speech });
+      announce(description ? `${title.replace(/\.$/, "")}. ${description}` : title, { lang: speech });
     };
     return {
       toast: show,
@@ -65,13 +90,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={value}>
-      <Toast.Provider
-        placement="top end"
-        className="zyrava-toasts"
-        width="min(22rem, calc(100vw - 2rem))"
-        maxVisibleToasts={2}
-        gap={10}
-      />
+      <UNSAFE_PortalProvider getContainer={toastContainer}>
+        <Toast.Provider
+          placement="top end"
+          className="zyrava-toasts"
+          width="min(22rem, calc(100vw - 2rem))"
+          maxVisibleToasts={2}
+          gap={10}
+        />
+      </UNSAFE_PortalProvider>
       {children}
     </ToastContext.Provider>
   );
