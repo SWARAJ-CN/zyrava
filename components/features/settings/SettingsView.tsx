@@ -10,6 +10,7 @@ import { PersonalisationSettings } from "@/components/features/settings/Personal
 import { PushSettings } from "@/components/features/settings/PushSettings";
 import { ProfileSettings } from "@/components/features/settings/ProfileSettings";
 import { AboutSettings } from "@/components/features/settings/AboutSettings";
+import { DeveloperDetails } from "@/components/features/settings/DeveloperDetails";
 import { SettingsSection } from "@/components/features/settings/SettingsSection";
 import styles from "@/components/features/settings/Settings.module.css";
 import { cn } from "@/lib/cn";
@@ -64,6 +65,7 @@ export function SettingsView() {
             <PersonalisationSettings />
             <PushSettings />
             <AboutSettings />
+            <DeveloperDetails />
           </div>}
       </div>
     </main>

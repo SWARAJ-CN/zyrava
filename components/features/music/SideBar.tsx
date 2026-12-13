@@ -9,6 +9,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
+import { InstagramLink } from "@/components/ui/InstagramLink";
 import { AnimatePresence, motion } from "framer-motion";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -466,21 +467,9 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
           </div>
         )}
         <div className="col-span-full mt-1 flex w-full items-center gap-1 border-t border-dock-line pt-1">
-          <a
-            href="https://www.instagram.com/zyrav_a/"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="@zyrav_a on Instagram (opens in a new tab)"
-            title="@zyrav_a on Instagram"
-            className={socialLinkClass}
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-4 shrink-0">
-              <rect x="3" y="3" width="18" height="18" rx="5" />
-              <circle cx="12" cy="12" r="4" />
-              <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-            </svg>
+          <InstagramLink className={socialLinkClass}>
             {wide && <span>@zyrav_a</span>}
-          </a>
+          </InstagramLink>
           <a
             href="https://www.threads.com/@zyrav_a?xmt=AQG0qoTSH9a48-HPMuBOVlDQBAR36EYFGJWHlod7Pw-W0ls"
             target="_blank"

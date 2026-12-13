@@ -4,6 +4,7 @@ import { userMessage } from "@/lib/user-error";
 import Image from "next/image";
 import { LoggedInDevices } from "./LoggedInDevices";
 import { AboutSettings } from "./AboutSettings";
+import { DeveloperDetails } from "./DeveloperDetails";
 import { SettingsSection } from "./SettingsSection";
 import { PersonalisationSettings } from "./PersonalisationSettings";
 import { PushSettings } from "./PushSettings";
@@ -171,6 +172,7 @@ export function ProfileSettings() {
       <PushSettings />
       <LoggedInDevices />
       <AboutSettings />
+      <DeveloperDetails />
       {(changed || settingsError || settingsSaved || operation === "settings") && <div className={styles.actions}>
         {settingsError && <p role="alert" className="mr-auto text-sm text-danger-soft-foreground">{settingsError}</p>}
         {settingsSaved && <p role="status" className="mr-auto flex items-center gap-2 text-sm text-brand"><Check className="size-4" aria-hidden />Settings saved.</p>}
