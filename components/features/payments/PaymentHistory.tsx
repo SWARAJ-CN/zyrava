@@ -2,6 +2,7 @@
 
 import { userMessage } from "@/lib/user-error";
 import Link from "next/link";
+import { SettingsLink } from "@/components/features/settings/SettingsView";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { durationLabel } from "@/lib/customization";
@@ -107,7 +108,7 @@ export function PaymentHistory() {
         <Link href="/payments" aria-current="page">
           Payments
         </Link>
-        <Link href="/settings">Settings</Link>
+        <SettingsLink>Settings</SettingsLink>
       </nav>
       {notice ? (
         <p role="status" className="customize-notice">

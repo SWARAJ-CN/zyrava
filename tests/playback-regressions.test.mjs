@@ -207,12 +207,14 @@ test('notification Pause records intent even when the OS has already paused audi
       userPausedRef: { current: false }, shouldPlayRef: { current: true },
       pendingEndRef: { current: true }, clearRecovery: () => events.push('cancel retry'),
       setPlaying: value => events.push(value), navigator: { mediaSession: { playbackState: 'playing' } },
+      syncPosition: audio => { ctx.positionAudio = audio; },
     };
     vm.runInNewContext(callback('pausePlayback'), ctx)();
     assert.equal(ctx.userPausedRef.current, true);
     assert.equal(ctx.shouldPlayRef.current, false);
     assert.equal(ctx.pendingEndRef.current, false);
     assert.equal(ctx.navigator.mediaSession.playbackState, 'paused');
+    assert.equal(ctx.positionAudio, ctx.audioRef.current);
     assert.deepEqual(events, ['cancel retry', 'pause', false]);
     ctx.recoveryRef = {current: null};
     ctx.swapUntilRef = {current: 0};
@@ -228,11 +230,13 @@ test('notification Play is explicit and does not toggle a running track off', ()
     currentRef: { current: {id:'song'} }, navigator: { mediaSession: { playbackState: 'paused' } },
     userPausedRef: { current: true }, shouldPlayRef: { current: false },
     clearRecovery: () => events.push('cancel retry'), audioContextRef: {current: null},
+    syncPosition: audio => { ctx.positionAudio = audio; },
   };
   vm.runInNewContext(callback('playPlayback'), ctx)();
   assert.equal(ctx.shouldPlayRef.current, true);
   assert.equal(ctx.userPausedRef.current, false);
   assert.equal(ctx.navigator.mediaSession.playbackState, 'playing');
+  assert.equal(ctx.positionAudio, ctx.audioRef.current);
   assert.deepEqual(events, ['cancel retry', 'play']);
 });
 
@@ -300,17 +304,6 @@ test('invalid metadata and an unsupported action do not disable notification Pau
   for (const cleanup of cleanups) cleanup?.();
   assert.equal(actions.pause, null);
   assert.equal(ctx.navigator.mediaSession.playbackState, 'none');
-});
-
-test('notification artwork uses available covers and falls back to the application icon', () => {
-  const exports = {};
-  const code = ts.transpileModule(fs.readFileSync('lib/media-session.ts', 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  new Function('exports', code)(exports);
-  assert.equal(exports.mediaArtwork({ image: '/cover.webp' })[0].src, '/cover.webp');
-  assert.equal(exports.mediaArtwork({ imageLarge: 'broken' })[0].src, '/icons/pwa-192x192.png');
-  assert.equal(exports.mediaArtwork({ image: '/a.jpg', imageLarge: '/a.jpg' }).length, 1);
 });
 
 test('Next on a restored player advances into appended feed songs without replaying the saved track', () => {

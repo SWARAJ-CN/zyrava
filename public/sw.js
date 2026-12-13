@@ -51,6 +51,16 @@ self.addEventListener("install", (event) => {
   })());
 });
 
+// Retire only the old opt-in player shortcuts when existing PWAs update.
+async function closeLegacyPlayerNotifications() {
+  try {
+    const notices = await self.registration.getNotifications();
+    for (const notice of notices) {
+      if (notice.data?.action === "zyrava:player") notice.close();
+    }
+  } catch { /* Notification permissions must never block a worker update. */ }
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -60,7 +70,7 @@ self.addEventListener("activate", (event) => {
           keys.filter((key) => (key.startsWith("zyrava-shell-") || key.startsWith("zyrava-assets-")) && (development || (key !== SHELL && key !== ASSETS))).map((key) => caches.delete(key))
         )
       )
-      .then(() => self.clients.claim())
+      .then(() => Promise.all([self.clients.claim(), closeLegacyPlayerNotifications()]))
   );
 });
 
@@ -112,51 +122,8 @@ self.addEventListener("push", (event) => {
   }));
 });
 
-// A user-enabled, silent shortcut alongside Chrome's native transport.
-// Address only the requesting tab, even when another Zyrava window has focus.
-self.addEventListener("message", (event) => {
-  const { data, source } = event;
-  if (!source?.id || source.type !== "window") return;
-  const tag = "zyrava:player:" + source.id;
-  if (data?.type === "zyrava:player-close") {
-    event.waitUntil(self.registration.getNotifications({ tag }).then(items => items.forEach(item => item.close())));
-    return;
-  }
-  if (data?.type !== "zyrava:player-show") return;
-  const actions = [];
-  if (typeof data.liked === "boolean") {
-    actions.push(data.liked ? { action: "unlike", title: "♥ Liked" } : { action: "like", title: "♡ Like" });
-  }
-  actions.push(data.playing ? { action: "pause", title: "Pause" } : { action: "play", title: "Play" });
-  event.waitUntil(self.registration.showNotification(data.title || "ZYRAVA", {
-    tag, silent: true, renotify: false, requireInteraction: true,
-    body: [data.artist, "ZYRAVA"].filter(Boolean).join(" · "),
-    icon: "/icons/pwa-192x192.png", badge: "/icons/music-badge.png",
-    actions: actions.slice(0, Notification.maxActions),
-    data: { action: "zyrava:player", clientId: source.id, version: data.version },
-  }).catch(() => source.postMessage({ type: "zyrava:player-action", version: data.version, action: "failed" })));
-});
-
-async function playerAction(notification, action) {
-  const { clientId, version } = notification.data;
-  const client = await self.clients.get(clientId);
-  if (!client) { notification.close(); return; }
-  if (!action) { await client.focus(); return; }
-  client.postMessage({ type: "zyrava:player-action", version, action });
-}
-
-self.addEventListener("notificationclose", (event) => {
-  if (event.notification.data?.action === "zyrava:player") {
-    event.waitUntil(playerAction(event.notification, "dismiss"));
-  }
-});
-
 // Online alerts carry only a generic Community action, never a person's data.
 self.addEventListener("notificationclick", (event) => {
-  if (event.notification.data?.action === "zyrava:player") {
-    event.waitUntil(playerAction(event.notification, event.action));
-    return;
-  }
   const community = event.notification.data?.action === "zyrava:open-community";
   event.notification.close();
   event.waitUntil((async () => {

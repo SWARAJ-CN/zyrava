@@ -17,8 +17,8 @@ export default function manifest(): MetadataRoute.Manifest {
     launch_handler: {
       client_mode: ["focus-existing", "auto"],
     },
-    background_color: "#17111c",
-    theme_color: "#17111c",
+    background_color: "#000000",
+    theme_color: "#000000",
     categories: ["music", "entertainment"],
     /* Long-press on the app icon on Android/iOS lands here — the OS lists
        these as the app's own quick actions. */

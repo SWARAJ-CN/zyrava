@@ -15,6 +15,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
+import { canShowArrivalPrompt } from "@/lib/arrival-prompt";
 import { useAuth } from "@/components/providers/AuthProvider";
 
 const PUBLIC_ROUTES = new Set(["/login", "/register", "/privacy"]);
@@ -148,7 +149,7 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
       /* storage off keeps the asking standing */
     }
     const timer = window.setTimeout(() => {
-      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (!canShowArrivalPrompt()) return;
       setReason("browse");
       setLoginOpen(true);
     }, ARRIVE_DELAY);

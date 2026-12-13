@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
 import { readsAsApp, usePwa } from "@/components/providers/PwaProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
+import { canShowArrivalPrompt } from "@/lib/arrival-prompt";
 
 /** The app gets a moment on screen before it asks anything. */
 const ARRIVE_DELAY = 900;
@@ -45,7 +46,7 @@ export function InstallModal() {
       /* storage off keeps the asking standing */
     }
     const timer = window.setTimeout(() => {
-      if (!document.querySelector('dialog[open], [aria-modal="true"]')) setOpen(true);
+      if (canShowArrivalPrompt()) setOpen(true);
     }, ARRIVE_DELAY);
     return () => window.clearTimeout(timer);
   }, [installed]);
@@ -174,7 +175,7 @@ function OpenAppModal() {
     }
     if (dismissed) return;
     const timer = window.setTimeout(() => {
-      if (!document.querySelector('dialog[open], [aria-modal="true"]')) setOpen(true);
+      if (canShowArrivalPrompt()) setOpen(true);
     }, ARRIVE_DELAY + 600);
     return () => window.clearTimeout(timer);
   }, [installed]);

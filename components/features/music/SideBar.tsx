@@ -3,6 +3,7 @@
 import { Switch } from "@heroui/react";
 import Image from "next/image";
 import Link from "next/link";
+import { SettingsLink, openSettingsTab } from "@/components/features/settings/SettingsView";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -74,7 +75,12 @@ function DockIcon({
  * The mobile drawer renders the same column at full width, which keeps both
  * presentations from drifting apart.
  */
-function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean; onSignOut: () => void }) {
+function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
+  wide: boolean;
+  mobile: boolean;
+  onSignOut: () => void;
+  closeDrawer: () => void;
+}) {
   const requestedTab = useSearchParams().get("tab");
   const pathname = usePathname();
   const router = useRouter();
@@ -171,9 +177,8 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
               aria-haspopup={entry.value === "console" ? "dialog" : undefined}
               onClick={() => {
                 if (entry.value === "settings") {
-                  if (!requireAuth("tab")) return;
-                  router.push("/settings");
-                  if (mobile) setMobileNavOpen(false);
+                  if (mobile) closeDrawer();
+                  if (requireAuth("tab")) openSettingsTab();
                   return;
                 }
                 if (entry.value === "chat") {
@@ -341,10 +346,9 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
                 <span aria-hidden className="h-9" />
               ) : authStatus === "authenticated" && user ? (
                 <div className="flex min-w-0 flex-1 items-center">
-                  <Link
-                    href="/settings"
+                  <SettingsLink
+                    onOpen={mobile ? closeDrawer : undefined}
                     aria-label="Open profile settings"
-                    onNavigate={() => { if (mobile) setMobileNavOpen(false); }}
                     className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 transition-colors hover:bg-dock-hover focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <span
@@ -359,7 +363,7 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
                     >
                       {accountName}
                     </span>
-                  </Link>
+                  </SettingsLink>
                   <DockIcon label="Sign out" onClick={onSignOut}>
                     <Icon name="log-out" className="size-4" strokeWidth={1.9} />
                   </DockIcon>
@@ -401,14 +405,13 @@ function DockBody({ wide, mobile, onSignOut }: { wide: boolean; mobile: boolean;
             ) : null}
             {authStatus === "authenticated" && user ? (
               <div className="flex flex-col items-center gap-1">
-                <Link
-                  href="/settings"
+                <SettingsLink
                   aria-label="Open profile settings"
                   title="Open profile settings"
                   className="grid size-9 place-items-center rounded-full bg-accent-soft text-[11px] font-bold uppercase text-brand focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   {user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={72} height={72} className="size-full rounded-full object-cover" /> : accountInitial}
-                </Link>
+                </SettingsLink>
                 <DockIcon label="Sign out" onClick={onSignOut}>
                   <Icon name="log-out" className="size-4" strokeWidth={1.9} />
                 </DockIcon>
@@ -510,13 +513,17 @@ export function SideBar() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { logout } = useAuth();
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const requestLogout = () => {
-    // Release the native drawer's top-layer focus before opening confirmation.
+
+  // Release the native modal immediately before switching views or opening
+  // another dialog so the drawer cannot intercept the next tap.
+  const closeDrawer = () => {
     dialogRef.current?.close();
     setMobileNavOpen(false);
+  };
+  const requestLogout = () => {
+    closeDrawer();
     setLogoutOpen(true);
   };
-
 
   /* The native modal gives Escape, focus trapping and the backdrop for free;
    * only the panel is styled — and it slides, so the drawer leaves the way it
@@ -581,7 +588,7 @@ export function SideBar() {
         {/* The body cross-fades over the width spring (class re-triggered by
             the effect below), so the rail reads as one body easing wide. */}
         <div ref={morphRef} className="dock-morph">
-          <DockBody wide={sidebarWide} mobile={false} onSignOut={requestLogout} />
+          <DockBody wide={sidebarWide} mobile={false} onSignOut={requestLogout} closeDrawer={closeDrawer} />
         </div>
       </aside>
 
@@ -605,7 +612,7 @@ export function SideBar() {
               style={{ paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
             >
               <div className="winter-sky" aria-hidden="true" />
-              <DockBody wide mobile onSignOut={requestLogout} />
+              <DockBody wide mobile onSignOut={requestLogout} closeDrawer={closeDrawer} />
             </motion.div>
           ) : null}
         </AnimatePresence>

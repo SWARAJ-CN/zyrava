@@ -7,6 +7,7 @@ import "./christmas.css";
 import { InlineScript } from "@/components/InlineScript";
 import { VisitBeacon } from "@/components/VisitBeacon";
 import { CustomizationProvider } from "@/components/providers/CustomizationProvider";
+import { SettingsTab } from "@/components/features/settings/SettingsView";
 import { AppChrome } from "@/components/AppChrome";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { AuthProvider } from "@/components/providers/AuthProvider";
@@ -74,7 +75,7 @@ export const metadata: Metadata = {
   icons: {
     // app/icon.png is served, but the manual <head> below stops Next from
     // linking it on its own, so the href is declared here.
-    icon: "/icon.png",
+    icon: "/icon.png?v=2",
     apple: "/icons/apple-icon.png",
   },
   // iOS has no beforeinstallprompt: this is what turns Add to Home Screen into
@@ -92,7 +93,7 @@ export const metadata: Metadata = {
      * to a stretched picture.
      */
     startupImage: APPLE_SPLASH.map(([pixels, css, scale]) => ({
-      url: `/splash/startup-${pixels[0]}x${pixels[1]}.png`,
+      url: `/splash/startup-${pixels[0]}x${pixels[1]}.png?v=2`,
       media:
         `(device-width: ${css[0]}px) and (device-height: ${css[1]}px) ` +
         `and (-webkit-device-pixel-ratio: ${scale}) and (orientation: portrait)`,
@@ -106,6 +107,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   colorScheme: "light dark",
   themeColor: [
+    { media: "(display-mode: fullscreen), (display-mode: standalone)", color: "#000000" },
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
     { media: "(prefers-color-scheme: dark)", color: "#17111c" },
   ],
@@ -167,7 +169,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                             <LibraryProvider>
                               <PlaybackSessionGuard />
                               <AppChrome />
-                              <AuthGate>{children}</AuthGate>
+                              <AuthGate>
+                                <SettingsTab>{children}</SettingsTab>
+                              </AuthGate>
                             </LibraryProvider>
                           </MusicPlayerProvider>
                         </OfflineProvider>

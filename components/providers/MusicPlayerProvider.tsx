@@ -243,8 +243,6 @@ interface MusicPlayerValue {
   /** Registers the handler asked for more tracks when a queue runs out. */
   setQueueEnd: (handler: (() => boolean) | null) => void;
   togglePlay: () => void;
-  playPlayback: () => void;
-  pausePlayback: () => void;
   stepTrack: (direction: 1 | -1) => void;
   seek: (seconds: number) => void;
   setVolume: (value: number) => void;
@@ -1843,6 +1841,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const restored = restoredPositionRef.current;
     setProgress(restored?.id === current.id ? restored.position : 0);
     setDuration(current.duration || 0);
+    syncPosition(null);
     setPlayerError(null);
     streamFailuresRef.current = 0;
     currentRef.current = current;
@@ -2135,7 +2134,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const time = event.currentTarget.currentTime;
     // OS transport and accounting keep running while hidden; React's entire
     // player UI does not need to render every decoder tick in the background.
-    if (!document.hidden || window.documentPictureInPicture?.window) setProgress(time);
+    if (!document.hidden) setProgress(time);
     syncPosition(event.currentTarget);
     const last = lastTickRef.current;
     tastePositionRef.current = time;
@@ -2195,7 +2194,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     clearRecovery();
     audioRef.current?.pause();
     setPlaying(false);
-    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
+    syncPosition(audioRef.current);
   }, [clearRecovery]);
 
   const playPlayback = useCallback(() => {
@@ -2210,7 +2210,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     const started = audio.play();
-    if (!audio.paused && navigator.mediaSession) navigator.mediaSession.playbackState = "playing";
+    if (!audio.paused && navigator.mediaSession) {
+      navigator.mediaSession.playbackState = "playing";
+      syncPosition(audio);
+    }
     started.catch(() => {
       if (!audio.paused || userPausedRef.current || audio !== audioRef.current) return;
       if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
@@ -2678,9 +2681,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       const track = new MediaMetadata({ ...metadata, artwork });
       navigator.mediaSession.metadata = track;
       if (artwork[0].src !== appIcon) {
-        void brandedCover(artwork[0].src).then(cover => {
-          if (navigator.mediaSession.metadata === track) track.artwork = [cover, ...artwork];
-        }).catch(() => { /* The original cover remains available. */ });
+        void brandedCover(artwork).then(cover => {
+          // A slow cover must never replace a newer song on the lock screen.
+          if (navigator.mediaSession.metadata === track) track.artwork = [cover];
+        }).catch(() => { /* Chrome can still display the original artwork. */ });
       }
     } catch {
       // A malformed URL must not leave the previous song on the lock screen.
@@ -2833,8 +2837,6 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       appendQueue,
       setQueueEnd,
       togglePlay,
-      playPlayback,
-      pausePlayback,
       stepTrack,
       seek,
       setVolume,
@@ -2911,8 +2913,6 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       appendQueue,
       setQueueEnd,
       togglePlay,
-      playPlayback,
-      pausePlayback,
       stepTrack,
       seek,
       setVolume,
@@ -2976,6 +2976,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         ref={audioRef}
         preload="auto"
         onPlay={handlePlay}
+        onDurationChange={event => syncPosition(event.currentTarget)}
         onRateChange={event => syncPosition(event.currentTarget)}
         onSeeked={event => syncPosition(event.currentTarget)}
         onPlaying={() => { if (current) clearStreamFailure(current.id); }}

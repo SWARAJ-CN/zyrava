@@ -1,6 +1,7 @@
 import type { Song } from "./saavn";
+import { allowedShareArtwork } from "./song-share";
 
-export const appIcon = "/icons/pwa-192x192.png";
+export const appIcon = "/icons/zyrava-mark.png";
 
 export function mediaArtwork(song: Song): MediaImage[] {
   const covers: MediaImage[] = [];
@@ -10,8 +11,7 @@ export function mediaArtwork(song: Song): MediaImage[] {
     covers.push({ src });
   }
   return covers.length ? covers : [
-    { src: appIcon, sizes: "192x192", type: "image/png" },
-    { src: "/icons/pwa-512x512.png", sizes: "512x512", type: "image/png" },
+    { src: appIcon, sizes: "512x512", type: "image/png" },
   ];
 }
 
@@ -19,7 +19,7 @@ export function syncPosition(audio: HTMLAudioElement | null) {
   const session = navigator.mediaSession;
   if (!session?.setPositionState) return;
   try {
-    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) {
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0 || !Number.isFinite(audio.currentTime)) {
       session.setPositionState();
       return;
     }
@@ -31,24 +31,40 @@ export function syncPosition(audio: HTMLAudioElement | null) {
   } catch { /* Some browsers only support the basic playback actions. */ }
 }
 
-// The system owns the small browser badge. Put ZYRAVA on the cover itself
-// when the image host permits drawing it. Keep the original for other hosts.
-export async function brandedCover(src: string): Promise<MediaImage> {
-  const cover = new Image();
-  cover.crossOrigin = "anonymous";
-  cover.src = src;
-  const mark = new Image();
-  mark.src = appIcon;
-  await Promise.all([cover.decode(), mark.decode()]);
+async function loadImage(src: string) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = src;
+  await image.decode();
+  return image;
+}
+
+async function loadCover(artwork: MediaImage[]) {
+  for (const { src } of artwork) {
+    try {
+      return await loadImage(src);
+    } catch {
+      // Some catalogue hosts allow display but deny canvas access. Reuse the
+      // restricted artwork endpoint before trying the smaller cover.
+      if (allowedShareArtwork(src)) {
+        try { return await loadImage("/api/music/share-artwork?url=" + encodeURIComponent(src)); }
+        catch { /* Try the next available resolution. */ }
+      }
+    }
+  }
+  throw new Error("Cover unavailable");
+}
+
+// Chrome owns the small browser badge. Supply one square album cover with the
+// app icon inset so Chrome can use the same image at different display sizes.
+export async function brandedCover(artwork: MediaImage[]): Promise<MediaImage> {
+  const [cover, mark] = await Promise.all([loadCover(artwork), loadImage(appIcon)]);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 512;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("No canvas");
   const side = Math.min(cover.naturalWidth, cover.naturalHeight);
   ctx.drawImage(cover, (cover.naturalWidth - side) / 2, (cover.naturalHeight - side) / 2, side, side, 0, 0, 512, 512);
-  ctx.beginPath();
-  ctx.roundRect(394, 394, 94, 94, 25);
-  ctx.clip();
-  ctx.drawImage(mark, 394, 394, 94, 94);
+  ctx.drawImage(mark, 360, 360, 100, 100);
   return { src: canvas.toDataURL("image/jpeg", 0.9), sizes: "512x512", type: "image/jpeg" };
 }
