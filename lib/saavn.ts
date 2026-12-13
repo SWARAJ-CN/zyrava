@@ -34,6 +34,8 @@ export interface Song {
   artist: string;
   album: string;
   year: string;
+  releaseDate?: string;
+  playCount?: number;
   language: string;
   /** Duration in seconds. */
   duration: number;
@@ -151,6 +153,16 @@ function artistNames(value: unknown): string {
   return names.slice(0, 3).join(", ");
 }
 
+function releaseInfo(raw: CatalogueRow, more: CatalogueRow = {}) {
+  const date = clean(raw.releaseDate ?? raw.release_date ?? more.release_date).slice(0, 10);
+  const plays = Number(raw.playCount ?? raw.play_count ?? more.play_count);
+  return {
+    year: String(raw.year ?? "").trim(),
+    releaseDate: /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) ? date : undefined,
+    playCount: Number.isSafeInteger(plays) && plays >= 0 ? plays : undefined,
+  };
+}
+
 function toSong(raw: Record<string, unknown>): Song | null {
   const id = clean(raw.id) || clean(raw.song_id);
   if (!id) return null;
@@ -189,7 +201,7 @@ function toSong(raw: Record<string, unknown>): Song | null {
     title: clean(raw.name) || clean(raw.song_name) || "Untitled",
     artist: artist || "Various artists",
     album: albumRaw,
-    year: clean(raw.year) || "",
+    ...releaseInfo(raw),
     language: clean(raw.language) || clean(raw.song_language),
     duration,
     image: imageUrl(raw.image ?? raw.song_image) || clean(raw.song_image),
@@ -306,7 +318,11 @@ export async function getPlaylistDetail(id: string): Promise<PlaylistDetail | nu
   return getPlaylistDetailDirect(id);
 }
 
-/** One `api.php` call, or null when the web API does not answer. */async function directApi<T>(params: Record<string, string>): Promise<T | null> {
+/** One `api.php` call, or null when the web API does not answer. */
+async function directApi<T>(
+  params: Record<string, string>,
+  options: { languages?: string; timeoutMs?: number } = {},
+): Promise<T | null> {
   const url = new URL("https://www.jiosaavn.com/api.php");
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   url.searchParams.set("_format", "json");
@@ -315,9 +331,12 @@ export async function getPlaylistDetail(id: string): Promise<PlaylistDetail | nu
   url.searchParams.set("ctx", "web6dot0");
 
   const response = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": JIOSAAVN_USER_AGENT },
+    headers: {
+      Accept: "application/json", "User-Agent": JIOSAAVN_USER_AGENT,
+      ...(options.languages ? { Cookie: "L=" + options.languages } : {}),
+    },
     cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
   }).catch(() => null);
 
   if (!response?.ok) return null;
@@ -366,7 +385,7 @@ function toDirectSong(raw: Record<string, unknown>): Song | null {
     title: clean(raw.title) || "Untitled",
     artist: artist || "Various artists",
     album: clean(more.album),
-    year: clean(raw.year),
+    ...releaseInfo(raw, more),
     language: clean(raw.language),
     duration,
     image,
@@ -376,6 +395,22 @@ function toDirectSong(raw: Record<string, unknown>): Song | null {
     pageUrl: clean(raw.perma_url),
   };
   return song.id ? song : null;
+}
+
+/** Scope the editorial feed to a regional language, or request all of
+ * them for Mix. Only singles have playable song metadata. */
+export async function getMixHighlights(language?: string) {
+  const data = await directApi<{ new_trending?: CatalogueRow[]; new_albums?: CatalogueRow[] }>(
+    { __call: "webapi.getLaunchData" },
+    {
+      languages: language?.toLowerCase() ?? "hindi,english,tamil,telugu,punjabi,marathi,gujarati,bengali,kannada,bhojpuri,malayalam,sanskrit,haryanvi,rajasthani,odia,assamese",
+      timeoutMs: 4000,
+    },
+  );
+  const singles = (rows?: CatalogueRow[]) => Array.isArray(rows)
+    ? rows.filter(row => row?.type === "song").map(toDirectSong).filter((song): song is Song => !!song)
+    : [];
+  return { trending: singles(data?.new_trending), releases: singles(data?.new_albums) };
 }
 
 /** Editorial artwork is occasionally an error page instead of a URL. */
@@ -705,14 +740,14 @@ async function searchSongsOn(
 
   if (!response.ok || !payload) {
     throw new MusicApiError(
-      clean(payload?.message as string) || "The music service returned an error.",
-      response.status
+      "Couldn’t load tracks. Please try again.",
+      response.status === 429 ? 429 : 502
     );
   }
 
   const failed = payload.status?.toUpperCase?.() === "FAILED" || payload.success === false;
   if (failed) {
-    throw new MusicApiError(clean(payload.message) || "The search failed upstream.", 502);
+    throw new MusicApiError("Couldn’t load tracks. Please try again.", 502);
   }
 
   if (Array.isArray(payload.data)) {

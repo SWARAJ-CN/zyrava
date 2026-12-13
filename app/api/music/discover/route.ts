@@ -18,6 +18,6 @@ export async function GET(request: Request) {
     return Response.json(data, { headers: { "Cache-Control": id === null ? "public, s-maxage=600, stale-while-revalidate=300" : "no-store" } });
   } catch (cause) {
     const error = cause instanceof MusicApiError ? cause : new MusicApiError("Could not load the catalogue.", 502);
-    return Response.json({ error: error.message }, { status: error.status });
+    return Response.json({ error: "Couldn’t load music. Please try again." }, { status: error.status === 429 ? 429 : 502 });
   }
 }

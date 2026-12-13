@@ -1,11 +1,5 @@
 import type { Song } from "@/lib/saavn";
 
-/**
- * The "why am I listening" filter — a row of vibes under the header. Picking
- * one (or several) re-tunes the catalogue queries; the page then ranks the
- * pooled results so the vibe-fitting songs lead and the list never runs
- * empty while something scrollable exists.
- */
 export interface Vibe {
   /** Value used in state / keys. */
   value: string;
@@ -48,10 +42,13 @@ export const VIBES: Vibe[] = [
   {
     value: "devotional",
     label: "Devotional",
-    queries: ["devotional bhajan", "bhakti songs", "aarti mantra"],
+    queries: ["devotional songs", "devotional bhajan", "bhakti songs"],
     match: [
       "bhajan", "aarti", "mantra", "devi", "krishna", "rama", "shiva", "ganesh",
-      "temple", "sloka", "devotional", "bakthi", "bhakti", "suprabhatham", "hare",
+      "temple", "sloka", "devotional", "bakthi", "bhakti", "bhakthi", "suprabhatham",
+      "ayyappa", "sabarimala", "guruvayur", "saranam", "sharanam", "stotram", "stothram",
+      "prayer", "worship", "hymn", "gospel", "jesus", "yeshu", "allah", "nasheed",
+      "ഭക്തി", "അയ്യപ്പ", "ഗുരുവായൂർ", "കൃഷ്ണ", "പ്രാർത്ഥന", "യേശു", "ശരണം",
     ],
   },
   {
@@ -122,20 +119,39 @@ export const VIBES: Vibe[] = [
   },
 ];
 
-/**
- * True when a song's words carry any of the vibe markers — the primary score
- * input that pushes matching songs to the top of the page.
- */
-export function matchesVibe(song: Song, vibe: Vibe): boolean {
-  const text = `${song.title} ${song.artist} ${song.album} ${song.language}`.toLowerCase();
-  return vibe.match.some((keyword) => text.includes(keyword));
+const languageAliases = new Map([
+  ["ml", "malayalam"], ["mal", "malayalam"], ["മലയാളം", "malayalam"],
+  ["k-pop", "korean"], ["oriya", "odia"],
+]);
+
+export function languageKey(label: string): string {
+  const key = label.normalize("NFKC").trim().toLowerCase();
+  return languageAliases.get(key) ?? key;
 }
 
-/**
- * True when a song's metadata language names one of the selected regions —
- * the second score input that keeps the mix anchored to the right languages.
- */
-export function matchesRegions(song: Song, regionLabels: string[]): boolean {
-  const language = song.language.toLowerCase();
-  return regionLabels.some((label) => language.includes(label.toLowerCase()));
+/** Spend the query budget on different languages before trying a second phrase. */
+export function vibeQueries(vibe: Vibe, labels: string[], batch: number): string[] {
+  if (labels.includes("Mix")) return vibe.queries;
+  const languages = [...new Set(labels.map(languageKey))];
+  const limit = 6;
+  const start = languages.length > limit ? (batch * limit) % languages.length : 0;
+  const queries: string[] = [];
+  for (const phrase of vibe.queries.slice(0, 2)) {
+    for (let i = 0; i < languages.length; i++) {
+      const language = languages[(start + i) % languages.length];
+      queries.push(`${language} ${phrase}`);
+      if (queries.length === limit) return queries;
+    }
+  }
+  return queries;
+}
+
+export function matchesVibe(song: Song, vibe: Vibe): boolean {
+  // A singer's name (e.g. Krishna) is not evidence that a track is devotional.
+  if (vibe.value === "devotional") {
+    const words = `${song.title} ${song.album}`.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{M}]+/u);
+    return words.some(word => vibe.match.some(keyword => word.startsWith(keyword)));
+  }
+  const text = `${song.title} ${song.artist} ${song.album}`.toLowerCase();
+  return vibe.match.some((keyword) => text.includes(keyword));
 }

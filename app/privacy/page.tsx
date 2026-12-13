@@ -21,6 +21,10 @@ const sections = [
     text: "Zyrava stores chat requests, messages and attachments so the people you chat with can receive them. A service provider stores the files you upload so recipients can open them. When you send feedback, the Zyrava team can see your rating and message along with your name and email. If you turn on notifications, we save a delivery address for your device and use a service provider to send alerts to it.",
   },
   {
+    title: "Chat safety",
+    text: "Before delivery, our server checks submitted messages, edits and chat uploads, including view-once files. It checks link domains against a threat list and may analyze images, sampled video frames, visible text, QR codes and speech. Automated checks can make mistakes. For blocked content, admins can review the sender, conversation reference, reason and time. Reports expire after 30 days and exclude message text, links, files and transcripts.",
+  },
+  {
     title: "Visits and service providers",
     text: "To understand how listeners find Zyrava, we record the full address of the page you visit and, when available, the site that sent you there. We also record details about your browser and internet connection and use a code saved on your device to recognise repeat visits. We count views of announcements in your feed. Service providers help us run the app, play music and display maps and media. They receive the requests needed to show the content you open. If you make a payment, a payment provider handles it and Zyrava keeps the payment reference, amount and status.",
   },

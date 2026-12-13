@@ -2,7 +2,10 @@
 
 import { apiFetch } from "./api";
 
-export const workerUrl = process.env.NODE_ENV === "production" ? "/sw.js" : "/sw.js?dev";
+export function registerWorker() {
+  const url = process.env.NODE_ENV === "production" ? "/sw.js" : "/sw.js?dev";
+  return navigator.serviceWorker.register(url, { scope: "/", updateViaCache: "none" });
+}
 let publicKeyRequest: Promise<{ publicKey: string }> | undefined;
 const disabledKey = "zyrava:push-disabled";
 const ownerKey = "zyrava:push-owner";
@@ -29,7 +32,7 @@ export async function syncDevice(userId: string | undefined, stillCurrent: () =>
   });
   const { publicKey } = await publicKeyRequest;
   const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-  if (!await navigator.serviceWorker.getRegistration("/")) await navigator.serviceWorker.register(workerUrl, { scope: "/" });
+  if (!await navigator.serviceWorker.getRegistration("/")) await registerWorker();
   const registration = await navigator.serviceWorker.ready;
   if (!stillCurrent() || pushDisabled()) return false;
   let sub = await registration.pushManager.getSubscription();

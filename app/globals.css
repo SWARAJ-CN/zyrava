@@ -1285,6 +1285,51 @@ button[type="button"] {
   .home-search-panel { animation: chat-result-appear 180ms ease-out backwards 80ms; }
 }
 
+/* Keep a single pager after the list on touch devices and small screens. */
+@media (width > 64rem) and (not (pointer: coarse)) {
+  .feed-layout:has(.feed-pagination) {
+    display: grid;
+    grid-template-columns: fit-content(28%) minmax(0, 1fr) max-content;
+    align-items: center;
+    column-gap: 12px;
+  }
+  .feed-layout:has(.feed-pagination) .feed-toolbar { display: contents; }
+  .feed-layout:has(.feed-pagination):has(.region-toggle) {
+    grid-template-columns: fit-content(32%) minmax(0, 1fr) max-content;
+  }
+  .feed-pagination {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    margin-top: 0;
+  }
+  .feed-body { grid-column: 1 / -1; }
+
+  /* The dock and Now Playing can both be open on a desktop. */
+  @container (width < 59rem) {
+    .feed-heading:has(.region-toggle) h2 { font-size: 1.125rem; }
+    .region-toggle { padding-inline: 10px; }
+    .feed-layout:has(.feed-pagination) .feed-actions > button {
+      justify-content: center;
+      min-width: 40px;
+      padding-inline: 8px;
+    }
+    .feed-layout:has(.feed-pagination) .feed-action-label { @apply sr-only; }
+    .feed-layout:has(.feed-pagination) .feed-actions [role="group"] button { padding-inline: 6px; }
+  }
+  @container (width < 46rem) {
+    .feed-layout:has(.feed-pagination) { column-gap: 6px; }
+    .feed-layout:has(.feed-pagination) .feed-heading:has(.region-toggle) {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+    .feed-toolbar h2 { font-size: 1.125rem; }
+    .feed-actions { gap: 4px; }
+    .feed-pagination button { font-size: .8125rem; }
+  }
+}
+
 .home-section-nav {
   width: fit-content;
   max-width: 100%;

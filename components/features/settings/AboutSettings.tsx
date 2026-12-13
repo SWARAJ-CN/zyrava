@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronRight, Info, ShieldCheck } from "lucide-react";
-import { version } from "@/package.json";
+import packageInfo from "@/package.json";
 import { SettingsSection } from "./SettingsSection";
 
 export function ZyravaCredit() {
@@ -17,7 +17,7 @@ export function AboutSettings() {
     <SettingsSection title="About" icon={Info}>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-5 gap-y-3 text-sm">
         <dt className="text-muted">App name</dt><dd className="font-semibold">Zyrava</dd>
-        <dt className="text-muted">Version</dt><dd className="tabular-nums">{version}</dd>
+        <dt className="text-muted">Version</dt><dd className="tabular-nums">{packageInfo.version}</dd>
         <dt className="text-muted">Email</dt>
         <dd><a href="mailto:zyrava00@gmail.com" className="break-all text-brand hover:underline">zyrava00@gmail.com</a></dd>
       </dl>

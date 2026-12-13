@@ -8,7 +8,7 @@ import { PersonalDedication } from "@/components/PersonalDedication";
 import { Pagination, SegmentedControl } from "@/components/ui/Controls";
 import { Card, CardContent } from "@/components/ui/Card";
 import { useRegionalFeed } from "@/components/features/music/useRegionalFeed";
-import { AudioLines, Download, Heart, ListMusic, LoaderCircle, MapPin, Music2, Podcast, Radio, Users } from "lucide-react";
+import { AudioLines, Download, Heart, ListMusic, LoaderCircle, MapPin, MapPinCheck, Music2, Podcast, Radio, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Notice } from "@/components/ui/Feedback";
 import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
@@ -33,16 +33,17 @@ import { QuickAccess, type Shortcut } from "@/components/features/music/QuickAcc
 import { LinkSearch, type MatchedLink } from "@/components/features/music/LinkSearch";
 import { PlaylistStrip } from "@/components/features/music/PlaylistStrip";
 import { AnimatePresence, motion } from "framer-motion";
-import { VIBES } from "@/components/features/music/filters";
+import { VIBES, vibeQueries } from "@/components/features/music/filters";
 import { REGIONS, addCatalogueLanguages } from "@/components/features/music/regions";
 import { availableForDiscovery } from "@/lib/stream-recovery";
 import { selectDiscoveryTracks } from "@/lib/discovery-feed";
+import { createFeedPager, type FeedPage } from "@/lib/feed-pagination";
 import { rankSongs } from "@/lib/recommend";
-import { mixFeedPools, pickFreshTrending, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
+import { mixCandidates, mixFeedPools, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { cn } from "@/lib/cn";
-import { dedupeSongs, songFingerprint, type Song } from "@/lib/saavn";
+import { dedupeSongs, type Song } from "@/lib/saavn";
 
 const PAGE_SIZE = 10;
 /** How far into a query the browse feed may open. Every visit draws its own
@@ -77,14 +78,8 @@ const HOME_TABS = [
 
 type HomeTab = (typeof HOME_TABS)[number]["value"];
 
-interface Library {
-  /** The region label|attempt combo this chunk belongs to. */
-  termKey: string;
-  songs: Song[];
-  total: number;
-  /** True when a batch produced nothing new — pagination is pointless then. */
-  drained: boolean;
-}
+type Library = FeedPage & { termKey: string };
+type FeedSession = { key: string; getPage: ReturnType<typeof createFeedPager> };
 
 type PagePayload = { songs?: Song[]; total?: number };
 type PageResult = PagePayload | { error: string } | null;
@@ -142,7 +137,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   const [regionalBatch, setRegionalBatch] = useState(0);
   const batch = area ? regionalBatch : browseBatch;
   const setBatch = area ? setRegionalBatch : setBrowseBatch;
-  /** Bumped by "Retry" to force a refetch without changing the query. */
+  const [retry, setRetry] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<ViewMode>(DEFAULT_VIEW);
   const { isGuest, requireAuth } = useGuestLock();
@@ -203,8 +198,9 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   const [library, setLibrary] = useState<Library>({
     termKey: "",
     songs: [],
-    total: 0,
-    drained: false,
+    batch: 0,
+    offset: 0,
+    pageCount: 1,
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -293,12 +289,12 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   /** Signature of the whole filter selection — any change is a new library. */
   const filterKey = area ? "nearby:" + (area.state || area.country) : `${selectedLangs.join(">")}|${selectedVibes.join(">")}`;
 
-  const requestKey = `${term}|${filterKey}|${batch}|${attempt}|${feedOffset}`;
   const termKey = `${term}|${filterKey}|${attempt}|${feedOffset}`;
+  const requestKey = `${termKey}|${batch}|${retry}`;
   const [loadedKey, setLoadedKey] = useState("");
   const fetching = loadedKey !== requestKey;
 
-  const requestRef = useRef(0);
+  const feeds = useRef<{ browse?: FeedSession; regional?: FeedSession }>({});
 
   /**
    * Page chaining: playback started from this list walks the numbered pages
@@ -316,6 +312,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   /** Toggles a language chip — any change resets the page counter. */
   const toggleLang = (label: string) => {
     regional.turnOff();
+    if (isRegion) setTerm(regions[0].label);
+    setFeedOffset(0);
     setBrowseBatch(0);
     pendingRegion.current = null;
     setSelectedLangs((prev) =>
@@ -330,6 +328,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   /** Toggles a vibe chip — same reset, new query shape. */
   const toggleVibe = (value: string) => {
     regional.turnOff();
+    setFeedOffset(0);
     setBrowseBatch(0);
     pendingRegion.current = null;
     setSelectedVibes((prev) =>
@@ -340,6 +339,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   /** Clears every filter chip in one tap. */
   const clearFilters = () => {
     regional.turnOff();
+    pendingRegion.current = null;
+    if (isRegion) setTerm(regions[0].label);
     setBrowseBatch(0);
     setSelectedLangs([]);
     setSelectedVibes([]);
@@ -361,6 +362,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   const pendingRegion = useRef<string | null>(null);
   const toggleRegionalFeed = () => {
     pendingRegion.current = null;
+    if (!area && !regional.locating) feeds.current.regional = undefined;
     setRegionalBatch(0);
     setError(null);
     regional.toggle();
@@ -465,74 +467,13 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   }, [regions]);
 
   useEffect(() => {
-    const requestId = requestRef.current + 1;
-    requestRef.current = requestId;
-
     const controller = new AbortController();
-    if (area) {
-      const params = new URLSearchParams({ country: area.country, page: String(batch + 1) });
-      if (area.state) params.set("state", area.state);
-      void fetch("/api/music/regional?" + params, { signal: controller.signal }).then(async response => {
-        if (!response.ok) throw new Error("Regional tracks are temporarily unavailable.");
-        const data: PagePayload = await response.json();
-        if (controller.signal.aborted) return;
-        const available = (data.songs ?? []).filter(availableForDiscovery);
-        setLibrary({ termKey, songs: available, total: data.total ?? 0, drained: !available.length });
-        setError(null);
-        setLoadedKey(requestKey);
-      }).catch((reason: Error) => {
-        if (controller.signal.aborted) return;
-        setError(reason.message);
-        setLoadedKey(requestKey);
-      });
-      return () => controller.abort();
-    }
-
-    // Combos, cheapest meaningful set per selection:
-    // · vibes: several angles per vibe — one rooted in the first language
-    //   (e.g. "malayalam bus travel songs"), one open ("bus travel songs"),
-    //   plus all other selected languages rooted — the pool gets ample
-    //   candidates even for languages whose titles rarely carry vibe words;
-    // · no vibes: the region's own queries as before.
-    const combos: Array<{ query: string; page: number }> = [];
-    if (freeText) {
-      // Preserve exact search intent; browsing moods must not rewrite a song title.
-      combos.push({ query: freeText, page: firstPage + batch });
-    } else {
-      for (const activeRegion of activeRegions) {
-        if (activeVibes.length) continue;
-        if (activeRegion.label === "Mix") {
-          // Rotate through every catalogue before requesting deeper pages.
-          const start = batch * MIX_POOLS_PER_PAGE;
-          for (let slot = 0; slot < Math.min(MIX_POOLS_PER_PAGE, mixQueries.length); slot++) {
-            const position = start + slot;
-            const query = mixQueries[(feedOffset + position) % mixQueries.length];
-            combos.push({ query, page: 1 + Math.floor(position / mixQueries.length) });
-          }
-        } else {
-          for (const query of activeRegion.queries) {
-            combos.push({ query, page: firstPage + batch });
-          }
-        }
-      }
-      if (activeVibes.length) {
-        for (const vibe of activeVibes) {
-          // Rooted in the first selected language first, then an open angle,
-          // then the remaining languages rooted — all one page deep each.
-          const angles: string[] = activeRegions.some((region) => region.label === "Mix")
-            ? vibe.queries
-            : [
-                `${activeRegions[0].label.toLowerCase()} ${vibe.queries[0]}`,
-                vibe.queries[1] ?? vibe.queries[0],
-                ...activeRegions
-                  .slice(1)
-                  .map((candidate) => `${candidate.label.toLowerCase()} ${vibe.queries[0]}`),
-              ];
-          for (const query of angles.slice(0, 6)) {
-            combos.push({ query, page: firstPage + batch });
-          }
-        }
-      }
+    const { signal } = controller;
+    // Toggling nearby tracks preserves the current browse page and its cursor.
+    const mode = area ? "regional" : "browse";
+    let feed = feeds.current[mode];
+    if (feed?.key !== termKey) {
+      feed = feeds.current[mode] = { key: termKey, getPage: createFeedPager(pageSize) };
     }
 
     const fetchPage = (query: string, page: number): Promise<PageResult> => {
@@ -542,87 +483,122 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
         limit: String(PAGE_SIZE),
         mode: freeText ? "search" : "browse",
       });
-      return fetch(`/api/music/search?${params.toString()}`, {
-        signal: controller.signal,
-      })
+      return fetch(`/api/music/search?${params.toString()}`, { signal })
         .then(async (response) => {
           const payload = (await response.json().catch(() => null)) as
             | (PagePayload & { error?: string })
             | null;
-          if (!response.ok) return { error: payload?.error ?? "Search failed." };
-          return payload ?? { error: "Empty response." };
+          if (!response.ok || !payload || payload.error || !Array.isArray(payload.songs)) {
+            return { error: "Search failed." };
+          }
+          return payload;
         })
         .catch((cause: unknown) => {
           if (cause instanceof Error && cause.name === "AbortError") throw cause;
           // One flaky page must not sink the whole batch.
-          return { error: cause instanceof Error ? cause.message : "Search failed." };
+          return { error: "Search failed." };
         });
     };
 
-    const trendingFirst = !freeText && batch === 0 && activeVibes.length === 0 &&
-      activeRegions.some((region) => region.label === "Mix");
-    const trends = trendingFirst ? fetch("/api/music/mix", { signal: controller.signal })
-          .then(async (response) => response.ok ? (await response.json()).songs as Song[] : [])
-          .catch(() => [] as Song[]) : Promise.resolve([] as Song[]);
-    // Keep the discovery pool available if any chart service is unavailable.
-    Promise.all([Promise.all(combos.map(({ query, page }) => fetchPage(query, page))), trends])
-      .then(([responses, trendingSongs]) => {
-        if (requestRef.current !== requestId) return;
+    const readBatch = async (source: number) => {
+      if (area) {
+        const params = new URLSearchParams({ country: area.country, page: String(source + 1) });
+        if (area.state) params.set("state", area.state);
+        const response = await fetch("/api/music/regional?" + params, { signal });
+        if (!response.ok) throw new Error("Regional tracks are temporarily unavailable.");
+        const data: PagePayload = await response.json();
+        return {
+          songs: (data.songs ?? []).filter(availableForDiscovery),
+          remainingPages: Math.max(0, Math.ceil((data.total ?? 0) / pageSize) - source - 1),
+        };
+      }
 
-        /** One deduped list per combo, in combo order for interleaving. */
-        const usableByPosition: Song[][] = combos.map(() => []);
-        const seen = new Set<string>();
-        let failure: string | null = null;
-
-        responses.forEach((response, position) => {
-          if (!response) return;
-          if ("error" in response) {
-            failure ??= response.error;
-            return;
+      const regionLabels = freeText ? selectedLangs : activeRegions.map(region => region.label);
+      const isMix = !freeText && regionLabels.includes("Mix");
+      const combos: Array<{ query: string; page: number }> = [];
+      if (freeText) {
+        // Preserve exact search intent; browsing moods must not rewrite a song title.
+        combos.push({ query: freeText, page: firstPage + source });
+      } else if (activeVibes.length) {
+        for (const vibe of activeVibes) {
+          for (const query of vibeQueries(vibe, regionLabels, source)) {
+            combos.push({ query, page: firstPage + source });
           }
-          const list = usableByPosition[position];
-          for (const song of response.songs ?? []) {
-            const key = songFingerprint(song);
-            if (!seen.has(key)) {
-              seen.add(key);
-              list.push(song);
+        }
+      } else {
+        for (const activeRegion of activeRegions) {
+          if (activeRegion.label === "Mix") {
+            // Rotate through every catalogue before requesting deeper pages.
+            const start = source * MIX_POOLS_PER_PAGE;
+            for (let slot = 0; slot < Math.min(MIX_POOLS_PER_PAGE, mixQueries.length); slot++) {
+              const position = start + slot;
+              const query = mixQueries[(feedOffset + position) % mixQueries.length];
+              combos.push({ query, page: 1 + Math.floor(position / mixQueries.length) });
+            }
+          } else {
+            for (const query of activeRegion.queries) {
+              combos.push({ query, page: firstPage + source });
             }
           }
-        });
-
-        if (freeText) {
-          const tags = usableByPosition.flatMap(pool => pool.map(song => song.language));
-          setRegions(current => addCatalogueLanguages(current, tags));
         }
+      }
 
-        if (!trendingSongs.length && !usableByPosition.some((list) => list.length > 0) && failure) {
-          throw new Error(failure);
-        }
+      const plainMix = isMix && activeVibes.length === 0;
+      const trendingFirst = plainMix && source === 0;
+      const trends = trendingFirst ? fetch("/api/music/mix", { signal })
+        .then(async (response) => response.ok ? (await response.json()).songs as Song[] : [])
+        .catch(() => [] as Song[]) : Promise.resolve([] as Song[]);
+      // Keep the discovery pool available if any chart service is unavailable.
+      const [responses, trendingSongs] = await Promise.all([
+        Promise.all(combos.map(({ query, page }) => fetchPage(query, page))), trends,
+      ]);
+      signal.throwIfAborted();
 
-        // Pool, dedupe, then rank: relevance to the typed phrase first, then
-        // checked vibes, then the language mix. An artist cap spreads the page
-        // across voices so one singer cannot own the whole list.
-        const regionLabels = freeText
-          ? regions.filter((candidate) => selectedLangs.includes(candidate.label)).map(
-              (candidate) => candidate.label
-            )
-          : activeRegions.map((candidate) => candidate.label);
-        const isMix = !freeText && activeRegions.some((region) => region.label === "Mix");
-        const pooled = isMix ? mixFeedPools(usableByPosition) : usableByPosition.flat();
-        const discovery = rankSongs(dedupeSongs(pooled), {
-          query: freeText,
-          vibes: activeVibes,
-          regionLabels: isMix ? [] : regionLabels,
-        });
-        let recent: string[] = [];
-        try { recent = readMixHistory(window.localStorage.getItem(MIX_HISTORY_KEY)); } catch { /* storage unavailable */ }
-        const freshTrends = pickFreshTrending(trendingSongs, recent, pageSize);
-        // Give discovery room even when the editorial charts can fill a whole page.
-        const chartSlots = Math.ceil(pageSize / 2);
-        const candidates = [...freshTrends.slice(0, chartSlots), ...discovery, ...freshTrends.slice(chartSlots)];
-        const selected = freeText ? dedupeSongs(candidates).slice(0, pageSize) : selectDiscoveryTracks(candidates.filter(availableForDiscovery), pageSize, recent);
-        if (!freeText && selected.length) {
+      const usableByPosition = responses.map(response =>
+        response && "songs" in response ? response.songs ?? [] : []
+      );
+
+      if (freeText) {
+        const tags = usableByPosition.flatMap(pool => pool.map(song => song.language));
+        setRegions(current => addCatalogueLanguages(current, tags));
+      }
+
+      const pooled = isMix ? mixFeedPools(usableByPosition) : usableByPosition.flat();
+      const eligible = freeText ? pooled : pooled.filter(availableForDiscovery);
+      let recent: string[] = [];
+      try { recent = readMixHistory(window.localStorage.getItem(MIX_HISTORY_KEY)); } catch { /* storage unavailable */ }
+      const candidates = plainMix
+        ? mixCandidates(eligible, trendingSongs.filter(availableForDiscovery), recent, pageSize)
+        : rankSongs(eligible, { query: freeText, vibes: activeVibes, regionLabels });
+      if (!candidates.length) {
+        const failure = responses.find(response => response !== null && "error" in response);
+        if (failure) throw new Error(failure.error);
+      }
+      const selected = freeText
+        ? dedupeSongs(candidates).slice(0, pageSize)
+        : selectDiscoveryTracks(dedupeSongs(candidates), pageSize, recent);
+      const total = responses.reduce(
+        (sum, response) =>
+          response && "total" in response && typeof response.total === "number"
+            ? Math.max(sum, response.total)
+            : sum,
+        trendingSongs.length ? (firstPage - 1) * pageSize + trendingSongs.length : 0
+      );
+
+      const sourcePages = Math.max(
+        isMix && !activeVibes.length ? Math.ceil(mixQueries.length / MIX_POOLS_PER_PAGE) : 0,
+        Math.min(999, Math.ceil(total / pageSize)) - firstPage + 1,
+      );
+      return { songs: selected, remainingPages: Math.max(0, sourcePages - source - 1) };
+    };
+
+    void feed.getPage(batch, readBatch, signal)
+      .then(page => {
+        if (signal.aborted) return;
+        const selected = page.songs;
+        if (!area && !freeText && selected.length) {
           try {
+            const recent = readMixHistory(window.localStorage.getItem(MIX_HISTORY_KEY));
             const history = [...new Set([...selected.map(song => song.id), ...recent])].slice(0, 30);
             window.localStorage.setItem(MIX_HISTORY_KEY, JSON.stringify(history));
           } catch { /* storage unavailable */ }
@@ -636,46 +612,28 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
           return;
         }
 
-        const total = responses.reduce(
-          (sum, response) =>
-            response && "total" in response && typeof response.total === "number"
-              ? Math.max(sum, response.total)
-              : sum,
-          trendingSongs.length ? (firstPage - 1) * pageSize + trendingSongs.length : 0
-        );
-
-        setLibrary((prev) =>
-          prev.termKey === termKey
-            ? // A page turn replaces the visible ten with the fresh ten;
-              // the old page stays visible until this batch lands.
-              { ...prev, songs: selected, total: total || prev.total }
-            : { termKey, songs: selected, total, drained: selected.length === 0 }
-        );
+        setLibrary({ termKey, ...page });
+        if (page.batch !== batch) setBatch(page.batch);
         setError(null);
         setLoadedKey(requestKey);
       })
       .catch((cause: unknown) => {
-        if (requestRef.current !== requestId) return;
+        if (signal.aborted) return;
         if (cause instanceof Error && cause.name === "AbortError") return;
-        setError(cause instanceof Error ? cause.message : "Search failed.");
+        setError("Couldn’t load tracks. Please try again in a moment.");
         setLoadedKey(requestKey);
       });
 
     return () => controller.abort();
-    // `library` is intentionally not a dependency: merges read-and-write via
-    // the setState updater, and watching it would refetch on every merge.
+    // termKey captures the active query and filters. Background language
+    // discovery must not restart a request in flight.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [termKey, batch]);
+  }, [termKey, batch, retry]);
 
   const songs = useMemo(() => library.termKey === termKey ? library.songs : [], [library, termKey]);
   /** True while the first results for a new query are still on the wire. */
   const listLoading = fetching && songs.length === 0;
-  /** Pages left to walk, counted from wherever this visit opened. */
-  const pageCount = Math.max(
-    !area && !freeText && !activeVibes.length && activeRegions.some(region => region.label === "Mix")
-      ? Math.ceil(mixQueries.length / MIX_POOLS_PER_PAGE) : 1,
-    Math.ceil((library.total - (firstPage - 1) * pageSize) / pageSize)
-  );
+  const pageCount = library.pageCount;
 
   // Restoring the player must not leave it in a one-song loop. Keep the saved
   // song/position intact and queue the visible feed behind it, excluding itself.
@@ -797,7 +755,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     if (!isGuest) {
       chain.current = {
         key: termKey,
-        page: batch,
+        page: library.batch,
         // The queue's opening track, whatever position was pressed — it is the
         // fingerprint that says "this queue is still the run we started".
         firstId: songs[0]?.id ?? "",
@@ -840,7 +798,10 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     if (area) {
       // Paging stays behind the existing guest gate.
       if (!isGuest && pageCount > 1) setRegionalBatch((batch + 1) % pageCount);
-      else setAttempt(value => value + 1);
+      else {
+        feeds.current.regional = undefined;
+        setRetry(value => value + 1);
+      }
       setError(null);
       return;
     }
@@ -942,157 +903,166 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       {!freeText && quickAccess}
 
       <div id="library-list" ref={node => { if (node) scrollToSearchResults(); }}
-        className={cn("mt-6 flex flex-wrap items-center justify-between gap-3", freeText ? "scroll-mt-[calc(5rem+env(safe-area-inset-top))]" : "scroll-mt-4")}>
-        {freeText && <div className="w-full">
+        className="@container mt-6 scroll-mt-[calc(5rem+env(safe-area-inset-top))]">
+        {freeText && <div className="mb-3 w-full">
           <button type="button" onClick={backToHome}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-separator bg-surface px-3.5 text-sm font-semibold hover:bg-surface-secondary">
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-separator bg-surface px-3 text-sm font-semibold hover:bg-surface-secondary">
             <Icon name="chevron-left" aria-hidden className="size-4" />Back to home
           </button>
         </div>}
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 tabIndex={-1} className="min-w-0 break-words text-base font-bold tracking-tight text-foreground md:text-2xl">
-            {freeText ? `Results for “${resultTitle}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
-          </h2>
-          {(libraryTitle === "Mix" || area || regional.locating) && <button
-            type="button" aria-label="Regional tracks" aria-pressed={!!area || regional.locating}
-            title={area ? "Turn off regional tracks" : regional.locating ? "Cancel location lookup" : "Show tracks for my region"}
-            onClick={toggleRegionalFeed}
-            className={cn("grid size-11 shrink-0 place-items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
-              area || regional.locating ? "border-brand bg-accent-soft text-brand" : "border-separator text-muted hover:text-foreground")}>
-            {regional.locating ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" /> : <MapPin aria-hidden className="size-4" />}
-          </button>}
-        </div>
-        <div role="group" aria-label="Track controls"
-          className="scrollbar-none relative flex w-full min-w-0 max-w-full items-center gap-2 overflow-x-auto overscroll-x-contain whitespace-nowrap p-1 sm:w-auto [&>*]:shrink-0 [&>button]:h-11">
-          <button type="button" aria-expanded={filtersOpen} aria-controls="home-filters" onClick={() => setFiltersOpen(open => !open)}
-            className={cn("flex items-center gap-2 rounded-full border px-3.5 text-xs font-semibold", filtersOpen ? "border-accent text-brand" : "border-separator text-foreground")}>
-            <Icon name="sliders" className="size-4" />Filters
-            {selectedLangs.length + selectedVibes.length > 0 && <span className="tabular-nums">{selectedLangs.length + selectedVibes.length}</span>}
-          </button>
-          <button
-            type="button"
-            onClick={shufflePlay}
-            disabled={!songs.length}
-            aria-pressed={shuffle}
-            title="Play this list in a random order"
-            className={cn(
-              "flex items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors disabled:pointer-events-none disabled:opacity-40",
-              shuffle
-                ? "border-transparent bg-accent-soft text-brand"
-                : "border-separator text-muted hover:border-border-strong hover:text-foreground"
-            )}
-          >
-            <Icon name="shuffle" className="size-3.5" />
-            Shuffle
-          </button>
-          {freeText ? null : (
-            <button
-              type="button"
-              onClick={refreshFeed}
-              disabled={fetching}
-              title="Load a different set of songs"
-              className="flex items-center gap-2 rounded-full border border-separator px-3.5 text-xs font-semibold text-muted transition-colors hover:border-border-strong hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-            >
-              <Icon
-                name="refresh"
-                className={cn("size-3.5", fetching && "motion-safe:animate-spin")}
-              />
-              Refresh
-            </button>
-          )}
-          <SegmentedControl
-            className="h-11 max-w-none overflow-visible [&>button]:h-full"
-            options={VIEW_OPTIONS.map((option) => ({
-              value: option.value,
-              label: option.label,
-              icon: option.icon,
-            }))}
-            value={view}
-            onChange={(value) => setView(value as ViewMode)}
-            ariaLabel="Library view"
-          />
-        </div>
-      </div>
-
-      <p role="status" className={regional.notice ? "mt-2 text-sm text-muted" : "sr-only"}>
-        {regional.notice || (regional.locating ? "Finding your region…" : area ? "Showing tracks for " + area.name : "")}
-      </p>
-      <div id="home-filters" hidden={!filtersOpen} className="home-filters mt-3 space-y-4 rounded-2xl border border-separator bg-surface p-4">
-        <fieldset>
-          <legend className="mb-2 text-sm font-semibold">Language</legend>
-          <LanguagePicker regions={regions} covers={covers} selected={selectedLangs.length ? selectedLangs : [baseRegion.label]} onPick={toggleLang} />
-        </fieldset>
-        <FilterGroup label="Vibe" options={VIBES} selected={selectedVibes} onToggle={toggleVibe} />
-        {(selectedLangs.length > 0 || selectedVibes.length > 0) && <button type="button" onClick={clearFilters}
-          className="min-h-10 rounded-full px-3 text-sm font-semibold text-brand hover:bg-accent-soft">Clear filters</button>}
-      </div>
-
-      {error ? (
-        <div className="mt-4">
-          <Notice
-            tone="warning"
-            title={area ? "Regional tracks are unavailable" : "Music search is unavailable"}
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setError(null);
-                  setAttempt((value) => value + 1);
-                }}
+        <div className="feed-layout">
+          <div className="feed-toolbar flex flex-wrap items-center justify-between gap-3">
+            <div className="feed-heading flex min-w-0 flex-wrap items-center gap-2">
+              <h2 tabIndex={-1} className="min-w-0 break-words text-base font-bold tracking-tight text-foreground md:text-2xl">
+                {freeText ? `Results for “${resultTitle}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
+              </h2>
+              {(libraryTitle === "Mix" || area || regional.locating) && <button
+                type="button" aria-pressed={!!area} aria-busy={regional.locating}
+                title={area ? "Turn off regional tracks" : regional.locating ? "Cancel location lookup" : "Show tracks for my region"}
+                onClick={toggleRegionalFeed}
+                className={cn("region-toggle inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
+                  area ? "border-transparent bg-brand text-brand-foreground hover:bg-brand-hover"
+                    : "border-brand/25 bg-accent-soft text-brand hover:border-brand/60")}>
+                {regional.locating ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
+                  : area ? <MapPinCheck aria-hidden className="size-4" /> : <MapPin aria-hidden className="size-4" />}
+                {regional.locating ? "Locating…" : "Region based"}
+              </button>}
+            </div>
+            <div role="group" aria-label="Track controls"
+              className="feed-actions scrollbar-none relative flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain whitespace-nowrap p-1 sm:w-auto [&>*]:h-10 [&>*]:shrink-0">
+              <button type="button" title="Filters" aria-expanded={filtersOpen} aria-controls="home-filters" onClick={() => setFiltersOpen(open => !open)}
+                className={cn("flex items-center gap-1.5 rounded-full border px-3 text-xs font-semibold", filtersOpen ? "border-accent text-brand" : "border-separator text-foreground")}>
+                <Icon name="sliders" className="size-4" /><span className="feed-action-label">Filters</span>
+                {selectedLangs.length + selectedVibes.length > 0 && <span className="tabular-nums">{selectedLangs.length + selectedVibes.length}</span>}
+              </button>
+              <button
+                type="button"
+                onClick={shufflePlay}
+                disabled={!songs.length}
+                aria-pressed={shuffle}
+                title="Play this list in a random order"
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:pointer-events-none disabled:opacity-40",
+                  shuffle
+                    ? "border-transparent bg-accent-soft text-brand"
+                    : "border-separator text-muted hover:border-border-strong hover:text-foreground"
+                )}
               >
-                Retry
-              </Button>
-            }
-          >
-            {error}
-          </Notice>
-        </div>
-      ) : null}
-
-      <Card aria-label={libraryTitle} aria-busy={fetching} className="mt-3 rounded-2xl border border-separator">
-        {listLoading ? (
-          <HomeTrackSkeleton view={view} />
-        ) : songs.length ? (
-          <HomeTrackCards songs={songs} view={view} activeId={activeId} onPlay={playFromPage} />
-        ) : (
-          <CardContent className="p-4">
-            <EmptyState
-              icon={
-                <Icon name={activeVibes.length ? "sliders" : "search"} className="size-5" />
-              }
-              title={
-                area ? "No regional tracks on this page" : activeVibes.length
-                  ? "No songs matched the selected filters"
-                  : matchedLink?.query === freeText && !error ? "Recording identified" : "Nothing matched that search"
-              }
-              description={
-                area ? "Tap the location pin to return to Mix tracks." : activeVibes.length
-                  ? "Even the mixed vibe-and-language pool came back empty — untick a vibe or language and retry."
-                  : matchedLink?.query === freeText && !error ? "Zyrava couldn’t find this recording in its catalogue."
-                  : "Try a shorter phrase, an artist name, or one of the regions above."
-              }
-              action={matchedLink && matchedLink.query === freeText && (
-                <a href={matchedLink.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">
-                  Open on {matchedLink.label}
-                </a>
+                <Icon name="shuffle" className="size-3.5" />
+                <span className="feed-action-label">Shuffle</span>
+              </button>
+              {freeText ? null : (
+                <button
+                  type="button"
+                  onClick={refreshFeed}
+                  disabled={fetching}
+                  title="Load a different set of songs"
+                  className="flex items-center gap-1.5 rounded-full border border-separator px-3 text-xs font-semibold text-muted transition-colors hover:border-border-strong hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                >
+                  <Icon
+                    name="refresh"
+                    className={cn("size-3.5", fetching && "motion-safe:animate-spin")}
+                  />
+                  <span className="feed-action-label">Refresh</span>
+                </button>
               )}
-            />
-          </CardContent>
-        )}
-      </Card>
+              <SegmentedControl
+                className="max-w-none overflow-visible [&>button]:h-full [&>button]:px-2"
+                options={VIEW_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                  icon: option.icon,
+                }))}
+                value={view}
+                onChange={(value) => setView(value as ViewMode)}
+                ariaLabel="Library view"
+              />
+            </div>
+          </div>
 
-      {/* Numbered pages: 1 · 2 · 3 … next — each next lists ten more. */}
-      {pageCount > 1 && (songs.length || (area && !fetching && library.termKey === termKey)) ? (
-        <Pagination
-          page={batch + 1}
-          pageCount={pageCount}
-          total={library.total}
-          pageSize={pageSize}
-          onChange={(value) => openPage(value - 1)}
-          className="mt-2"
-        />
-      ) : null}
+          <div className="feed-body min-w-0">
+            <p role="status" className={regional.notice ? "mt-2 text-sm text-muted" : "sr-only"}>
+              {regional.notice || (regional.locating ? "Finding your region…" : area ? "Showing tracks for " + area.name : "")}
+            </p>
+            <div id="home-filters" hidden={!filtersOpen} className="home-filters mt-3 space-y-4 rounded-2xl border border-separator bg-surface p-4">
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Language</legend>
+                <LanguagePicker regions={regions} covers={covers} selected={selectedLangs.length ? selectedLangs : [baseRegion.label]} onPick={toggleLang} />
+              </fieldset>
+              <FilterGroup label="Vibe" options={VIBES} selected={selectedVibes} onToggle={toggleVibe} />
+              {(selectedLangs.length > 0 || selectedVibes.length > 0) && <button type="button" onClick={clearFilters}
+                className="min-h-10 rounded-full px-3 text-sm font-semibold text-brand hover:bg-accent-soft">Clear filters</button>}
+            </div>
+
+            {error ? (
+              <div className="mt-4">
+                <Notice
+                  tone="warning"
+                  title={area ? "Regional tracks are unavailable" : "Music search is unavailable"}
+                  action={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setError(null);
+                        setRetry(value => value + 1);
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  }
+                >
+                  {error}
+                </Notice>
+              </div>
+            ) : null}
+
+            <Card aria-label={libraryTitle} aria-busy={fetching} className="mt-3 rounded-2xl border border-separator">
+              {listLoading ? (
+                <HomeTrackSkeleton view={view} />
+              ) : songs.length ? (
+                <HomeTrackCards songs={songs} view={view} activeId={activeId} onPlay={playFromPage} />
+              ) : (
+                <CardContent className="p-4">
+                  <EmptyState
+                    icon={
+                      <Icon name={activeVibes.length ? "sliders" : "search"} className="size-5" />
+                    }
+                    title={
+                      area ? "No regional tracks on this page" : activeVibes.length
+                        ? "No songs matched the selected filters"
+                        : matchedLink?.query === freeText && !error ? "Recording identified" : "Nothing matched that search"
+                    }
+                    description={
+                      area ? "Turn off Region based to return to Mix tracks." : activeVibes.length
+                        ? "Try another language or vibe, or clear the filters."
+                        : matchedLink?.query === freeText && !error ? "Zyrava couldn’t find this recording in its catalogue."
+                        : "Try a shorter phrase, an artist name, or one of the regions above."
+                    }
+                    action={matchedLink && matchedLink.query === freeText && (
+                      <a href={matchedLink.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">
+                        Open on {matchedLink.label}
+                      </a>
+                    )}
+                  />
+                </CardContent>
+              )}
+            </Card>
+          </div>
+          {/* One pager keeps its focus and voice commands when the layout changes. */}
+          {pageCount > 1 && (songs.length || (!fetching && library.termKey === termKey)) ? (
+            <Pagination
+              page={library.batch + 1}
+              pageCount={pageCount}
+              total={library.total}
+              offset={library.offset}
+              count={songs.length}
+              onChange={(value) => openPage(value - 1)}
+              className="feed-pagination mx-auto mt-5"
+            />
+          ) : null}
+        </div>
+      </div>
 
       {freeText && <PlaylistStrip query={freeText} onOpen={() => openTab("playlists")} />}
       {freeText && quickAccess}

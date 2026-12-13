@@ -138,8 +138,9 @@ export function SearchInput({
 interface PaginationProps {
   page: number;
   pageCount: number;
-  total: number;
-  pageSize: number;
+  total?: number;
+  offset: number;
+  count: number;
   onChange: (page: number) => void;
   className?: string;
 }
@@ -148,7 +149,8 @@ export function Pagination({
   page,
   pageCount,
   total,
-  pageSize,
+  offset,
+  count,
   onChange,
   className,
 }: PaginationProps) {
@@ -181,67 +183,75 @@ export function Pagination({
       : []
   );
 
-  if (total === 0) return null;
-  const from = (page - 1) * pageSize + 1;
-  const to = Math.min(total, page * pageSize);
+  const from = offset + 1;
+  const to = offset + count;
 
-  const pages: number[] = [];
-  const start = Math.max(1, Math.min(page - 1, pageCount - 2));
-  for (let index = start; index <= Math.min(pageCount, start + 2); index += 1) {
-    pages.push(index);
+  // Until the feed is exhausted, pageCount is an estimate. A jump to
+  // that estimate would fetch every intervening batch to find the end.
+  const pages: (number | "before" | "after")[] = [1];
+  const nearEnd = page >= pageCount - 2;
+  const start = pageCount <= 6 || page <= 3 ? 2 : nearEnd ? pageCount - 3 : page - 1;
+  const end = pageCount <= 6 || nearEnd ? pageCount : page <= 3 ? 4 : page + 1;
+  if (start > 2) pages.push("before");
+  for (let index = start; index <= end; index++) pages.push(index);
+  if (end < pageCount) {
+    pages.push("after");
+    if (total !== undefined) pages.push(pageCount);
   }
 
+  const button = "h-full min-w-0 shrink rounded-full px-0 hover:bg-surface-secondary";
+  const arrow = cn(button, "w-9 text-muted hover:text-foreground");
+
   return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-3 px-1 py-3",
-        className
-      )}
-    >
-      <p className="text-xs tabular-nums text-muted">
-        {t("Showing {from}–{to} of {total}", { from, to, total })}
-      </p>
-      <div className="flex items-center gap-1">
+    <div className={cn("w-fit max-w-full", className)}>
+      <nav
+        aria-label={t("Pagination")}
+        className="flex h-10 w-fit max-w-full items-center rounded-full bg-surface px-0.5 shadow-[0_6px_24px_rgba(0,0,0,0.10),0_1px_4px_rgba(0,0,0,0.04)]"
+      >
         <ClickButton
-          variant="outline"
+          variant="ghost"
           size="icon"
-          square
           onClick={() => onChange(page - 1)}
           disabled={page <= 1}
           aria-label={t("Previous page")}
-          className="size-9"
+          className={arrow}
         >
-          <Icon name="chevron-left" className="size-4" />
+          <Icon name="chevron-left" className="size-4.5 rtl:rotate-180" />
         </ClickButton>
-        {pages.map((value) => (
+        {pages.map(value => typeof value === "number" ? (
           <ClickButton
             key={value}
             type="button"
             size="sm"
-            square
-            variant={value === page ? "primary" : "ghost"}
+            variant="ghost"
             onClick={() => onChange(value)}
             aria-current={value === page ? "page" : undefined}
             className={cn(
-              "h-9 min-w-9 px-2 text-xs font-semibold tabular-nums",
-              value !== page && "text-muted hover:bg-surface-secondary hover:text-foreground"
+              button, "w-10 text-sm tabular-nums",
+              value === page ? "font-bold text-brand" : "font-medium text-foreground"
             )}
           >
             {value}
           </ClickButton>
+        ) : (
+          <span key={value} aria-hidden className="w-6 select-none text-center text-muted">…</span>
         ))}
         <ClickButton
-          variant="outline"
+          variant="ghost"
           size="icon"
-          square
           onClick={() => onChange(page + 1)}
           disabled={page >= pageCount}
           aria-label={t("Next page")}
-          className="size-9"
+          className={arrow}
         >
-          <Icon name="chevron-right" className="size-4" />
+          <Icon name="chevron-right" className="size-4.5 rtl:rotate-180" />
         </ClickButton>
-      </div>
+      </nav>
+      <p aria-live="polite" className="sr-only">
+        {count === 0 ? t("No results") : total === undefined
+          ? t("Showing {from}–{to}", { from, to })
+          : t("Showing {from}–{to} of {total}", { from, to, total })}
+      </p>
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { selectDiscoveryTracks } from "@/lib/discovery-feed";
-import { getLanguageChart } from "@/lib/trending-mix";
+import { getRegionalTrending, rankTrendingMix } from "@/lib/trending-mix";
+import { rankMixDiscovery } from "@/lib/feed-mix";
+import { languageKey } from "@/components/features/music/filters";
 import { searchSongs, type Song } from "@/lib/saavn";
 import { searchRelevance } from "@/lib/search-relevance";
 import { stateLanguages } from "@/lib/regional-catalogues";
@@ -37,7 +39,8 @@ async function countryPage(country: string, page: number) {
     }
   }
   if (entries.length && failed === entries.length) throw new Error("Catalogue unavailable");
-  return { songs: selectDiscoveryTracks(matches, pageSize), total: chart.length };
+  const ranked = rankTrendingMix([matches], { trending: [], releases: [] });
+  return { songs: selectDiscoveryTracks(ranked, pageSize), total: chart.length };
 }
 
 async function statePage(languages: string[], page: number) {
@@ -48,22 +51,19 @@ async function statePage(languages: string[], page: number) {
     const size = quota * windowPages;
     const [search, chart] = await Promise.allSettled([
       searchSongs(language + " songs", size, window + 1, { quality: false }),
-      getLanguageChart(language),
+      getRegionalTrending(language),
     ]);
     const leaders = chart.status === "fulfilled" ? chart.value : [];
     if (search.status === "rejected" && !leaders.length) throw search.reason;
-    const tags = language === "Odia" ? ["odia", "oriya"] : [language.toLowerCase()];
+    const key = languageKey(language);
     const hits = search.status === "fulfilled" ? search.value : { songs: [], total: 0 };
-    const editorial = leaders.filter(song => tags.includes(song.language.toLowerCase()));
-    const chartIds = new Set(editorial.map(song => song.id));
-    const discovery = hits.songs.filter(song => tags.includes(song.language.trim().toLowerCase()) && !chartIds.has(song.id));
-    const slice = editorial.slice(window * size, (window + 1) * size);
-    const candidates: Song[] = [];
-    for (let i = 0; i < Math.max(slice.length, discovery.length); i++) {
-      if (slice[i]) candidates.push(slice[i]);
-      if (discovery[i]) candidates.push(discovery[i]);
-    }
-    return { songs: selectDiscoveryTracks(candidates, size), total: Math.max(hits.total, editorial.length), quota };
+    const chartIds = new Set(leaders.map(song => song.id));
+    const discovery = hits.songs.filter(song => languageKey(song.language) === key && !chartIds.has(song.id));
+    const candidates = [
+      ...leaders.slice(window * size, (window + 1) * size),
+      ...rankMixDiscovery(discovery, Date.now()),
+    ];
+    return { songs: selectDiscoveryTracks(candidates, size), total: Math.max(hits.total, leaders.length), quota };
   }));
   const merged: Song[] = [];
   for (let i = 0; i < pageSize * windowPages; i++) for (const pool of pools) if (pool.songs[i]) merged.push(pool.songs[i]);

@@ -5,12 +5,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { DiscoveryItem, Song } from "@/lib/saavn";
+import { appIcon, brandedCover, mediaArtwork, syncPosition } from "@/lib/media-session";
 import { LAST_PLAYED_KEY, readLastPlayed, serializeLastPlayed } from "@/lib/player-memory";
 import { searchSongs } from "@/lib/saavn";
 import { clearStreamFailure, createStreamRecovery, refreshRecordingUrls, rememberStreamFailure } from "@/lib/stream-recovery";
@@ -241,6 +243,8 @@ interface MusicPlayerValue {
   /** Registers the handler asked for more tracks when a queue runs out. */
   setQueueEnd: (handler: (() => boolean) | null) => void;
   togglePlay: () => void;
+  playPlayback: () => void;
+  pausePlayback: () => void;
   stepTrack: (direction: 1 | -1) => void;
   seek: (seconds: number) => void;
   setVolume: (value: number) => void;
@@ -640,6 +644,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, [fx, sweep, subDb, compAmt, limiterOn, loudnessOn, eqGains, spatialMode]);
 
   const userPausedRef = useRef(false);
+  const pendingEndRef = useRef(false);
   const memoryRestoredRef = useRef(false);
   const restoredPositionRef = useRef<{ id: string; position: number } | null>(null);
   const rememberCurrent = useCallback(() => {
@@ -1610,16 +1615,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     ensureRackRef.current = ensureRack;
   }, [ensureRack]);
 
-  /* ── Background survival ──────────────────────────────────────────────
-   * A track that stops in the background has usually been taken, not finished:
-   * the media session reclaimed, the stream stalled while the renderer was
-   * throttled, an AudioContext suspended with the app off screen. The player
-   * watches for the pause it did not ask for and takes the audio back.
-   */
+  // Retry decoder stalls and failed play attempts. A real pause event may
+  // come directly from the OS without a Media Session action callback.
   const recoveryRef = useRef<number | null>(null);
   /** How many times the current interruption has been retried. */
   const attemptsRef = useRef(0);
-  /** Set only when the user's own controls stopped the music. */
   /** A source swap pauses the element on its way through — not an interruption. */
   const swapUntilRef = useRef(0);
   /** The retry chain lives here so it can call itself. */
@@ -1672,11 +1672,34 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handlePause = useCallback(() => {
-    setPlaying(false);
     const audio = audioRef.current;
-    if (audio?.ended) return; // the hand-off to the next track handles that pause
-    if (shouldPlayRef.current && !userPausedRef.current) recoverPlayback();
-  }, [recoverPlayback]);
+    if (!audio?.paused || !currentRef.current) return; // A newer play already won.
+    if (audio.error || (audio.readyState === 0 && Date.now() < swapUntilRef.current)) return;
+    setPlaying(false);
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
+    syncPosition(audio);
+    if (audio.ended) return;
+    // A headset or Chrome may pause the element directly. Retrying that pause
+    // 150 ms later makes it look like the notification ignored the tap.
+    userPausedRef.current = true;
+    shouldPlayRef.current = false;
+    pendingEndRef.current = false;
+    clearRecovery();
+  }, [clearRecovery]);
+
+  const handlePlay = useCallback(() => {
+    const audio = audioRef.current;
+    // A queued play event can arrive after a newer Pause. Trust the live
+    // element, including a native Resume that bypassed setActionHandler.
+    if (!audio || audio.paused || !currentRef.current) return;
+    shouldPlayRef.current = true;
+    userPausedRef.current = false;
+    clearRecovery();
+    setPlaying(true);
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = "playing";
+    syncPosition(audio);
+    void audioContextRef.current?.resume().catch(() => {});
+  }, [clearRecovery]);
 
   /**
    * Release graph resources only when the provider is torn down. The element
@@ -1782,7 +1805,6 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const { record: recordTaste, vector: tasteVector } = useTaste();
   const tasteSongRef = useRef<Song | null>(null);
   const queueEndRef = useRef<(() => boolean) | null>(null);
-  const pendingEndRef = useRef(false);
   const tastePositionRef = useRef(0);
   const tasteEndedRef = useRef(false);
   const tasteDoneRef = useRef(false);
@@ -2113,23 +2135,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const time = event.currentTarget.currentTime;
     // OS transport and accounting keep running while hidden; React's entire
     // player UI does not need to render every decoder tick in the background.
-    if (!document.hidden) setProgress(time);
-    // Lock-screen and notification controls need a position to render, and an
-    // OS that sees a stalled one is quicker to reclaim the playback session.
-    if ("mediaSession" in navigator) {
-      const duration = event.currentTarget.duration;
-      if (duration && Number.isFinite(duration)) {
-        try {
-          navigator.mediaSession.setPositionState({
-            duration,
-            position: Math.min(time, duration),
-            playbackRate: event.currentTarget.playbackRate,
-          });
-        } catch {
-          /* A seek in flight can leave the pair briefly inconsistent. */
-        }
-      }
-    }
+    if (!document.hidden || window.documentPictureInPicture?.window) setProgress(time);
+    syncPosition(event.currentTarget);
     const last = lastTickRef.current;
     tastePositionRef.current = time;
     // A track that reaches its end counts as finished even if the tab closes
@@ -2202,7 +2209,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       startStreamRef.current(true);
       return;
     }
-    audio.play().catch(() => {
+    const started = audio.play();
+    if (!audio.paused && navigator.mediaSession) navigator.mediaSession.playbackState = "playing";
+    started.catch(() => {
+      if (!audio.paused || userPausedRef.current || audio !== audioRef.current) return;
+      if (navigator.mediaSession) navigator.mediaSession.playbackState = "paused";
       swapUntilRef.current = 0;
       recoverPlayback();
     });
@@ -2379,15 +2390,12 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const stop = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    shouldPlayRef.current = false;
-    userPausedRef.current = true;
-    clearRecovery();
-    audio.pause();
+    pausePlayback();
     audio.currentTime = 0;
     setProgress(0);
     if (djOutRef.current)
       djOutRef.current.gain.setTargetAtTime(1, djOutRef.current.context.currentTime, 0.02);
-  }, [clearRecovery]);
+  }, [pausePlayback]);
 
   const endSession = useCallback(() => {
     memoryRestoredRef.current = true;
@@ -2582,8 +2590,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const seek = useCallback((seconds: number) => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.currentTime = seconds;
-    setProgress(seconds);
+    if (!Number.isFinite(seconds)) return;
+    const limit = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+    audio.currentTime = Math.max(0, Math.min(limit, seconds));
+    setProgress(audio.currentTime);
+    syncPosition(audio);
     if (djOutRef.current)
       djOutRef.current.gain.setTargetAtTime(1, djOutRef.current.context.currentTime, 0.02);
   }, []);
@@ -2623,65 +2634,66 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     [applySpatial, applyRouting]
   );
 
-  // OS media controls: lock screen, notification shade and hardware keys keep
-  // working with the tab in the background — the music keeps playing there.
+  // Keep transport bindings installed across queue changes and metadata
+  // updates. Only the skip callbacks need to read a changing queue/index.
+  const skipFromSession = useEffectEvent((direction: 1 | -1) => stepTrack(direction));
+  const hasTrack = !!current;
   useEffect(() => {
-    if (!current || !("mediaSession" in navigator)) return;
-    const register = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try { navigator.mediaSession.setActionHandler(action, handler); }
-      catch { /* One unsupported action must not disable the others. */ }
-    };
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: current.title,
-        artist: current.artist,
-        album: current.album || undefined,
-        artwork: current.imageLarge
-          ? [{ src: current.imageLarge, sizes: "500x500", type: "image/jpeg" }]
-          : [],
-      });
-    } catch { /* Bad artwork metadata must not disable transport controls. */ }
-    {
-      register("play", playPlayback);
-      register("pause", pausePlayback);
-      register("nexttrack", () => stepTrack(1));
-      register("previoustrack", () => stepTrack(-1));
-      // Kill/scrub from the OS mini-player: a lock-screen stop without a
-      // handler leaves the session alive with the tab unanswerable.
-      register("stop", () => stop());
-      register("seekbackward", () => {
-        const audio = audioRef.current;
-        if (audio) seek(Math.max(0, audio.currentTime - 10));
-      });
-      register("seekforward", () => {
-        const audio = audioRef.current;
-        if (audio) seek(audio.currentTime + 10);
-      });
-      register("seekto", (details) => {
-        if (details.seekTime !== undefined && details.fastSeek !== true) seek(details.seekTime);
-      });
-    }
-    return () => {
+    const session = navigator.mediaSession;
+    if (!session || !hasTrack) return;
+    const installed: MediaSessionAction[] = [];
+    function register(action: MediaSessionAction, handler: MediaSessionActionHandler) {
       try {
-        register("play", null);
-        register("pause", null);
-        register("nexttrack", null);
-        register("previoustrack", null);
-        register("stop", null);
-        register("seekbackward", null);
-        register("seekforward", null);
-        register("seekto", null);
-      } catch {
-        // ignore
-      }
+        session.setActionHandler(action, handler);
+        installed.push(action);
+      } catch { /* Unsupported controls should not disable Play or Pause. */ }
+    }
+    register("play", playPlayback);
+    register("pause", pausePlayback);
+    register("nexttrack", () => skipFromSession(1));
+    register("previoustrack", () => skipFromSession(-1));
+    register("stop", stop);
+    register("seekbackward", ({ seekOffset }) => seek((audioRef.current?.currentTime ?? 0) - (seekOffset ?? 10)));
+    register("seekforward", ({ seekOffset }) => seek((audioRef.current?.currentTime ?? 0) + (seekOffset ?? 10)));
+    register("seekto", ({ seekTime }) => {
+      if (seekTime !== undefined) seek(seekTime);
+    });
+    return () => {
+      for (const action of installed) session.setActionHandler(action, null);
+      session.metadata = null;
+      session.playbackState = "none";
+      syncPosition(null);
     };
-  }, [current, playPlayback, pausePlayback, stepTrack, stop, seek]);
+  }, [hasTrack, playPlayback, pausePlayback, stop, seek]);
 
   useEffect(() => {
-    if ("mediaSession" in navigator) {
-      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    if (!current || !navigator.mediaSession) return;
+    const metadata = {
+      title: current.title.trim() || "ZYRAVA",
+      artist: current.artist.trim() || "ZYRAVA",
+      album: current.album ? current.album + " · ZYRAVA" : "ZYRAVA",
+    };
+    try {
+      const artwork = mediaArtwork(current);
+      const track = new MediaMetadata({ ...metadata, artwork });
+      navigator.mediaSession.metadata = track;
+      if (artwork[0].src !== appIcon) {
+        void brandedCover(artwork[0].src).then(cover => {
+          if (navigator.mediaSession.metadata === track) track.artwork = [cover, ...artwork];
+        }).catch(() => { /* The original cover remains available. */ });
+      }
+    } catch {
+      // A malformed URL must not leave the previous song on the lock screen.
+      try { navigator.mediaSession.metadata = new MediaMetadata(metadata); }
+      catch { navigator.mediaSession.metadata = null; }
     }
-  }, [playing]);
+  }, [current]);
+
+  useEffect(() => {
+    if (!hasTrack || !navigator.mediaSession) return;
+    const audio = audioRef.current;
+    navigator.mediaSession.playbackState = audio && !audio.paused ? "playing" : "paused";
+  }, [hasTrack, playing]);
 
   /*
    * Locking the phone suspends the AudioContext, and nothing here brought it
@@ -2821,6 +2833,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       appendQueue,
       setQueueEnd,
       togglePlay,
+      playPlayback,
+      pausePlayback,
       stepTrack,
       seek,
       setVolume,
@@ -2897,6 +2911,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       appendQueue,
       setQueueEnd,
       togglePlay,
+      playPlayback,
+      pausePlayback,
       stepTrack,
       seek,
       setVolume,
@@ -2959,15 +2975,9 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       <audio
         ref={audioRef}
         preload="auto"
-        onPlay={() => {
-          // Ignore a late play event after an explicit notification Pause.
-          if (userPausedRef.current) {
-            audioRef.current?.pause();
-            return;
-          }
-          clearRecovery();
-          setPlaying(true);
-        }}
+        onPlay={handlePlay}
+        onRateChange={event => syncPosition(event.currentTarget)}
+        onSeeked={event => syncPosition(event.currentTarget)}
         onPlaying={() => { if (current) clearStreamFailure(current.id); }}
         onPause={handlePause}
         onStalled={recoverPlayback}
@@ -2984,6 +2994,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
             setProgress(position);
             restoredPositionRef.current = null;
           }
+          syncPosition(audio);
         }}
         onEnded={handleEnded}
         onError={() => {

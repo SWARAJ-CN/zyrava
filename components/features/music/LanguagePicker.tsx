@@ -41,13 +41,13 @@ export function LanguagePicker({ regions, covers, nowPlaying, onPick, selected }
           className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm" />
       </label>
       <div ref={list} role="group" aria-label="Music languages"
-        className="scrollbar-none mt-2 h-[min(16rem,45dvh)] overflow-y-auto overscroll-y-contain">
+        className="scrollbar-none mt-2 max-h-[min(16rem,45dvh)] overflow-y-auto overscroll-y-contain">
         {matches.length === 0 ? <p role="status" className="p-3 text-sm text-muted">No matching languages.</p> : (
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
             {matches.map(region => (
               <button type="button" key={region.label} onClick={() => onPick(region.label)} aria-label={selected ? region.label : `Play ${region.label} songs`}
                 aria-pressed={selected ? selected.includes(region.label) : undefined}
-                className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-1.5 text-start hover:bg-surface-secondary aria-pressed:bg-accent-soft">
+                className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-1.5 text-start only:col-span-full hover:bg-surface-secondary aria-pressed:bg-accent-soft">
                 <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-md text-black/70" style={{ backgroundColor: region.tone }}>
                   {covers[region.label] ? <Image src={covers[region.label]} alt="" fill sizes="36px" className="object-cover" /> : <Icon name="globe" className="size-4" />}
                 </span>

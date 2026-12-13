@@ -81,7 +81,11 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
           return;
         }
       }
-      setError(data?.error || "Couldn’t reach link search. Try again.");
+      setError(response?.status === 400
+        ? "Paste a valid link from the selected platform."
+        : response?.status === 422
+          ? "We couldn’t identify a song. Try a public link or search by title."
+          : "Link search is temporarily unavailable. Try again or search by title.");
     } catch {
       if (!controller.signal.aborted) setError("Couldn’t reach link search. Try again.");
     } finally {
@@ -104,14 +108,22 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
                 className="grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-secondary">
                 <ArrowLeft aria-hidden className="size-4" />
               </button>
-              <input ref={focusInput}
-                aria-label={byTitle ? "Song title or artist" : `${platform.label} link`}
-                aria-describedby={byTitle ? undefined : "link-search-hint"}
-                placeholder={byTitle ? "Song title or artist" : `Paste ${platform.label} link`}
-                value={value} onChange={event => { cancelLookup(); setValue(event.target.value); }}
-                type="text" inputMode={byTitle ? "text" : "url"} maxLength={byTitle ? 200 : 2048}
-                autoComplete="off" autoCapitalize="none" spellCheck={false}
-                className="link-search-input h-11 w-0 min-w-0 flex-1 rounded-lg bg-transparent px-2.5 text-base text-foreground" />
+              <div className="grid min-w-0 flex-1">
+                <input ref={focusInput}
+                  aria-label={byTitle ? "Song title or artist" : `${platform.label} link`}
+                  aria-describedby={byTitle ? undefined : "link-search-hint"}
+                  placeholder={byTitle ? "Song title or artist" : " "}
+                  value={value} onChange={event => { cancelLookup(); setValue(event.target.value); }}
+                  type="text" inputMode={byTitle ? "text" : "url"} maxLength={byTitle ? 200 : 2048}
+                  autoComplete="off" autoCapitalize="none" spellCheck={false}
+                  className="link-search-input peer col-start-1 row-start-1 min-h-11 w-full min-w-0 rounded-lg bg-transparent px-2.5 text-base text-foreground" />
+                {!byTitle && (
+                  <span className="pointer-events-none col-start-1 row-start-1 hidden flex-wrap content-center items-baseline gap-x-2 px-2.5 py-1 text-muted peer-placeholder-shown:flex">
+                    <span aria-hidden className="text-xs font-medium sm:text-sm">Paste {platform.label} link</span>
+                    <span id="link-search-hint" className="text-xs leading-4">Some links may not produce a song match.</span>
+                  </span>
+                )}
+              </div>
               <button type="submit" disabled={!value.trim() || busy}
                 className="h-11 shrink-0 rounded-xl bg-brand px-3 text-sm font-semibold text-brand-foreground disabled:opacity-60">
                 {busy ? "Searching…" : "Search"}
@@ -136,7 +148,6 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
           )}
         </AnimatePresence>
       </div>
-      {!byTitle && <p id="link-search-hint" className="mt-2 text-xs text-muted">Some links may not produce a song match.</p>}
       {error && <div className="mt-2 flex flex-wrap items-baseline gap-x-2 text-sm">
         <span role="status" className="text-muted">{error}</span>
         <button type="button" className="font-semibold text-brand underline" onClick={() => {

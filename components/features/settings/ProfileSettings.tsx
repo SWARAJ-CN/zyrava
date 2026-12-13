@@ -1,4 +1,6 @@
 "use client";
+
+import { userMessage } from "@/lib/user-error";
 import Image from "next/image";
 import { LoggedInDevices } from "./LoggedInDevices";
 import { AboutSettings } from "./AboutSettings";
@@ -56,7 +58,7 @@ export function ProfileSettings() {
       setSettingsSaved(true);
     } catch (cause) {
       const detail = cause instanceof ApiError ? cause.details?.[0]?.message : undefined;
-      setSettingsError(detail ?? (cause instanceof Error ? cause.message : "Couldn’t save your settings."));
+      setSettingsError(detail ?? (userMessage(cause, "Couldn’t save your settings.")));
     } finally {
       setOperation(null);
     }
@@ -73,7 +75,7 @@ export function ProfileSettings() {
       validateFile(file, true);
       setCropFile(file);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Choose a supported photo.");
+      setError(userMessage(cause, "Choose a supported photo."));
     }
   };
   const choose = async (file: File) => {
@@ -84,7 +86,7 @@ export function ProfileSettings() {
       const image = await uploadMedia(file, { purpose: "avatar", signal: controller.signal, onProgress: setProgress });
       if (controller.signal.aborted) { void discardMedia(image.id); return; }
       pending.current = image; setPhoto(image);
-    } catch(cause) { if (!(cause instanceof Error && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Upload failed."); }
+    } catch(cause) { if (!(cause instanceof Error && cause.name === "AbortError")) setError(userMessage(cause, "Upload failed.")); }
     finally { if (abort.current === controller) setUploading(false); }
   };
   const save = async (remove = false) => {
@@ -96,13 +98,13 @@ export function ProfileSettings() {
       await updateProfile({ uploadId: remove ? null : selected?.id ?? null });
       if (remove && selected) void discardMedia(selected.id);
       setPhoto(null); setSaved(true);
-    } catch(cause) { pending.current = selected; setError(cause instanceof Error ? cause.message : "Couldn't save your photo."); }
+    } catch(cause) { pending.current = selected; setError(userMessage(cause, "Couldn't save your photo.")); }
     finally { setOperation(null); }
   };
   const url = photo?.url || user?.avatarUrl;
   return <div className="grid min-w-0 gap-4 sm:gap-5">
     {cropFile && <PhotoCropper file={cropFile} onChoose={choose} onCancel={() => setCropFile(null)} />}
-    <form onSubmit={saveSettings} onChange={() => { setSettingsError(""); setSettingsSaved(false); }}
+    <form method="post" onSubmit={saveSettings} onChange={() => { setSettingsError(""); setSettingsSaved(false); }}
       onInvalidCapture={event => {
         const section = event.target instanceof HTMLElement ? event.target.closest("details") : null;
         if (section) section.open = true;

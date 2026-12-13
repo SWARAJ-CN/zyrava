@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "./AuthProvider";
 import { detachPushDevice, preferPush, pushDisabled, supportsPush, syncDevice } from "@/lib/push-notifications";
@@ -74,7 +75,7 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
         if (await syncDevice(userId, current, true) && current()) setState("on");
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update notifications. Try again.");
+      setError(userMessage(cause, "Could not update notifications. Try again."));
     } finally { working.current = false; setBusy(false); }
   }
 

@@ -1,4 +1,6 @@
 "use client";
+
+import { UserFacingError } from "./user-error";
 import { apiFetch } from "./api";
 
 export type MediaKind = "image" | "video" | "audio";
@@ -14,14 +16,14 @@ export function fileKind(file: File): MediaKind {
   if (file.type.startsWith("image/")) return "image";
   if (file.type.startsWith("video/")) return "video";
   if (file.type.startsWith("audio/")) return "audio";
-  throw new Error("Choose an image, video, or audio file.");
+  throw new UserFacingError("Choose an image, video, or audio file.");
 }
 export function validateFile(file: File, avatar = false) {
   const kind = fileKind(file);
   const allowed = (avatar ? PHOTO_ACCEPT : MEDIA_ACCEPT).split(",");
-  if (!allowed.includes(file.type)) throw new Error(avatar ? "Choose a JPG, PNG, WebP, GIF, HEIC, or AVIF image." : "This file format is not supported. Try JPG, PNG, MP4, MP3, or M4A.");
+  if (!allowed.includes(file.type)) throw new UserFacingError(avatar ? "Choose a JPG, PNG, WebP, GIF, HEIC, or AVIF image." : "This file format is not supported. Try JPG, PNG, MP4, MP3, or M4A.");
   const maxBytes = avatar ? 5 * 1024 ** 2 : CHAT_MEDIA_MAX_BYTES;
-  if (!file.size || file.size > maxBytes) throw new Error(`Choose a file between 1 byte and ${avatar ? "5 MiB" : "1.5 GB"}.`);
+  if (!file.size || file.size > maxBytes) throw new UserFacingError(`Choose a file between 1 byte and ${avatar ? "5 MiB" : "1.5 GB"}.`);
   return kind;
 }
 // Keep the existing optimization for typical large still photos. Stream larger
@@ -83,10 +85,10 @@ async function sendFile(file: File, grant: UploadGrant, signal: AbortSignal, onP
       xhr.responseType = "json";
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) resolve();
-        else reject(new Error(xhr.response?.error?.message || "The storage provider declined this upload."));
+        else reject(new UserFacingError("We couldn’t upload this file. Check its format and try again."));
       };
-      xhr.onerror = () => reject(new Error("Upload interrupted. Check your connection and try again."));
-      xhr.ontimeout = () => reject(new Error("Upload timed out. Check your connection and try again."));
+      xhr.onerror = () => reject(new UserFacingError("Upload interrupted. Check your connection and try again."));
+      xhr.ontimeout = () => reject(new UserFacingError("Upload timed out. Check your connection and try again."));
       xhr.onabort = () => reject(new DOMException("Upload canceled", "AbortError"));
       const abort = () => xhr.abort();
       signal.addEventListener("abort", abort, { once: true });
@@ -112,10 +114,20 @@ export async function uploadMedia(file: File, options: { purpose: "chat" | "avat
     await sendFile(file, grant, options.signal, options.onProgress);
     if (options.signal.aborted) throw new DOMException("Upload canceled", "AbortError");
     options.onProgress(95);
-    const result = await apiFetch<{ attachment: MediaAttachment }>("/api/media/complete", { method: "POST", body: { uploadId } });
-    if (options.signal.aborted) throw new DOMException("Upload canceled", "AbortError");
-    options.onProgress(100);
-    return result.attachment;
+    // The server holds completion requests during a scan and returns 202 for long jobs.
+    while (true) {
+      options.signal.throwIfAborted();
+      const result = await apiFetch<{ attachment: MediaAttachment } | { scanning: true }>(
+        "/api/media/complete", { method: "POST", body: { uploadId } },
+      );
+      options.signal.throwIfAborted();
+      if ("attachment" in result) {
+        options.onProgress(100);
+        return result.attachment;
+      }
+      if (result.scanning !== true) throw new UserFacingError("Please try uploading again.");
+      options.onProgress(98);
+    }
   } catch(error) {
     if (uploadId) void discardMedia(uploadId);
     throw error;

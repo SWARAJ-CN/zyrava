@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { MessageItem } from "@/lib/community";
 import type { MediaKind } from "@/lib/media";
+import { VideoMessagePlayer } from "./VideoMessagePlayer";
 import { focusMedia } from "@/lib/media-focus";
 
 function endSession(url: string) {
@@ -75,7 +76,7 @@ export function ViewOnceMedia({ message, kind }: { message: MessageItem; kind: M
       className="fixed inset-0 m-auto w-[min(92vw,40rem)] rounded-2xl bg-surface p-4 text-foreground backdrop:bg-black/75">
       <header className="mb-3 flex items-center justify-between"><h2 className="font-semibold">View-once {label}</h2><Button size="icon" variant="ghost" onClick={finish} aria-label="Close media"><X className="size-5" /></Button></header>
       {kind === "image" ? <Image src={url} unoptimized alt="View-once photo" width={1200} height={900} className="max-h-[75dvh] w-full object-contain" onError={mediaProps.onError} /> :
-        kind === "video" ? <video {...mediaProps} disablePictureInPicture className="max-h-[75dvh] w-full" /> : <audio {...mediaProps} className="w-full" />}
+        kind === "video" ? <VideoMessagePlayer key={url} src={url} name="View-once video" mode="once" onEnded={finish} /> : <audio {...mediaProps} className="w-full" />}
       {error && <p role="alert" className="mt-2 text-sm">{error}</p>}
     </dialog>}
   </>;

@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     if (error instanceof MusicApiError) {
-      return Response.json({ error: error.message }, { status: error.status });
+      return Response.json({ error: "Playlists are unavailable right now." }, { status: error.status === 429 ? 429 : 502 });
     }
     return Response.json({ error: "Playlists are unavailable right now." }, { status: 502 });
   }

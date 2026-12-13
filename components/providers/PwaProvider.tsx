@@ -1,6 +1,7 @@
 "use client";
 
-import { workerUrl } from "@/lib/push-notifications";
+import { registerWorker } from "@/lib/push-notifications";
+import { startAppUpdates } from "@/lib/app-updates";
 import {
   createContext,
   useCallback,
@@ -84,6 +85,17 @@ function readsAsIOSSafari(): boolean {
  */
 const INSTALLED_MARK = "zyrava:installed";
 
+let busyTasks = 0;
+
+/** Protect in-memory work while the new release downloads. */
+export function useDeferAppUpdate(busy: boolean) {
+  useEffect(() => {
+    if (!busy) return;
+    busyTasks++;
+    return () => { busyTasks--; };
+  }, [busy]);
+}
+
 function markInstalled(): void {
   try {
     window.localStorage.setItem(INSTALLED_MARK, "1");
@@ -128,10 +140,10 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register(workerUrl, { scope: "/" }).catch(() => {
+    if ("serviceWorker" in navigator) void registerWorker().catch(() => {
       /* An unavailable worker costs offline only, never the app itself. */
     });
+    return startAppUpdates(() => busyTasks > 0);
   }, []);
 
   useEffect(() => {

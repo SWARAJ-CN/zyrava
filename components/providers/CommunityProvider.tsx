@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import {
   createContext,
   useCallback,
@@ -11,9 +12,12 @@ import {
   type ReactNode,
 } from "react";
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
-import { ApiError } from "@/lib/api";
+import { ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { ApiError, ChatSafetyError } from "@/lib/api";
 import { uploadMedia, discardMedia, fileKind, type ChatFile, type MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE } from "@/lib/community-online-notice";
 import { createMessageChime } from "@/lib/message-chime";
 import { mergeMessage, applyReadReceipt, applyMessageChange, removeMessage } from "@/lib/community-messages";
@@ -45,6 +49,8 @@ import {
   onCommunityEvent,
   onCommunityStatus,
 } from "@/lib/socket";
+
+type RestoreDraft = (text: string, notice: string) => void;
 
 /** How long a partner's "typing…" survives after their last keystroke. */
 const TYPING_TTL = 4_000;
@@ -81,6 +87,7 @@ interface CommunityContextValue {
   peopleLoading: boolean;
   peopleError: string | null;
   error: string | null;
+  safetyNotice: string | null;
   conversations: ConversationItem[];
   requests: { incoming: RequestItem[]; outgoing: RequestItem[] };
   people: ChatPerson[];
@@ -98,13 +105,13 @@ interface CommunityContextValue {
   selectConversation: (conversationId: string | null) => void;
   loadOlder: () => void;
   revealMessage: (messageId: string, signal: AbortSignal) => Promise<boolean>;
-  sendText: (text: string, file?: ChatFile, reply?: MessageItem) => boolean;
+  sendText: (text: string, file?: ChatFile, reply?: MessageItem, restore?: RestoreDraft) => boolean;
   cancelUpload: (clientId: string) => void;
   changeMessage: (message: MessageItem, action: MessageAction) => Promise<void>;
   removeContact: (conversationId: string) => Promise<void>;
   clearChat: (conversationId: string) => Promise<void>;
   blockChat: (conversationId: string, blocked: boolean) => Promise<void>;
-  retryMessage: (clientId: string) => void;
+  retryMessage: (clientId: string, restore?: RestoreDraft) => void;
   askToChat: (userId: string) => Promise<void>;
   cancelRequest: (requestId: string) => Promise<void>;
   respondTo: (requestId: string, accept: boolean) => Promise<void>;
@@ -123,6 +130,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const authenticated = status === "authenticated" && !!user && !personalExperience;
 
+  const [warning, setWarning] = useState<{ conversation: string; message: string; open: boolean } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [messageSoundEnabled, setMessageSoundEnabled] = useState(true);
   const messageSoundEnabledRef = useRef(true);
@@ -171,6 +179,9 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const visibilityVersion = useRef<Record<string, number>>({});
   const [messagesByConversation, setMessagesByConversation] = useState<MessageMap>({});
+  const sending = useMemo(() => Object.values(messagesByConversation)
+    .some(messages => messages.some(message => message.pending)), [messagesByConversation]);
+  useDeferAppUpdate(sending);
   const [historyStates, setHistoryStates] = useState<Record<string, "ready" | "error">>({});
   const uploads = useRef(new Map<string, { draft: ChatFile; preview: string; controller?: AbortController }>());
   const [olderLoading, setOlderLoading] = useState(false);
@@ -312,7 +323,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       }).catch((cause: Error) => {
         if (disposed || userIdRef.current !== owner) return;
         setHistoryStates(states => states[viewActiveId] ? states : { ...states, [viewActiveId]: "error" });
-        setError(cause?.message ?? "That thread will not open.");
+        setError(userMessage(cause, "That thread will not open."));
       });
     };
     refresh();
@@ -627,6 +638,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         setChatOpen(false);
         setLoading(false);
         setError(null);
+        setWarning(null);
         setOwnerId(null);
       });
       return () => cancelAnimationFrame(reset);
@@ -662,7 +674,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     void refreshThreads(currentId)
-      .catch((cause: Error) => setError(cause?.message ?? "The community is unreachable."))
+      .catch((cause: Error) => setError(userMessage(cause, "The community is unreachable.")))
       .finally(() => setLoading(false));
   }, [currentId, refreshThreads]);
 
@@ -731,7 +743,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       }).catch((cause: Error) => {
         if (!active) return;
         setPeople([]);
-        setPeopleResult({ owner: currentId, query: peopleQuery, error: cause?.message || "Could not load listeners." });
+        setPeopleResult({ owner: currentId, query: peopleQuery, error: userMessage(cause, "Could not load listeners.") });
       });
     }, peopleQuery ? 280 : 0);
     return () => { active = false; window.clearTimeout(timer); };
@@ -790,7 +802,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   }, [activeId, currentId, messagesByConversation, setMessagesFor]);
 
   const deliver = useCallback(
-    async (conversationId: string, text: string, clientId: string, attachment?: MediaAttachment, replyTo?: string, viewOnce?: boolean) => {
+    async (conversationId: string, text: string, clientId: string, attachment?: MediaAttachment, replyTo?: string, viewOnce?: boolean, restore?: RestoreDraft) => {
       const owner = userIdRef.current;
       const upload = uploads.current.get(clientId);
       if (upload?.controller) return false;
@@ -826,9 +838,24 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (cause) {
         if (userIdRef.current !== owner || upload?.controller?.signal.aborted) return false;
+        if (cause instanceof ChatSafetyError && cause.reason !== "scan_unavailable") {
+          setMessagesFor(conversationId, list => list.filter(item => item.id !== "local:" + clientId));
+          if (upload) {
+            uploads.current.delete(clientId);
+            URL.revokeObjectURL(upload.preview);
+          }
+          if (attachment?.id) void discardMedia(attachment.id);
+          setError(null);
+          if (text && restore && (cause.reason === "abuse" || cause.reason === "intimate_request")) {
+            restore(text, cause.message);
+          } else {
+            setWarning({ conversation: conversationId, message: cause.message, open: true });
+          }
+          return false;
+        }
         if (upload) upload.controller = undefined;
         updateLocal({ pending: false, failed: true, uploadProgress: undefined });
-        setError(cause instanceof Error ? cause.message : "That message did not send.");
+        setError(userMessage(cause, "That message did not send."));
         return false;
       }
     },
@@ -836,10 +863,12 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   );
 
   const sendText = useCallback(
-    (raw: string, draft?: ChatFile, reply?: MessageItem) => {
-      const text = raw.trim().slice(0, MAX_CHAT_MESSAGE);
+    (raw: string, draft?: ChatFile, reply?: MessageItem, restore?: RestoreDraft) => {
+      if (raw.length > MAX_CHAT_MESSAGE) return false;
+      const text = raw.trim() ? raw : "";
       if ((!text && !draft) || !activeId || !currentId) return false;
 
+      setWarning(null);
       const clientId = newClientId();
       let attachment: MediaAttachment | undefined;
       if (draft) {
@@ -864,7 +893,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       }]);
       emitTyping(activeId, false);
       lastTypingSent.current = 0;
-      void deliver(activeId, text, clientId, undefined, reply?.id, draft?.viewOnce);
+      void deliver(activeId, text, clientId, undefined, reply?.id, draft?.viewOnce, restore);
       return true;
     },
     [activeId, currentId, deliver, setMessagesFor]
@@ -880,7 +909,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   }, [activeId, setMessagesFor]);
 
   const retryMessage = useCallback(
-    (clientId: string) => {
+    (clientId: string, restore?: RestoreDraft) => {
       if (!activeId) return;
       const failed = (messagesByConversation[activeId] ?? []).find((item) => item.clientId === clientId);
       if (!failed?.failed) return;
@@ -889,14 +918,19 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           item.clientId === clientId ? { ...item, pending: true, failed: false, uploadProgress: uploads.current.has(clientId) ? 0 : undefined } : item
         )
       );
-      void deliver(activeId, failed.text, clientId, failed.attachment ?? undefined, failed.reply?.id, failed.viewOnce);
+      void deliver(activeId, failed.text, clientId, failed.attachment ?? undefined, failed.reply?.id, failed.viewOnce, restore);
     },
     [activeId, deliver, messagesByConversation, setMessagesFor]
   );
 
   const changeMessage = useCallback(async (message: MessageItem, action: MessageAction) => {
     const owner = userIdRef.current;
-    const result = await mutateMessage(message.conversationId, message.id, action);
+    const result = await mutateMessage(message.conversationId, message.id, action).catch(cause => {
+      if (owner === userIdRef.current && cause instanceof ChatSafetyError && cause.reason !== "scan_unavailable") {
+        setWarning({ conversation: message.conversationId, message: cause.message, open: true });
+      }
+      throw cause;
+    });
     if (owner !== userIdRef.current) return;
     if (result.removed) visibilityVersion.current[message.conversationId] = (visibilityVersion.current[message.conversationId] ?? 0) + 1;
     setMessagesFor(message.conversationId, list => result.removed ? removeMessage(list, message.id) : result.message ? applyMessageChange(list, result.message) : list);
@@ -920,7 +954,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const askToChat = useCallback(async (targetId: string) => {
     const owner = userIdRef.current;
     const result = await sendChatRequest(targetId).catch((cause: unknown) => {
-      if (owner === userIdRef.current) toast.error("Could not start chat", cause instanceof Error ? cause.message : "Try again.");
+      if (owner === userIdRef.current) toast.error("Could not start chat", userMessage(cause, "Try again."));
       return null;
     });
     if (!result || owner !== userIdRef.current) return;
@@ -950,7 +984,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       removePendingRequest(requestId);
       toast.toast({ title: canceled ? "Request canceled" : "This request is no longer pending." });
     } catch (cause) {
-      if (owner === userIdRef.current) toast.error("Could not cancel request", cause instanceof Error ? cause.message : "Try again.");
+      if (owner === userIdRef.current) toast.error("Could not cancel request", userMessage(cause, "Try again."));
     }
   }, [removePendingRequest, toast]);
 
@@ -960,7 +994,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       const result = await respondToRequest(requestId, accept).catch((cause: unknown) => {
         if (owner === userIdRef.current) {
           if (cause instanceof ApiError && cause.status === 404) removePendingRequest(requestId);
-          toast.error("Could not answer request", cause instanceof Error ? cause.message : "Try again.");
+          toast.error("Could not answer request", userMessage(cause, "Try again."));
         }
         return null;
       });
@@ -1021,6 +1055,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       peopleLoading: chatOpen && !peopleReady,
       peopleError,
       error,
+      safetyNotice: warning?.conversation === viewActiveId ? warning.message : null,
       conversations: viewConversations,
       requests: viewRequests,
       people: viewPeople,
@@ -1080,6 +1115,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       reportTypingStop,
       typingFor,
       viewActiveId,
+      warning,
       viewConversations,
       viewMessageMap,
       viewOnlineIds,
@@ -1088,7 +1124,37 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <CommunityContext.Provider value={value}>{children}</CommunityContext.Provider>;
+  const dismissWarning = () => setWarning(current => current && { ...current, open: false });
+  return <CommunityContext.Provider value={value}>
+    {children}
+    {warning?.open && authenticated && chatOpen && warning.conversation === viewActiveId && (
+      <SafetyWarning message={warning.message} onDismiss={dismissWarning} />
+    )}
+  </CommunityContext.Provider>;
+}
+
+// Chat itself is a native modal. A body portal would be inert behind it.
+function SafetyWarning({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+
+  return (
+    <dialog ref={ref} aria-labelledby="chat-safety-title" aria-describedby="chat-safety-description"
+      onCancel={event => { event.preventDefault(); onDismiss(); }}
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl border border-separator bg-surface p-6 text-foreground shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm">
+      <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-warning/10 text-warning">
+        <ShieldAlert aria-hidden className="size-6" />
+      </div>
+      <h2 id="chat-safety-title" className="text-lg font-semibold tracking-tight">Message blocked</h2>
+      <p id="chat-safety-description" className="mt-2 text-sm leading-6">{message}</p>
+      <p className="mt-3 text-xs leading-5 text-muted">The other person didn’t receive this. An admin can review the reason for the block.</p>
+      <Button onClick={onDismiss} className="mt-5 w-full rounded-full">Back to chat</Button>
+    </dialog>
+  );
 }
 
 export function useCommunity(): CommunityContextValue {

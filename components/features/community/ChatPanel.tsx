@@ -1,5 +1,7 @@
 "use client";
 
+import { updateDraft, type ChatDrafts } from "@/lib/chat-drafts";
+import { userMessage } from "@/lib/user-error";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { AnimatePresence } from "framer-motion";
@@ -15,6 +17,7 @@ import { Skeleton } from "@/components/ui/Feedback";
 import { ImagePreview } from "@/components/ui/ImagePreview";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useCommunity } from "@/components/providers/CommunityProvider";
+import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import { type ChatPerson, type MessageItem, type RequestItem } from "@/lib/community";
 
 const COMMUNITY_TABS = [
@@ -183,6 +186,7 @@ export function ChatPanel() {
     peopleLoading,
     peopleError,
     error,
+    safetyNotice,
     conversations,
     requests,
     people,
@@ -213,11 +217,15 @@ export function ChatPanel() {
   const selectedMessage = messages.find(message => message.id === optionsFor?.id);
   const replyTarget = reply?.conversationId === activeId ? messages.find(message => message.id === reply.id && !message.deleted) ?? null : null;
   const [rail, setRail] = useState<Rail>("threads");
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<ChatDrafts>({});
+  useDeferAppUpdate(Object.values(drafts).some(queue => queue.length > 0));
   const draftKey = user && activeId ? `${user.id}:${activeId}` : null;
-  const draft = draftKey ? drafts[draftKey] ?? "" : "";
+  const draft = draftKey ? drafts[draftKey]?.[0] : undefined;
   const setDraft = useCallback((text: string) => {
-    if (draftKey) setDrafts((previous) => ({ ...previous, [draftKey]: text }));
+    if (draftKey) setDrafts(previous => updateDraft(previous, draftKey, text));
+  }, [draftKey]);
+  const restoreDraft = useCallback((text: string, notice: string) => {
+    if (draftKey) setDrafts(previous => updateDraft(previous, draftKey, text, notice));
   }, [draftKey]);
   const [threadQuery, setThreadQuery] = useState("");
   const [requestQuery, setRequestQuery] = useState("");
@@ -267,7 +275,7 @@ export function ChatPanel() {
     } catch (cause) {
       if (controller.signal.aborted) return;
       scrollingToReply.current = false; pendingJump.current = null;
-      setJumpStatus({ conversationId: activeId, loading: false, error: cause instanceof Error ? cause.message : "Couldn't find the original message." });
+      setJumpStatus({ conversationId: activeId, loading: false, error: userMessage(cause, "Couldn't find the original message.") });
     }
   };
   useEffect(() => {
@@ -653,7 +661,7 @@ export function ChatPanel() {
                       {group.day}
                     </p>
                     {group.rows.map(message => <MessageBubble key={message.clientId || message.id} message={message} currentUserId={user?.id ?? ""} name={activeConversation.user.name}
-                      optionsOpen={optionsFor?.id === message.id} onReplyJump={id => void jumpToReply(id)} onOptions={anchor => { setThreadOptions(null); setOptionsFor(current => current?.id === message.id ? null : { id: message.id, anchor }); }} onRetry={() => retryMessage(message.clientId)} onCancelUpload={() => cancelUpload(message.clientId)} onMediaLoad={() => { const node = scrollRef.current; if (node && pinnedRef.current) node.scrollTop = node.scrollHeight; }} />)}
+                      optionsOpen={optionsFor?.id === message.id} onReplyJump={id => void jumpToReply(id)} onOptions={anchor => { setThreadOptions(null); setOptionsFor(current => current?.id === message.id ? null : { id: message.id, anchor }); }} onRetry={() => retryMessage(message.clientId, restoreDraft)} onCancelUpload={() => cancelUpload(message.clientId)} onMediaLoad={() => { const node = scrollRef.current; if (node && pinnedRef.current) node.scrollTop = node.scrollHeight; }} />)}
                   </div>
                 ))}
                 {!messages.length && historyState === "ready" && !typingLabel ? (
@@ -668,7 +676,7 @@ export function ChatPanel() {
               </div>
 
               {activeConversation.messagingDisabled ? <div className="flex-none border-t border-dock-line p-4 text-center text-sm text-muted">{activeConversation.blockedByMe ? <>You blocked this user. <Button variant="ghost" size="sm" onClick={() => { if (threadMenuButton.current) setThreadOptions({ id: activeConversation.id, anchor: threadMenuButton.current }); }} className="font-semibold text-accent underline">Manage block</Button></> : "Messaging is unavailable in this conversation."}</div> : <MessageComposer key={draftKey} name={activeConversation.user.name}
-                draft={draft} setDraft={setDraft} reply={replyTarget} onCancelReply={() => setReply(null)} onSend={(text, attachment) => { const queued = sendText(text, attachment, replyTarget ?? undefined); if (queued) setReply(null); return queued; }} onTyping={reportTyping} onStopTyping={reportTypingStop} />}
+                safetyNotice={safetyNotice} draft={draft?.text ?? ""} rejection={draft?.notice} setDraft={setDraft} reply={replyTarget} onCancelReply={() => setReply(null)} onSend={(text, attachment) => { const queued = sendText(text, attachment, replyTarget ?? undefined, restoreDraft); if (queued) setReply(null); return queued; }} onTyping={reportTyping} onStopTyping={reportTypingStop} />}
               <AnimatePresence>
                 {selectedMessage && optionsFor ? <MessageActions key={`message-${selectedMessage.id}`} anchor={optionsFor.anchor} message={selectedMessage} currentUserId={user?.id ?? ""} disabled={!!activeConversation.messagingDisabled}
                   onReply={() => { setReply(selectedMessage); setOptionsFor(null); }} onChange={action => changeMessage(selectedMessage, action)} onClose={() => setOptionsFor(null)} /> : null}

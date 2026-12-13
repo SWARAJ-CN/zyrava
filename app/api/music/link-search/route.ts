@@ -274,8 +274,34 @@ async function instagramRecording(url: string, signal: AbortSignal): Promise<Rec
   return null;
 }
 
+// Bound streamed requests too, even when Content-Length is absent.
+async function readLinkRequest(request: Request) {
+  const limit = 16 * 1024;
+  if (!request.body || Number(request.headers.get("content-length")) > limit) return null;
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(limit);
+  let offset = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > limit - offset) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, offset);
+      offset += value.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(0, offset)));
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => null);
+  const body = await readLinkRequest(request);
   const source = body?.source;
   if (!["youtube", "spotify", "instagram"].includes(source) || typeof body?.url !== "string")
     return Response.json({ error: "Select a platform and paste a link." }, { status: 400 });

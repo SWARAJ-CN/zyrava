@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import {
   createContext,
   useCallback,
@@ -141,9 +142,7 @@ export function CustomizationProvider({ children }: { children: ReactNode }) {
             owner,
             busy: false,
             error:
-              err instanceof Error
-                ? err.message
-                : "Could not load customization.",
+              userMessage(err, "Could not load customization."),
           });
         throw err;
       } finally {

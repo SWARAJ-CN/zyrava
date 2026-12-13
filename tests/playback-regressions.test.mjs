@@ -225,38 +225,93 @@ test('notification Play is explicit and does not toggle a running track off', ()
   const events = [];
   const ctx = {
     audioRef: { current: { paused: false, play: () => { events.push('play'); return Promise.resolve(); } } },
-    currentRef: { current: {id:'song'} },
+    currentRef: { current: {id:'song'} }, navigator: { mediaSession: { playbackState: 'paused' } },
     userPausedRef: { current: true }, shouldPlayRef: { current: false },
     clearRecovery: () => events.push('cancel retry'), audioContextRef: {current: null},
   };
   vm.runInNewContext(callback('playPlayback'), ctx)();
   assert.equal(ctx.shouldPlayRef.current, true);
   assert.equal(ctx.userPausedRef.current, false);
+  assert.equal(ctx.navigator.mediaSession.playbackState, 'playing');
   assert.deepEqual(events, ['cancel retry', 'play']);
 });
 
+test('direct OS pause cancels retries and a single native resume restores playback', () => {
+  const ctx = {
+    audioRef: { current: { paused: true, readyState: 4 } },
+    currentRef: { current: { id: 'track' } },
+    userPausedRef: { current: false }, shouldPlayRef: { current: true }, pendingEndRef: { current: true },
+    audioContextRef: { current: null }, clearRecovery() { ctx.cancelled = true; },
+    setPlaying(value) { ctx.playing = value; }, syncPosition() {},
+    navigator: { mediaSession: { playbackState: 'playing' } },
+  };
+  const pause = vm.runInNewContext(callback('handlePause'), ctx);
+  const play = vm.runInNewContext(callback('handlePlay'), ctx);
+  pause();
+  play(); // An old play event is still in the event queue.
+  assert.equal(ctx.navigator.mediaSession.playbackState, 'paused');
+  assert.equal(ctx.cancelled, true);
+  assert.equal(ctx.shouldPlayRef.current, false);
+  assert.equal(ctx.pendingEndRef.current, false);
+  ctx.audioRef.current.paused = false;
+  play();
+  pause(); // An old pause event should not undo the new play.
+  assert.equal(ctx.playing, true);
+  assert.equal(ctx.shouldPlayRef.current, true);
+  assert.equal(ctx.userPausedRef.current, false);
+  assert.equal(ctx.navigator.mediaSession.playbackState, 'playing');
+});
+
+test('a source reload and natural track end do not cancel playback intent', () => {
+  const ctx = {
+    audioRef: {current: {paused: true, readyState: 0}}, currentRef: {current: {id: 'song'}},
+    swapUntilRef: {current: Date.now() + 2000}, shouldPlayRef: {current: true},
+    navigator: {}, syncPosition() {}, setPlaying() {},
+  };
+  const pause = vm.runInNewContext(callback('handlePause'), ctx);
+  pause();
+  ctx.audioRef.current = {paused: true, ended: true, readyState: 4};
+  pause();
+  assert.equal(ctx.shouldPlayRef.current, true);
+});
+
 test('invalid metadata and an unsupported action do not disable notification Pause', () => {
-  let effect;
+  const effects = [];
   function visit(node) {
-    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect' && node.arguments[0]?.getText(source).includes('new MediaMetadata')) effect = node.arguments[0].getText(source);
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect') {
+      const body = node.arguments[0].getText(source);
+      if (body.includes('new MediaMetadata') || body.includes('session.setActionHandler')) effects.push(body);
+    }
     ts.forEachChild(node, visit);
   }
   visit(source);
+  assert.equal(effects.length, 2);
   const actions = {};
   let paused = false;
   const ctx = {
-    current: {title:'Track',artist:'Artist',imageLarge:'bad'},
+    hasTrack: true, current: {title:'Track',artist:'Artist',imageLarge:'bad'},
     navigator: {mediaSession: {setActionHandler: (name, handler) => {if(name === 'seekto')throw Error('Unsupported'); actions[name] = handler;}}},
     MediaMetadata: class {constructor(){throw Error('Invalid metadata');}},
-    playPlayback: () => {}, pausePlayback: () => {paused = true;},
+    mediaArtwork: () => [], playPlayback: () => {}, pausePlayback: () => {paused = true;}, stop() {}, syncPosition() {},
   };
-  const cleanup = vm.runInNewContext(ts.transpile(`(${effect})()`), ctx);
+  const cleanups = effects.map(effect => vm.runInNewContext(ts.transpile(`(${effect})()`), ctx));
   actions.pause();
   assert.equal(paused, true);
-  cleanup();
+  for (const cleanup of cleanups) cleanup?.();
   assert.equal(actions.pause, null);
+  assert.equal(ctx.navigator.mediaSession.playbackState, 'none');
 });
 
+test('notification artwork uses available covers and falls back to the application icon', () => {
+  const exports = {};
+  const code = ts.transpileModule(fs.readFileSync('lib/media-session.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  new Function('exports', code)(exports);
+  assert.equal(exports.mediaArtwork({ image: '/cover.webp' })[0].src, '/cover.webp');
+  assert.equal(exports.mediaArtwork({ imageLarge: 'broken' })[0].src, '/icons/pwa-192x192.png');
+  assert.equal(exports.mediaArtwork({ image: '/a.jpg', imageLarge: '/a.jpg' }).length, 1);
+});
 
 test('Next on a restored player advances into appended feed songs without replaying the saved track', () => {
   const p=player({queueLabel:'Recently played',index:0,queue:[{id:'saved'},{id:'feed-a'},{id:'feed-b'}]});

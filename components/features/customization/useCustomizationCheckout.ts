@@ -1,5 +1,6 @@
 "use client";
 
+import { UserFacingError, userMessage } from "@/lib/user-error";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { CustomizationConfig } from "@/lib/customization";
@@ -11,6 +12,7 @@ import {
 } from "@/lib/razorpay";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useCustomization } from "@/components/providers/CustomizationProvider";
+import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 
 export function useCustomizationCheckout(
   mode: "customization" | "donation" = "customization",
@@ -23,6 +25,7 @@ export function useCustomizationCheckout(
     configured: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  useDeferAppUpdate(busy);
   const [pending, setPending] = useState<CustomizationPayment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
@@ -124,7 +127,7 @@ export function useCustomizationCheckout(
       if (await confirm(payment, proof)) return true;
       if (i < 2) await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    throw new Error(
+    throw new UserFacingError(
       "Payment is still being confirmed. Use Check payment below; do not pay again.",
     );
   };
@@ -138,9 +141,7 @@ export function useCustomizationCheckout(
     } catch (e) {
       if (alive.current)
         setError(
-          e instanceof Error
-            ? e.message
-            : "Payment could not be confirmed. Check its status before paying again.",
+          userMessage(e, "Payment could not be confirmed. Check its status before paying again."),
         );
       return false;
     } finally {
@@ -154,7 +155,7 @@ export function useCustomizationCheckout(
   const pay = (recipientId: string, config: CustomizationConfig) =>
     run(async () => {
       if (!pricing?.configured)
-        throw new Error(
+        throw new UserFacingError(
           "Payments are not available yet. Please try again later.",
         );
       await loadRazorpay(); // Do not create an order if the checkout script is blocked.
@@ -193,9 +194,9 @@ export function useCustomizationCheckout(
   const donate = (amount: number) =>
     run(async () => {
       if (!pricing?.configured)
-        throw new Error("Support payments are unavailable right now.");
+        throw new UserFacingError("Support payments are unavailable right now.");
       if (!Number.isSafeInteger(amount) || amount < 100 || amount > 1000000)
-        throw new Error("Choose an amount between ₹1 and ₹10,000.");
+        throw new UserFacingError("Choose an amount between ₹1 and ₹10,000.");
       await loadRazorpay();
       const fingerprint = JSON.stringify({ purpose: "donation", amount });
       if (attempt.current?.fingerprint !== fingerprint)
@@ -226,7 +227,7 @@ export function useCustomizationCheckout(
       run(async () => {
         const done = await confirm(payment);
         if (!done)
-          throw new Error(
+          throw new UserFacingError(
             "No completed payment yet. If money was debited, wait and check again. Otherwise you can resume this checkout.",
           );
         return done;

@@ -54,7 +54,7 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error instanceof LyricsUpstreamError && error.status === 429) {
       return Response.json(
-        { error: "The lyrics service is rate limiting us — try again in a moment." },
+        { error: "Lyrics are temporarily unavailable. Please try again in a moment." },
         { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "30" } }
       );
     }

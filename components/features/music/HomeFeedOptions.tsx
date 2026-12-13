@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, MessageSquare, Share2, Star } from "lucide-react";
@@ -108,7 +109,7 @@ function FeedbackCard({ round, userId, suspended }: { round: string; userId: str
       setDone(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) { setOpen(false); setDone(true); }
-      setError(err instanceof Error ? err.message : "Could not send feedback. Try again.");
+      setError(userMessage(err, "Could not send feedback. Try again."));
     } finally { setBusy(false); }
   }
   if (done) return <p role="status" className="mt-3 text-sm text-muted">{error || "Thanks for sharing your feedback."}</p>;

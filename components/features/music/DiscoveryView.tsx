@@ -31,10 +31,10 @@ export function DiscoveryView({ section, view }: { section: DiscoverySection; vi
       try {
         const response = await fetch(url, { signal: controller.signal });
         const payload: CatalogueResult = await response.json();
-        if (!response.ok) throw new Error(payload.error || "Could not load the catalogue.");
+        if (!response.ok || payload.error) throw new Error();
         if (!controller.signal.aborted) setResult({ key, data: payload });
-      } catch (error) {
-        if (!controller.signal.aborted) setResult({ key, data: { error: error instanceof Error ? error.message : "Could not load the catalogue." } });
+      } catch {
+        if (!controller.signal.aborted) setResult({ key, data: { error: "Couldn’t load music. Please try again." } });
       }
     }
     void load();

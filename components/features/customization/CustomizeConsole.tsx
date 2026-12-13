@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import {
   useCallback,
   useEffect,
@@ -281,7 +282,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
       }
     } catch (e) {
       if (version === searchRevision.current)
-        setSearchError(e instanceof Error ? e.message : "Search failed.");
+        setSearchError(userMessage(e, "Search failed."));
     } finally {
       if (version === searchRevision.current) setSearching(false);
     }
@@ -309,7 +310,7 @@ function ConsoleBody({ me }: { me: CustomizationPerson }) {
       );
     } catch (e) {
       setSaveError(
-        e instanceof Error ? e.message : "Could not save your customization.",
+        userMessage(e, "Could not save your customization."),
       );
     } finally {
       saveLock.current = false;

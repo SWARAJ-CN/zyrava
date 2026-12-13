@@ -147,10 +147,122 @@ test('window pagination does not discard overfetched tracks and preserves record
   assert.deepEqual(pages.flatMap(p => p.songs.map(s => s.id)), Array.from({length: 40}, (_, i) => String(i)));
   assert.equal(api.dedupeSongs([original, remix]).length, 2);
 });
+test('feed fills a three-song first batch, preserves overflow on jumps and keeps Previous stable', async () => {
+  const getPage = loader()('lib/feed-pagination.ts').createFeedPager(10);
+  const { signal } = new AbortController();
+  const tracks = Array.from({ length: 22 }, (_, i) => song(String(i), `Track ${i}`));
+  const batches = [tracks.slice(0, 3), [{ ...tracks[0], id: 'another-album' }, ...tracks.slice(3, 12)], tracks.slice(12)];
+  const calls = [];
+  const read = async i => {
+    calls.push(i);
+    return { songs: batches[i], remainingPages: batches.length - i - 1 };
+  };
+  const first = await getPage(0, read, signal);
+  assert.deepEqual(calls, [0, 1]);
+  assert.equal(first.total, undefined);
+  const last = await getPage(2, read, signal);
+  const middle = await getPage(1, read, signal);
+  const previous = await getPage(0, read, signal);
+  assert.deepEqual(previous.songs, first.songs);
+  assert.deepEqual([first, middle, last].map(p => [p.offset, p.songs.length]), [[0, 10], [10, 10], [20, 2]]);
+  assert.deepEqual([first, middle, last].flatMap(p => p.songs), tracks);
+  assert.equal(last.total, 22);
+  assert.equal(last.pageCount, 3);
+  assert.deepEqual(calls, [0, 1, 2]);
+});
+
+test('sparse feed counts actual rows, limits lookahead and suppresses an empty last page', async () => {
+  const getPage = loader()('lib/feed-pagination.ts').createFeedPager(10);
+  const { signal } = new AbortController();
+  const tracks = Array.from({ length: 13 }, (_, i) => song(String(i), `Recording ${i}`));
+  let calls = 0;
+  const read = async i => {
+    calls++;
+    if (i === 0) return { songs: tracks.slice(0, 3), remainingPages: 245 };
+    if (i === 4) return { songs: tracks.slice(3), remainingPages: 1 };
+    return { songs: [], remainingPages: i < 4 ? 245 - i : 0 };
+  };
+  const first = await getPage(0, read, signal);
+  assert.equal(calls, 4);
+  assert.equal(first.songs.length, 3);
+  const next = await getPage(1, read, signal);
+  assert.equal(next.offset, 3);
+  assert.equal(next.songs.length, 10);
+  const end = await getPage(2, read, signal);
+  assert.equal(end.batch, 1);
+  assert.equal(end.pageCount, 2);
+  assert.equal(end.total, 13);
+});
+
+test('a failed top-up leaves matching songs visible and retries the same source on Next', async () => {
+  const getPage = loader()('lib/feed-pagination.ts').createFeedPager(2);
+  const { signal } = new AbortController();
+  const first = await getPage(0, async i => {
+    if (i) throw new Error('Offline');
+    return { songs: [original], remainingPages: 1 };
+  }, signal);
+  assert.deepEqual(first.songs, [original]);
+  const next = await getPage(1, async i => {
+    assert.equal(i, 1);
+    return { songs: [remix], remainingPages: 0 };
+  }, signal);
+  assert.equal(next.offset, 1);
+  assert.deepEqual(next.songs, [remix]);
+});
+
+test('cancelled lookahead never consumes the next tracks or commits a stale page', async () => {
+  const getPage = loader()('lib/feed-pagination.ts').createFeedPager(2);
+  const controller = new AbortController();
+  await assert.rejects(getPage(0, async i => {
+    if (!i) return { songs: [original], remainingPages: 1 };
+    controller.abort();
+    return { songs: [instrumental], remainingPages: 0 };
+  }, controller.signal), { name: 'AbortError' });
+  const retry = await getPage(0, async i => {
+    assert.equal(i, 1);
+    return { songs: [remix], remainingPages: 0 };
+  }, new AbortController().signal);
+  assert.deepEqual(retry.songs, [original, remix]);
+});
+
 test('typed searches do not demote the requested artist for diversity', () => {
-  const load = loader({ mocks: { '@/components/features/music/filters': { matchesRegions: () => false, matchesVibe: () => false } } });
+  const load = loader();
   const songs = [instrumental, original, song('second'), song('third')];
   assert.deepEqual(load('lib/recommend.ts').rankSongs(songs, { query: 'The Child in Us by Enigma' }).slice(0,3).map(s => s.id), ['original','second','third']);
+});
+
+test('Malayalam devotional queries stay scoped and exclude other languages before ranking', () => {
+  const load = loader();
+  const { VIBES, vibeQueries } = load('components/features/music/filters.ts');
+  const { rankSongs } = load('lib/recommend.ts');
+  const devotional = VIBES.find(vibe => vibe.value === 'devotional');
+  const context = { regionLabels: ['Malayalam'], vibes: [devotional] };
+  for (const page of [0, 1, 8]) {
+    const queries = vibeQueries(devotional, context.regionLabels, page);
+    assert.ok(queries.includes('malayalam devotional songs'));
+    assert.ok(queries.every(query => query.startsWith('malayalam ')));
+  }
+  const hymn = song('hymn', 'Pampa Ganapathy', 'Singer', 'Devotional Songs');
+  const pool = [
+    ...['Hindi', 'Tamil', '', 'Malayalam Hindi'].map(language => ({ ...hymn, language })),
+    { ...song('artist', 'Love Song', 'Krishna', 'Drama'), language: 'Malayalam' },
+    { ...hymn, id: 'correct', language: '  MALAYALAM ' },
+    { ...song('local', 'അയ്യപ്പ ശരണം'), language: 'മലയാളം' },
+  ];
+  assert.deepEqual(rankSongs(pool, context).map(s => s.id), ['correct', 'local']);
+  assert.deepEqual(rankSongs(pool.slice(0, 5), context), []);
+  assert.deepEqual(rankSongs(pool, { ...context, query: 'Pampa Ganapathy' }).map(s => s.id), ['correct', 'local']);
+});
+
+test('language selection uses whole tags, with alternatives within a group and unrestricted Mix', () => {
+  const load = loader();
+  const { rankSongs } = load('lib/recommend.ts');
+  const pool = ['Malayalam', 'Malay', 'Korean', 'Oriya', 'Hindi'].map(language => ({ ...song(language), language }));
+  const ids = (...regionLabels) => rankSongs(pool, { regionLabels }).map(s => s.id);
+  assert.deepEqual(ids('Malay'), ['Malay']);
+  assert.deepEqual(ids('Malayalam', 'Hindi'), ['Malayalam', 'Hindi']);
+  assert.deepEqual(ids('K-pop', 'Odia'), ['Korean', 'Oriya']);
+  assert.equal(ids('Mix').length, pool.length);
 });
 
 test('home defaults to Mix and shuffles across language pools without changing cached results', () => {
@@ -214,11 +326,76 @@ test('Mix keeps chart leaders first, rotates languages, and removes duplicate re
   assert.deepEqual(interleaveCharts([]), []);
 });
 
-test('Mix chart requests are shared, cached, and tolerate a missing language chart', async () => {
+test('Mix reads playable multilingual singles and play counts from both catalogue formats', async () => {
+  const row = (await directPayload([original]).json()).results[0];
+  row.type = 'song';
+  row.play_count = '253128';
+  row.more_info.release_date = '2026-11-30';
+  const api = loader({ bases: 'https://mirror.example/api', fetch: async (url, options) => {
+    if (new URL(url).hostname === 'mirror.example') {
+      return Response.json({ data: { results: [{ ...raw(original), year: 2026, releaseDate: '2026-11-30', playCount: 253128 }] } });
+    }
+    assert.match(options.headers.Cookie, /malayalam/);
+    assert.match(options.headers.Cookie, /telugu/);
+    return Response.json({ new_trending: [row], new_albums: [row, { ...row, type: 'album' }, { type: 'song' }] });
+  } })('lib/saavn.ts');
+  const { trending, releases } = await api.getMixHighlights();
+  const mirror = await api.searchSongs('test', 10, 1, { quality: false });
+  assert.equal(releases.length, 1);
+  assert.equal(mirror.songs[0].year, '2026');
+  for (const track of [trending[0], releases[0], mirror.songs[0]]) {
+    assert.equal(track.playCount, 253128);
+    assert.equal(track.releaseDate, '2026-11-30');
+  }
+});
+
+test('Mix ranks current chart hits above lifetime plays and features a new single and a popular recent hit', () => {
+  const load = loader();
+  const { rankTrendingMix } = load('lib/trending-mix.ts');
+  const { pickFreshTrending } = load('lib/feed-mix.ts');
+  const now = Date.parse('2026-12-13');
+  const track = (id, language, releaseDate, playCount) => ({
+    ...song(id, id, id), language, releaseDate, playCount,
+  });
+  const classic = track('classic', 'english', '2012-01-01', 900000000);
+  const leader = track('leader', 'tamil', '2026-11-10', 4000000);
+  const hit = track('hit', 'malayalam', '2026-09-10', 9000000);
+  const single = track('single', 'telugu', '2026-12-11', 8000);
+  const future = track('future', 'hindi', '2027-01-01', 99999999);
+  const ranked = rankTrendingMix([[classic], [leader, hit]], {
+    trending: [leader], releases: [single, future, classic],
+  }, now);
+  assert.equal(ranked[0].id, 'leader');
+  assert.equal(ranked.length, 4);
+  assert.deepEqual(pickFreshTrending(ranked, [], 4, now).map(s => s.id), ['leader', 'single', 'hit', 'classic']);
+  assert.equal(pickFreshTrending(ranked, ['leader'], 3, now).some(s => s.id === 'leader'), false);
+  assert.deepEqual(rankTrendingMix([], { trending: [], releases: [single, future, classic] }, now), [single]);
+});
+
+test('Mix gives discovery spots to strong picks and falls back to ranked songs without charts', () => {
+  const load = loader();
+  const { mixCandidates } = load('lib/feed-mix.ts');
+  const { selectDiscoveryTracks } = load('lib/discovery-feed.ts');
+  const now = Date.parse('2026-12-13');
+  const charts = Array.from({ length: 12 }, (_, n) => song('c' + n, 'Track ' + n, 'Artist ' + n, 'Album ' + n));
+  const old = { ...song('old', 'Old', 'A', 'Old'), playCount: 3 };
+  const fresh = { ...song('fresh', 'Fresh', 'B', 'Fresh'), releaseDate: '2026-12-12' };
+  const popular = { ...song('popular', 'Popular', 'C', 'Popular'), language: 'french', playCount: 3000000 };
+  const discovery = [old, popular, fresh];
+  const first = selectDiscoveryTracks(mixCandidates(discovery, charts, [], 10, now), 10);
+  assert.deepEqual(first.slice(0, 7), charts.slice(0, 7));
+  assert.deepEqual(first.slice(7), [fresh, popular, charts[7]]);
+  assert.deepEqual(mixCandidates(discovery, [], [], 10, now), [fresh, popular, old]);
+  assert.deepEqual(discovery, [old, popular, fresh]);
+});
+
+test('Mix chart requests are shared, cached, and tolerate a missing chart and release feed', async () => {
   let calls = 0;
+  let highlights = 0;
   const { dedupeSongs } = loader()('lib/saavn.ts');
   const { getTrendingMix } = loader({ mocks: { '@/lib/saavn': {
     dedupeSongs,
+    getMixHighlights: async () => { highlights++; throw new Error('Unavailable'); },
     getPlaylistDetail: async id => {
       calls++;
       if (id === '1134651042') throw new Error('Temporarily down');
@@ -231,6 +408,7 @@ test('Mix chart requests are shared, cached, and tolerate a missing language cha
   assert.deepEqual(first, second);
   assert.deepEqual(await getTrendingMix(), first);
   assert.equal(calls, 4);
+  assert.equal(highlights, 1);
 });
 
 test('refreshing Trending Mix changes the selection without losing language variety', () => {
@@ -238,9 +416,9 @@ test('refreshing Trending Mix changes the selection without losing language vari
   const pool = ['english', 'hindi', 'tamil', 'malayalam'].flatMap(language =>
     Array.from({ length: 8 }, (_, index) => ({ ...song(`${language}${index}`, `${language} ${index}`, `Artist ${index}`), language }))
   );
-  const first = pickFreshTrending(pool, [], 10, () => 0.4);
+  const first = pickFreshTrending(pool, [], 10);
   const history = JSON.stringify(first.map(song => song.id));
-  const next = pickFreshTrending(pool, readMixHistory(history), 10, () => 0.4);
+  const next = pickFreshTrending(pool, readMixHistory(history), 10);
   assert.equal(first.length, 10);
   assert.equal(next.length, 10);
   assert.ok(next.every(song => !first.some(previous => previous.id === song.id)));
@@ -460,4 +638,74 @@ test('Reel recognition ignores muted audio and off-platform media URLs', () => {
   for (const url of ['http://s.fbcdn.net/a', 'https://fbcdn.net.example/a', 'https://s.fbcdn.net:8080/a'])
     assert.equal(reelAudioUrl(media(url)), undefined);
   assert.equal(reelAudioUrl({ ...media('https://s.fbcdn.net/a'), clips_metadata: { original_sound_info: { should_mute_audio: true } } }), undefined);
+});
+
+test('link lookup bounds the request body before contacting a provider', async () => {
+  let calls = 0;
+  const { POST } = loader({ fetch: async () => { calls++; } })('app/api/music/link-search/route.ts');
+  const response = await POST(new Request('https://app.test/', {
+    method: 'POST', body: JSON.stringify({
+      source: 'youtube', url: 'https://youtu.be/abcdefghijk', extra: 'a'.repeat(17000),
+    }),
+  }));
+  assert.equal(response.status, 400);
+  assert.equal(calls, 0);
+});
+
+test('account errors keep status and known fields without forwarding diagnostics', async () => {
+  const internal = 'PRIVATE_TEST_KEY=do-not-display';
+  for (const status of [401, 403, 422, 429, 503]) {
+    const { apiFetch, ApiError } = loader({ fetch: async () => Response.json({
+      error: internal, details: [{ path: 'body.email', message: internal }, { path: internal, message: internal }],
+    }, { status }) })('lib/api.ts');
+    await assert.rejects(apiFetch('/api/auth/login', { auth: false }), error => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, status);
+      assert.ok(!error.message.includes(internal));
+      assert.ok(!JSON.stringify(error).includes(internal));
+      if (status === 422) assert.deepEqual(error.details, [{ path: 'body.email', message: 'Enter a valid email address.' }]);
+      return true;
+    });
+  }
+});
+
+test('session bootstrap hides transport failures and account requests cannot change origin', async () => {
+  let calls = 0;
+  const { apiFetch } = loader({ fetch: async () => { calls++; throw new Error('PRIVATE_TEST_KEY'); } })('lib/api.ts');
+  for (const path of ['https://other.test/api/auth', '//other.test/api/', '/api/../page']) {
+    await assert.rejects(apiFetch(path));
+  }
+  assert.equal(calls, 0);
+  await assert.rejects(apiFetch('/api/auth/register', { method: 'POST' }), /Check your connection/);
+  assert.equal(calls, 1);
+});
+
+test('intimate image requests trigger the chat warning on sends, edits and media checks', async () => {
+  const { apiFetch, ChatSafetyError } = loader({ fetch: async () => Response.json({
+    safety: 'intimate_request', error: 'PRIVATE_TEST_KEY',
+  }, { status: 422 }) })('lib/api.ts');
+  for (const path of ['/api/community/message', '/api/community/message/edit', '/api/media/complete']) {
+    await assert.rejects(apiFetch(path), error => {
+      assert.ok(error instanceof ChatSafetyError);
+      assert.equal(error.reason, 'intimate_request');
+      assert.match(error.message, /intimate photos or videos/);
+      assert.doesNotMatch(error.message, /PRIVATE_TEST_KEY/);
+      return true;
+    });
+  }
+});
+
+test('chat warnings use public reasons and never render raw provider diagnostics', async () => {
+  const load = loader({ fetch: async () => Response.json({
+    safety: 'private_details', error: 'PRIVATE_TEST_KEY',
+  }, { status: 422 }) });
+  const { apiFetch, ChatSafetyError } = load('lib/api.ts');
+  await assert.rejects(apiFetch('/api/community/message'), error => {
+    assert.ok(error instanceof ChatSafetyError);
+    assert.equal(error.reason, 'private_details');
+    assert.match(error.message, /one-time codes/);
+    assert.doesNotMatch(error.message, /PRIVATE_TEST_KEY/);
+    return true;
+  });
+  await assert.rejects(apiFetch('/api/auth/login'), error => !(error instanceof ChatSafetyError));
 });

@@ -1,37 +1,54 @@
 /*
  * Offline shell for the installed app.
  *
- * Only two things are ever stored: Next's immutable build assets, and the last
- * HTML document for a top-level navigation. Everything else — the API, the
- * artwork CDNs, RSC payloads — goes straight to the network, so a stale cache
- * can never serve an out-of-date page shell or someone else's audio.
- *
- * v5: the icon's black frame was screened out onto the app's own background,
- * so the old copies have to go the same way. /icons/* keeps its file names,
- * which is what the version above is for.
+ * Only static assets and a dedicated anonymous document can enter the cache.
+ * Never persist navigation responses, account data or API errors.
  */
 const development = self.location?.search === "?dev";
-const SHELL = "zyrava-shell-v5";
-const ASSETS = "zyrava-assets-v5";
+if (!development) importScripts("/app-version.js");
+const SHELL = "zyrava-shell-" + self.zyravaBuild;
+const ASSETS = "zyrava-assets-" + self.zyravaBuild;
+
+const offlinePath = "/offline-shell";
+
+async function cacheShell() {
+  const cache = await caches.open(SHELL);
+  if (await cache.match(offlinePath)) return;
+  const response = await fetch(offlinePath, {
+    credentials: "omit", redirect: "error", cache: "no-cache", referrerPolicy: "no-referrer",
+  });
+  if (response.status !== 200 || response.redirected || response.url !== self.location.origin + offlinePath ||
+      !/^text\/html(?:;|$)/i.test(response.headers.get("Content-Type") || "") ||
+      /private|no-store/i.test(response.headers.get("Cache-Control") || "")) {
+    throw new Error("Offline shell unavailable");
+  }
+  // The static offline route has its own page chunk. Warm it before taking
+  // over from the previous build, even if the user never visits that route.
+  const html = await response.clone().text();
+  const paths = new Set();
+  for (const [, path] of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) {
+    const url = new URL(path, self.location.origin);
+    if (url.pathname.startsWith("/_next/static/")) paths.add(url.href);
+  }
+  const assets = await caches.open(ASSETS);
+  await assets.addAll([...paths]);
+  await cache.put(offlinePath, response);
+}
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    (async () => {
-      if (development) return;
-      // A stamped copy of the shell, so a launched app with no network still
-      // opens on its first run rather than staring at a dinosaur.
-      try {
-        const response = await fetch("/", { cache: "no-store" });
-        if (response.ok) {
-          const cache = await caches.open(SHELL);
-          await cache.put("/index.html", response.clone());
+  event.waitUntil((async () => {
+    if (!development) {
+      try { await cacheShell(); }
+      catch (error) {
+        // Keep a working offline install until the complete release is available.
+        if (self.registration.active) {
+          await Promise.all([caches.delete(SHELL), caches.delete(ASSETS)]);
+          throw error;
         }
-      } catch {
-        /* offline install — the first normal load will fill the shell */
       }
-    })()
-  );
-  self.skipWaiting();
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (event) => {
@@ -40,7 +57,7 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => key.startsWith("zyrava-") && (development || (key !== SHELL && key !== ASSETS))).map((key) => caches.delete(key))
+          keys.filter((key) => (key.startsWith("zyrava-shell-") || key.startsWith("zyrava-assets-")) && (development || (key !== SHELL && key !== ASSETS))).map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
@@ -52,11 +69,9 @@ self.addEventListener("fetch", (event) => {
   if (development || request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || url.pathname === "/api" || url.pathname.startsWith("/api/")) return;
 
-  // Build assets are content-hashed, so a cached copy can never be the wrong
-  // one. The icons and the wake animation keep their names, which is what the
-  // version above is for.
+  // Named icons and animations also get a fresh cache on each deployment.
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
@@ -75,14 +90,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          caches.open(SHELL).then((cache) => cache.put("/index.html", response.clone()));
-          return response;
-        })
-        .catch(async () => (await caches.match("/index.html")) ?? Response.error())
-    );
+    if (url.pathname === "/") event.waitUntil(cacheShell().catch(() => {}));
+    event.respondWith(fetch(request, { cache: "no-store" }).catch(async () => {
+      const cache = await caches.open(SHELL);
+      return (await cache.match(offlinePath)) ?? Response.error();
+    }));
   }
 });
 
@@ -100,8 +112,51 @@ self.addEventListener("push", (event) => {
   }));
 });
 
+// A user-enabled, silent shortcut alongside Chrome's native transport.
+// Address only the requesting tab, even when another Zyrava window has focus.
+self.addEventListener("message", (event) => {
+  const { data, source } = event;
+  if (!source?.id || source.type !== "window") return;
+  const tag = "zyrava:player:" + source.id;
+  if (data?.type === "zyrava:player-close") {
+    event.waitUntil(self.registration.getNotifications({ tag }).then(items => items.forEach(item => item.close())));
+    return;
+  }
+  if (data?.type !== "zyrava:player-show") return;
+  const actions = [];
+  if (typeof data.liked === "boolean") {
+    actions.push(data.liked ? { action: "unlike", title: "♥ Liked" } : { action: "like", title: "♡ Like" });
+  }
+  actions.push(data.playing ? { action: "pause", title: "Pause" } : { action: "play", title: "Play" });
+  event.waitUntil(self.registration.showNotification(data.title || "ZYRAVA", {
+    tag, silent: true, renotify: false, requireInteraction: true,
+    body: [data.artist, "ZYRAVA"].filter(Boolean).join(" · "),
+    icon: "/icons/pwa-192x192.png", badge: "/icons/music-badge.png",
+    actions: actions.slice(0, Notification.maxActions),
+    data: { action: "zyrava:player", clientId: source.id, version: data.version },
+  }).catch(() => source.postMessage({ type: "zyrava:player-action", version: data.version, action: "failed" })));
+});
+
+async function playerAction(notification, action) {
+  const { clientId, version } = notification.data;
+  const client = await self.clients.get(clientId);
+  if (!client) { notification.close(); return; }
+  if (!action) { await client.focus(); return; }
+  client.postMessage({ type: "zyrava:player-action", version, action });
+}
+
+self.addEventListener("notificationclose", (event) => {
+  if (event.notification.data?.action === "zyrava:player") {
+    event.waitUntil(playerAction(event.notification, "dismiss"));
+  }
+});
+
 // Online alerts carry only a generic Community action, never a person's data.
 self.addEventListener("notificationclick", (event) => {
+  if (event.notification.data?.action === "zyrava:player") {
+    event.waitUntil(playerAction(event.notification, event.action));
+    return;
+  }
   const community = event.notification.data?.action === "zyrava:open-community";
   event.notification.close();
   event.waitUntil((async () => {

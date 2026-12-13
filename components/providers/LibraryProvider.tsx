@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import {
   createContext,
   useCallback,
@@ -245,7 +246,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       void save().catch((error: unknown) => {
         setState(before);
         toast({
-          title: error instanceof Error ? error.message : "Could not reach your account.",
+          title: userMessage(error, "Could not reach your account."),
           description: "The change was not saved.",
           variant: "error",
         });

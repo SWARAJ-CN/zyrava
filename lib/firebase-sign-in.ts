@@ -17,7 +17,7 @@ export async function openGooglePopup() {
     measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
   };
   if (!config.apiKey || !config.authDomain || !config.projectId || !config.appId) {
-    throw new Error("Google sign-in is not configured on this site.");
+    throw new Error("Google sign-in is temporarily unavailable.");
   }
   const app = getApps().length ? getApp() : initializeApp(config);
   const auth = initializeAuth(app, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
@@ -38,8 +38,8 @@ export function popupErrorMessage(error: unknown): string | null {
     case "auth/cancelled-popup-request": return null;
     case "auth/popup-blocked": return "Allow popups for this site and try again.";
     case "auth/account-exists-with-different-credential": return "Use the provider you originally signed in with for this email.";
-    case "auth/unauthorized-domain": return "This domain needs to be added to Firebase Authentication’s authorized domains.";
-    case "auth/operation-not-allowed": return "This provider needs to be enabled in Firebase Authentication.";
-    default: return code ? "Could not complete Google sign-in. Please try again." : error instanceof Error ? error.message : "Could not sign in.";
+    case "auth/unauthorized-domain":
+    case "auth/operation-not-allowed": return "Google sign-in is unavailable. Use your email or phone number instead.";
+    default: return "Could not complete Google sign-in. Please try again or use your password.";
   }
 }

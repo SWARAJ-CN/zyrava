@@ -10,6 +10,7 @@ import { ArrowRight, Eye, EyeOff, Headphones, Mail, Phone, Snowflake } from "luc
 import { ClickButton } from "@/components/ui/ClickButton";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import { ApiError } from "@/lib/api";
 import { openGooglePopup, popupErrorMessage } from "@/lib/firebase-sign-in";
 import { GoogleIcon } from "./GoogleIcon";
@@ -27,7 +28,7 @@ function cleanPhone(value: string) {
 
 /** Only same-origin paths may be used as a post-login destination. */
 function safeNext(value: string | null): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\") || /[\r\n\t]/.test(value)) return "/";
   return value;
 }
 
@@ -61,6 +62,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useDeferAppUpdate(busy || !!(name || email || phone || identifier || password));
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [capsLock, setCapsLock] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -116,22 +118,27 @@ export function AuthScreen({ mode }: { mode: Mode }) {
     }
 
     if (isRegister) {
-      if (method === "email" && !EMAIL.test(email.trim())) {
+      if (method === "email" && (email.trim().length > 254 || !EMAIL.test(email.trim()))) {
         next.email = "Enter a valid email address.";
       }
       if (method === "phone" && !PHONE.test(cleanPhone(phone))) {
         next.phone = "Use 8–15 digits, optionally starting with +.";
       }
-    } else if (!identifier.trim()) {
-      next.identifier = "Enter your email or phone number.";
+    } else {
+      const value = identifier.trim();
+      if (value.length > 254 || !(value.includes("@") ? EMAIL.test(value) : PHONE.test(cleanPhone(value)))) {
+        next.identifier = "Enter a valid email address or phone number.";
+      }
     }
 
     if (isRegister) {
       if (password.length < 8) next.password = "Use at least 8 characters.";
-      else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      else if (new TextEncoder().encode(password).length > 72) {
+        next.password = "Choose a shorter password. Some characters take more space.";
+      } else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
         next.password = "Mix letters and numbers.";
       }
-    } else if (!password) {
+    } else if (!password || password.length > 72) {
       next.password = "Enter your password.";
     }
 
@@ -168,7 +175,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
     event.preventDefault();
     if (busy || status === "loading") return;
     setFormError(null);
-    if (linkToken && !password) { setErrors({ password: "Enter your existing Zyrava password." }); return; }
+    if (linkToken && (!password || password.length > 72)) { setErrors({ password: "Enter your existing Zyrava password." }); return; }
     if (!linkToken && !validate()) return;
 
     setBusy(true);
@@ -256,7 +263,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
               </button>
             ) : null}
 
-            <form id="auth-form" ref={formRef} onSubmit={submit} noValidate aria-busy={busy} className="mt-4">
+            <form id="auth-form" method="post" ref={formRef} onSubmit={submit} noValidate aria-busy={busy} className="mt-4">
               <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3 border-0 p-0 disabled:opacity-70">
                 <legend className="sr-only">{isRegister ? "Create account" : "Login"} details</legend>
                 {linkToken ? (
@@ -301,6 +308,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                           value={name}
                           onChange={(event) => { setName(event.target.value); clearError("name"); }}
                           autoComplete="name"
+                          maxLength={80}
                           placeholder="Name (optional)"
                           className="auth-input w-full"
                           name="name"
@@ -322,6 +330,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                             value={email}
                             onChange={(event) => { setEmail(event.target.value); clearError("email"); }}
                             autoComplete="email"
+                            maxLength={254}
                             inputMode="email"
                             placeholder="Email address"
                             className="auth-input w-full"
@@ -366,6 +375,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                         value={identifier}
                         onChange={(event) => { setIdentifier(event.target.value); clearError("identifier"); }}
                         autoComplete="username"
+                        maxLength={254}
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}

@@ -21,13 +21,13 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
   const cancel = () => { if (hold.current) clearTimeout(hold.current); hold.current = null; };
   useEffect(() => () => { if (hold.current) clearTimeout(hold.current); }, []);
   const sticker = message.deleted ? undefined : stickerFromText(message.text);
-  const borderless = !message.viewOnce && !message.deleted && (sticker || message.attachment?.kind === "image" || message.attachment?.kind === "audio");
-  const isTextBubble = !message.deleted && !message.attachment && !sticker;
   const progress = message.uploadProgress;
-  const uploadingPhoto = progress !== undefined && message.attachment?.kind === "image";
+  const uploadingVisual = progress !== undefined && (message.attachment?.kind === "image" || message.attachment?.kind === "video");
+  const borderless = !message.deleted && (uploadingVisual || (!message.viewOnce && (sticker || message.attachment)));
+  const isTextBubble = !message.deleted && !message.attachment && !sticker;
   const sendingVoice = message.pending && message.attachment?.kind === "audio";
   const uploadMeter = !sendingVoice && progress !== undefined && (
-    <div className={cn("flex items-center justify-center gap-2", uploadingPhoto ? "absolute inset-0 flex-col bg-black/25 text-white" : "my-2 text-inherit")}>
+    <div className={cn("flex items-center justify-center gap-2", uploadingVisual ? "absolute inset-0 flex-col bg-black/25 text-white" : "my-2 text-inherit")}>
       <div role="progressbar" aria-label="Attachment upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}
         className="relative grid size-14 place-items-center rounded-full bg-black/75 text-xs font-semibold tabular-nums text-white">
         <svg aria-hidden="true" viewBox="0 0 48 48" className="absolute inset-0 size-full -rotate-90 fill-none" strokeWidth="3">
@@ -64,15 +64,18 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
       {!borderless && <span className="winter-sky" aria-hidden="true" />}
       {message.reply ? <Button variant="ghost" isDisabled={message.reply.deleted} aria-label={message.reply.deleted ? "Original message unavailable" : "Go to original message"} onPress={() => { if (message.reply) onReplyJump(message.reply.id); }} className="mb-2 flex h-auto w-full justify-start items-start whitespace-normal gap-2 text-inherit rounded-lg border-l-2 border-current bg-black/10 p-2.5 text-left text-xs transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-65"><Reply className="mt-0.5 size-3.5 shrink-0 opacity-70" /><div className="min-w-0"><p className="font-semibold">{message.reply.from === currentUserId ? "You" : name}</p><p className="line-clamp-2 break-words opacity-80">{message.reply.deleted ? "Message unavailable" : message.reply.text || (message.reply.kind === "image" ? "Photo" : message.reply.kind === "video" ? "Video" : "Voice message")}</p></div></Button> : null}
       {message.deleted ? <p className="py-1 text-xs italic opacity-65">Message deleted</p> : <>
-        {message.attachment && (uploadingPhoto ? (
+        {message.attachment && (uploadingVisual ? (
           <div className="relative mb-2 grid min-h-32 w-[min(20rem,62vw)] place-items-center overflow-hidden rounded-xl bg-surface-secondary">
-            <Image unoptimized loading="eager" src={message.attachment.url} alt={message.attachment.name}
-              width={message.attachment.width || 800} height={message.attachment.height || 600}
-              onLoad={onMediaLoad} className="max-h-80 w-full scale-105 object-contain blur-sm" />
+            {message.attachment.kind === "video" ?
+              <video src={message.attachment.url} aria-hidden="true" muted playsInline preload="metadata"
+                onLoadedMetadata={onMediaLoad} className="pointer-events-none max-h-80 w-full scale-105 object-contain blur-sm" /> :
+              <Image unoptimized loading="eager" src={message.attachment.url} alt={message.attachment.name}
+                width={message.attachment.width || 800} height={message.attachment.height || 600}
+                onLoad={onMediaLoad} className="max-h-80 w-full scale-105 object-contain blur-sm" />}
             {uploadMeter}
           </div>
         ) : message.viewOnce ? <ViewOnceMedia message={message} kind={message.attachment.kind} /> : <ChatMedia attachment={message.attachment} onLoad={onMediaLoad} />)}
-        {!uploadingPhoto && uploadMeter}
+        {!uploadingVisual && uploadMeter}
         {sticker ? <div className="relative w-[min(12rem,56vw)]">
           <Image unoptimized src={sticker.image} alt={sticker.label} width={192} height={192} className="aspect-square w-full rounded-xl object-contain" onLoad={onMediaLoad} />
           {sticker.audio && <StickerSound key={sticker.audio} src={sticker.audio} />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { userMessage } from "@/lib/user-error";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Laptop, MonitorSmartphone, Smartphone } from "lucide-react";
 import { apiFetch, reportSessionExpired } from "@/lib/api";
@@ -40,7 +41,7 @@ export function LoggedInDevices() {
       const result = await apiFetch<{ devices: DeviceSession[] }>("/api/auth/devices");
       if (version === revision.current) { setDevices(result.devices); setError(""); }
     } catch (cause) {
-      if (version === revision.current) setError(cause instanceof Error ? cause.message : "Couldn’t load devices.");
+      if (version === revision.current) setError(userMessage(cause, "Couldn’t load devices."));
     }
   }, []);
   useEffect(() => {
@@ -64,7 +65,7 @@ export function LoggedInDevices() {
       setDevices(rows => rows?.filter(row => row.id !== device.id) ?? null);
       setNotice("Device logged out.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t log out this device.");
+      setError(userMessage(cause, "Couldn’t log out this device."));
     } finally { setPending(null); }
   }
 

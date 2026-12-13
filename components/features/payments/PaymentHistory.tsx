@@ -1,4 +1,6 @@
 "use client";
+
+import { userMessage } from "@/lib/user-error";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
@@ -45,9 +47,7 @@ export function PaymentHistory() {
       setVersion((value) => value + 1);
     } catch (error) {
       setNotice(
-        error instanceof Error
-          ? error.message
-          : "Could not check payment. Please try again.",
+        userMessage(error, "Could not check payment. Please try again."),
       );
     } finally {
       checkLock.current = false;
@@ -69,7 +69,7 @@ export function PaymentHistory() {
       } catch (e) {
         if (active && revision === request)
           setError(
-            e instanceof Error ? e.message : "Could not load your payments.",
+            userMessage(e, "Could not load your payments."),
           );
       } finally {
         if (active && revision === request) setLoading(false);

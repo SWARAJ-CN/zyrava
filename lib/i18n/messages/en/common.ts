@@ -49,7 +49,9 @@ export const common = {
   /* Lists and tables */
   "Search…": "Search…",
   "Clear search": "Clear search",
+  "Showing {from}–{to}": "Showing {from}–{to}",
   "Showing {from}–{to} of {total}": "Showing {from}–{to} of {total}",
+  "Pagination": "Pagination",
   "Previous page": "Previous page",
   "Next page": "Next page",
   "No results": "No results",

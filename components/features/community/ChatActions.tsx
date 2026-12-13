@@ -1,5 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import { reviewDraft } from "@/lib/chat-drafts";
+import { userMessage } from "@/lib/user-error";
+import { useEffect, useMemo, useState } from "react";
 import { Ban, Eraser, Pencil, Reply, Trash2, UserMinus, ArrowLeft } from "lucide-react";
 import { Menu, TextArea } from "@heroui/react";
 import { ChatDropdown } from "./ChatDropdown";
@@ -14,6 +17,7 @@ export function MessageActions({ anchor, message, currentUserId, disabled, onRep
 }) {
   const [view, setView] = useState<"actions" | "edit" | "delete">("actions");
   const [text, setText] = useState(message.text);
+  const issue = useMemo(() => view === "edit" ? reviewDraft(text) : null, [view, text]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -21,9 +25,9 @@ export function MessageActions({ anchor, message, currentUserId, disabled, onRep
   const canEdit = message.mine && !message.deleted && !disabled && now - new Date(message.createdAt).getTime() < CHAT_EDIT_WINDOW;
   const ownReaction = message.reactions?.find(reaction => reaction.userId === currentUserId)?.emoji;
   const act = async (action: MessageAction) => {
-    if (busy) return;
+    if (busy || (action.action === "edit" && issue)) return;
     setBusy(true); setError("");
-    try { await onChange(action); onClose(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't update this message. Try again."); }
+    try { await onChange(action); onClose(); } catch (cause) { setError(userMessage(cause, "Couldn't update this message. Try again.")); }
     finally { setBusy(false); }
   };
   return <ChatDropdown anchor={anchor} title={view === "edit" ? "Edit message" : view === "delete" ? "Delete message" : "Message options"} onClose={() => { if (!busy) onClose(); }}>
@@ -36,9 +40,10 @@ export function MessageActions({ anchor, message, currentUserId, disabled, onRep
       </Menu>
     </> : view === "edit" ? <>
       <label htmlFor="edit-chat-message" className="mb-2 block text-xs text-muted">Changes are available for 20 minutes after sending.</label>
-      <TextArea id="edit-chat-message" value={text} onChange={event => setText(event.target.value)} maxLength={MAX_CHAT_MESSAGE} rows={4} autoFocus disabled={busy || !canEdit} className="w-full resize-none rounded-xl border border-separator bg-surface-secondary p-3 text-base outline-none focus:border-accent" />
+      <TextArea id="edit-chat-message" value={text} aria-invalid={!!issue} aria-describedby={issue ? "edit-language-warning" : undefined} onChange={event => { setError(""); setText(event.target.value); }} maxLength={MAX_CHAT_MESSAGE} rows={4} autoFocus disabled={busy || !canEdit} className="w-full resize-none rounded-xl border border-separator bg-surface-secondary p-3 text-base outline-none focus:border-accent" />
+      {issue && <p id="edit-language-warning" role="status" className="mt-2 text-xs leading-5 text-warning">{issue.message}</p>}
       {!canEdit ? <p className="mt-2 text-xs text-muted">The edit window has ended.</p> : null}
-      <Button loading={busy} disabled={!text.trim() || !canEdit || text.trim() === message.text} onClick={() => void act({ action: "edit", text })} className="mt-4 h-11 w-full rounded-xl">Save changes</Button>
+      <Button loading={busy} disabled={!!issue || !text.trim() || !canEdit || text === message.text} onClick={() => void act({ action: "edit", text })} className="mt-4 h-11 w-full rounded-xl">Save changes</Button>
     </> : <>
       <p className="mb-4 text-sm leading-relaxed text-muted">Delete just this message from your chat, or remove your own message for everyone.</p>
       <Button variant="secondary" disabled={busy} onClick={() => void act({ action: "delete", scope: "me" })} className={actionClass}><Trash2 className="size-4" />Delete for me</Button>
@@ -57,7 +62,7 @@ export function ConversationActions({ anchor, conversation, onBlock, onClear, on
     if (busy) return;
     setBusy(true); setError("");
     try { if (confirmation === "remove") await onRemove(); else if (confirmation === "clear") await onClear(); else await onBlock(!conversation.blockedByMe); onClose(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Please try again."); } finally { setBusy(false); }
+    catch (cause) { setError(userMessage(cause, "Please try again.")); } finally { setBusy(false); }
   };
   const blockLabel = conversation.blockedByMe ? "Unblock user" : "Block user";
   return <ChatDropdown anchor={anchor} compact={!confirmation} title={confirmation === "remove" ? "Remove contact?" : confirmation === "clear" ? "Clear this chat?" : confirmation === "block" ? `${blockLabel}?` : "Chat options"} onClose={() => { if (!busy) onClose(); }}>

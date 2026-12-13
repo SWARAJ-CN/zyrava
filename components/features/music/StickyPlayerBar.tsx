@@ -3,6 +3,8 @@
 import { useAuth } from "@/components/providers/AuthProvider";
 
 import Image from "next/image";
+import { PictureInPicture2 } from "lucide-react";
+import { MusicWidget } from "./MusicWidget";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { Waveform } from "./Waveform";
@@ -32,6 +34,7 @@ export function StickyPlayerBar() {
   const { personalExperience, personalThemeEnabled } = useAuth();
   const [eqOpen, setEqOpen] = useState(false);
   const playerCardRef = useRef<HTMLDivElement>(null);
+  const widgetRef = useRef<HTMLDialogElement>(null);
   const [heavyPending, setHeavyPending] = useState<string | null>(null);
   const {
     queue,
@@ -98,6 +101,18 @@ export function StickyPlayerBar() {
   }, [current?.id]);
 
   if (!current) return null;
+
+  const widgetButton = (
+    <button type="button" title="Open mini player" aria-label="Open mini player" aria-haspopup="dialog"
+      className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-secondary hover:text-foreground"
+      onClick={() => {
+        const popup = window.documentPictureInPicture?.window;
+        if (popup) popup.focus();
+        else widgetRef.current?.showModal();
+      }}>
+      <PictureInPicture2 size={18} />
+    </button>
+  );
 
   /** Live bars with a CSS mimic fallback when CORS blocks the analyser. */
   const renderWave = (className: string, tone: string) => (
@@ -265,6 +280,7 @@ export function StickyPlayerBar() {
 
   return (
     <>
+      <MusicWidget dialog={widgetRef} />
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40">
         <div
           className="sticky-player-width pointer-events-none w-full"
@@ -422,8 +438,9 @@ export function StickyPlayerBar() {
               {transport("sm")}
             </div>
             {/* ── Phone: row 2 = seek + EQ ─────────────────────────── */}
-            <div className="mt-2 flex items-center gap-2 sm:hidden">
+            <div className="mt-2 flex items-center gap-1 sm:hidden">
               {mobileSeekRow}
+              {widgetButton}
               <button type="button" aria-label={isLiked(current) ? "Remove from Liked songs" : "Like this song"}
                 aria-pressed={isLiked(current)} onClick={() => toggleLike(current)}
                 className={cn("grid size-11 shrink-0 place-items-center rounded-full transition-colors", isLiked(current) ? "text-danger" : "text-muted hover:text-foreground")}>
@@ -498,6 +515,7 @@ export function StickyPlayerBar() {
 
               {/* Zone 3 — EQ, queue position, volume, song page */}
               <div className="flex min-w-0 items-center justify-end gap-1 lg:gap-1.5">
+                {widgetButton}
                 <button
                   type="button"
                   title={isLiked(current) ? "Liked" : "Like this song"}
@@ -591,7 +609,7 @@ export function StickyPlayerBar() {
                   value={volume}
                   aria-label="Volume"
                   onChange={(event) => setVolume(Number(event.target.value))}
-                  className="w-16 cursor-pointer rounded-full lg:w-24"
+                  className="hidden min-w-0 w-16 cursor-pointer rounded-full md:block lg:w-24"
                   style={{ accentColor: "var(--accent)" }}
                 />
               </div>

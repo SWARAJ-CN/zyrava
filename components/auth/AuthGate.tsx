@@ -162,7 +162,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               ZYRAVA
             </p>
             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-brand">
-              {personalWelcome ? "Waking up your music, Baava" : "Waking up the server"}
+              {personalWelcome ? "Waking up your music, Baava" : "Getting your music ready"}
             </p>
           </div>
 

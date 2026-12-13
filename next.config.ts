@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import { randomUUID } from "node:crypto";
+
+// Next evaluates this file again in separate compiler and prerender workers.
+// Generate once in the parent so all workers inherit the same release ID.
+process.env.NEXT_PUBLIC_APP_BUILD ??= process.env.VERCEL_DEPLOYMENT_ID || randomUUID();
 
 /** Where the account API runs. Reached through this app, never from the page. */
 const accountApi = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000").replace(/\/+$/, "");
@@ -29,6 +34,21 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "*.scdn.co" },
       { protocol: "https", hostname: "www.jiosaavn.com" },
     ],
+  },
+  async headers() {
+    return [{
+      source: "/:path*",
+      headers: [
+        { key: "Content-Security-Policy", value: "base-uri 'self'; object-src 'none'; frame-ancestors 'none'" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self)" },
+      ],
+    }, {
+      source: "/sw.js",
+      headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+    }];
   },
   async rewrites() {
     /*

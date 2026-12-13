@@ -31,7 +31,7 @@ test('notices are limited across people and each repeated arrival',()=>{
 test('a push displays the admin message verbatim and opens Community only for community alerts',async()=>{
  const handlers={},notices=[];
  const self={addEventListener:(name,fn)=>handlers[name]=fn,registration:{showNotification:async(title,options)=>notices.push({title,...options})}};
- vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self});
+ vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self,importScripts(){ self.zyravaBuild = 'test'; }});
  for(const kind of ['admin','idle','online','message']){
    let pending;
    handlers.push({data:{json:()=>({kind,title:'ZYRAVA',body:'this is the test notification from zyrava team'})},waitUntil:promise=>{pending=promise}});
@@ -43,7 +43,7 @@ test('a push displays the admin message verbatim and opens Community only for co
 test('tapping a tray alert focuses the existing player and opens Community without navigating it',async()=>{
  const handlers={};const events=[];
  const self={addEventListener:(name,fn)=>handlers[name]=fn,clients:{matchAll:async()=>[{focused:true,focus:async()=>events.push('focus'),postMessage:msg=>events.push(msg.type)}],openWindow:async url=>events.push(url)}};
- vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self});
+ vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self,importScripts(){ self.zyravaBuild = 'test'; }});
  let done;handlers.notificationclick({notification:{data:{action:'zyrava:open-community'},close:()=>events.push('close')},waitUntil:p=>done=p});await done;
  assert.deepEqual(events,['close','focus','zyrava:open-community']);
  self.clients.matchAll=async()=>[];

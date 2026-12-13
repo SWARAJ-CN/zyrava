@@ -1,4 +1,6 @@
 "use client";
+
+import { UserFacingError, userMessage } from "@/lib/user-error";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, LockKeyhole, Square, Trash2, Loader2, ChevronLeft } from "lucide-react";
 import { focusMedia } from "@/lib/media-focus";
@@ -45,7 +47,7 @@ export function VoiceRecorder({ onPreview, onActiveChange }: { onPreview: (file:
       if (ticket !== r.generation) { stream.getTracks().forEach(track => track.stop()); return; }
       r.stream = stream;
       const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
-      if (!mimeType) throw new Error("This browser cannot record voice notes. Try attaching an audio file.");
+      if (!mimeType) throw new UserFacingError("This browser cannot record voice notes. Try attaching an audio file.");
       const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 96000 });
       r.recorder = recorder;
       const chunks: Blob[] = []; const started = Date.now(); let bytes = 0;
@@ -64,7 +66,7 @@ export function VoiceRecorder({ onPreview, onActiveChange }: { onPreview: (file:
       r.timer = setInterval(() => { const elapsed = Math.floor((Date.now() - started) / 1000); setSeconds(elapsed); if (elapsed >= 180) stop(); }, 250);
     } catch (cause) {
       if (ticket !== r.generation) return;
-      cancel(); setError(cause instanceof Error && cause.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in your browser settings to record." : cause instanceof Error ? cause.message : "Couldn't open your microphone.");
+      cancel(); setError(cause instanceof Error && cause.name === "NotAllowedError" ? "Microphone access was blocked. Allow it in your browser settings to record." : userMessage(cause, "Couldn't open your microphone."));
     }
   };
   return <div className={active ? "flex w-full items-center gap-2" : "relative shrink-0"}>

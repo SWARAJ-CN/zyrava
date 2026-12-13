@@ -1,14 +1,6 @@
-import { matchesRegions, matchesVibe, type Vibe } from "@/components/features/music/filters";
+import { languageKey, matchesVibe, type Vibe } from "@/components/features/music/filters";
 import type { Song } from "@/lib/saavn";
 import { rankSearchResults } from "./search-relevance";
-
-/** Words in a free-text query, lowercased and stripped of punctuation. */
-function queryWords(query: string): string[] {
-  return query
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/gu)
-    .filter((word) => word.length > 1);
-}
 
 export interface RankingContext {
   /** Typed search phrase, or "" when browsing a region. */
@@ -19,45 +11,30 @@ export interface RankingContext {
   artistCap?: number;
 }
 
-/**
- * Relevance-first ranking for a pooled set of results.
- *
- * 1. typed words count most when they appear in the title (+5) and less in
- *    artist/album (+2); a title containing every word is an exact hit (+6)
- * 2. each checked vibe earns +3 and a matching language +2
- * 3. ties keep the catalogue's own order, so plain region browsing is stable
- * 4. an artist cap (default 2) spreads the page across voices; capped tracks
- *    still appear at the end if there is room
- */
+/** Match any selected language and any selected vibe before ranking or deduplication. */
 export function rankSongs(songs: Song[], context: RankingContext = {}): Song[] {
-  // Search intent outranks diversity and browsing preferences. Do not demote
-  // exact artist matches or promote covers merely to spread artists around.
-  if (context.query?.trim()) return rankSearchResults(songs, context.query);
-  const words = queryWords(context.query ?? "");
+  const labels = context.regionLabels ?? [];
   const vibes = context.vibes ?? [];
-  const regions = context.regionLabels ?? [];
+  const filterLanguage = labels.length > 0 && !labels.includes("Mix");
+  if (context.query?.trim() && !filterLanguage && !vibes.length) {
+    return rankSearchResults(songs, context.query);
+  }
+  const languages = new Set(filterLanguage ? labels.map(languageKey) : []);
   const artistCap = context.artistCap ?? 2;
-
-  const scored = songs.map((song, position) => {
-    const title = song.title.toLowerCase();
-    const haystack = `${song.title} ${song.artist} ${song.album}`.toLowerCase();
+  const scored = [];
+  for (const song of songs) {
+    if (languages.size && !languages.has(languageKey(song.language ?? ""))) continue;
     let score = 0;
-
-    for (const word of words) {
-      if (title.includes(word)) score += 5;
-      else if (haystack.includes(word)) score += 2;
-    }
-    if (words.length > 0 && words.every((word) => title.includes(word))) score += 6;
     for (const vibe of vibes) {
-      if (matchesVibe(song, vibe)) score += 3;
+      if (matchesVibe(song, vibe)) score++;
     }
-    if (regions.length > 0 && matchesRegions(song, regions)) score += 2;
-
-    return { song, score, position, artist: song.artist.toLowerCase() };
-  });
+    if (vibes.length && !score) continue;
+    scored.push({ song, score, artist: song.artist.toLowerCase() });
+  }
+  if (context.query?.trim()) return rankSearchResults(scored.map(entry => entry.song), context.query);
 
   // Stable: equal scores keep the order the catalogue returned them in.
-  scored.sort((a, b) => b.score - a.score || a.position - b.position);
+  if (vibes.length > 1) scored.sort((a, b) => b.score - a.score);
 
   const preferred: Song[] = [];
   const deferred: Song[] = [];

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useTaste } from "@/components/providers/TasteProvider";
+import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import {
   IMPORT_LIMITS,
   collectAudioFiles,
@@ -93,6 +94,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<Record<string, SaveProgress>>({});
   const [saving, setSaving] = useState<ImportProgress | null>(null);
   const [importing, setImporting] = useState<ImportProgress | null>(null);
+  useDeferAppUpdate(!!saving || !!importing || Object.keys(progress).length > 0);
 
   const savesRef = useRef(new Map<string, AbortController>());
   /** One `<audio>` means one live object URL is all there is to track. */

@@ -44,7 +44,6 @@ function writeModule(dir, name, dict) {
   }
   lines.push("};");
   fs.writeFileSync(path.join(dir, `${name}.ts`), lines.join("\n") + "\n");
-  console.log(`wrote ${path.basename(path.dirname(dir))}/${name}.ts (${Object.keys(dict).length} messages)`);
 }
 
 for (const locale of LOCALES) {
@@ -71,5 +70,4 @@ for (const locale of LOCALES) {
     path.join(dir, "index.ts"),
     `${imports}\n\n/**\n * The language's dictionary, assembled from its message modules.\n */\nexport const ${locale} = {\n${spread}\n};\n\n${reexport}\n`
   );
-  console.log(`wrote ${locale}/index.ts`);
 }

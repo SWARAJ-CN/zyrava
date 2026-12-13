@@ -1,9 +1,12 @@
 "use client";
+
+import { UserFacingError, userMessage } from "@/lib/user-error";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Check, FileAudio, FolderOpen, Image as ImageIcon, Mic, RotateCcw, Square, Video, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { AUDIO_ACCEPT, PHOTO_ACCEPT, VIDEO_ACCEPT, validateFile, type MediaKind } from "@/lib/media";
+import { VideoMessagePlayer } from "./VideoMessagePlayer";
 import { focusMedia } from "@/lib/media-focus";
 import { AudioMessagePlayer } from "./AudioMessagePlayer";
 import { ChatPopover } from "./ChatPopover";
@@ -59,7 +62,7 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
   const record = (input: MediaStream, type: "audio" | "video", ticket: number) => {
     const candidates = type === "audio" ? ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"] : ["video/webm;codecs=vp8,opus", "video/mp4", "video/webm"];
     const mimeType = candidates.find(value => MediaRecorder.isTypeSupported(value));
-    if (!mimeType) throw new Error("Recording isn't supported in this browser. Choose a file instead.");
+    if (!mimeType) throw new UserFacingError("Recording isn't supported in this browser. Choose a file instead.");
     const active = new MediaRecorder(input, { mimeType, audioBitsPerSecond: 96000, ...(type === "video" ? { videoBitsPerSecond: 900000 } : {}) });
     recorder.current = active;
     const chunks: Blob[] = []; let bytes = 0; const started = Date.now();
@@ -76,7 +79,7 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
       const extension = baseType.includes("mp4") ? type === "audio" ? "m4a" : "mp4" : baseType.includes("ogg") ? "ogg" : "webm";
       const file = new File(chunks, `${type === "audio" ? "Voice note" : "Video"} ${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`, { type: baseType });
       try { showPreview(file, Math.max(1, (Date.now() - started) / 1000)); }
-      catch(cause) { setError(cause instanceof Error ? cause.message : "Couldn't save this recording."); setStage("options"); }
+      catch(cause) { setError(userMessage(cause, "Couldn't save this recording.")); setStage("options"); }
     };
     focusMedia("capture"); active.start(500); setStage("recording"); setSeconds(0);
     timer.current = setInterval(() => { const elapsed = Math.floor((Date.now() - started) / 1000); setSeconds(elapsed); if (elapsed >= LIMIT_SECONDS) stop(); }, 250);
@@ -102,7 +105,7 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
       const code = cause instanceof Error ? cause.name : "";
       setError(code === "NotAllowedError" ? "Access was blocked. Allow camera or microphone access in your browser, or choose a file."
         : code === "NotFoundError" ? "No camera or microphone was found. You can choose a file instead."
-        : cause instanceof Error ? cause.message : "Couldn't open your camera or microphone.");
+        : userMessage(cause, "Couldn't open your camera or microphone."));
     }
   };
   const takePhoto = () => {
@@ -121,7 +124,7 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
   };
   const chooseFile = (file?: File) => {
     if (!file) return;
-    try { validateFile(file); onChoose(file); } catch(cause) { setError(cause instanceof Error ? cause.message : "Choose a supported file."); }
+    try { validateFile(file); onChoose(file); } catch(cause) { setError(userMessage(cause, "Choose a supported file.")); }
   };
   const busy = stage === "requesting" || stage === "processing";
   const recording = stage === "recording";
@@ -161,12 +164,12 @@ export function AttachmentPicker({ anchor, onClose, onChoose }: { anchor: HTMLEl
             </div> : null}
             {stage === "camera" ? <Button disabled={!cameraReady} onClick={() => {
               if (kind === "image") takePhoto();
-              else if (stream.current) { try { record(stream.current, "video", generation.current); } catch(cause) { reset(); setError(cause instanceof Error ? cause.message : "Couldn't record video."); } }
+              else if (stream.current) { try { record(stream.current, "video", generation.current); } catch(cause) { reset(); setError(userMessage(cause, "Couldn't record video.")); } }
             }} className="h-12 w-full gap-2 rounded-xl"><Camera className="size-4" />{kind === "image" ? "Take photo" : "Start recording"}</Button> : null}
             {recording ? <div className="text-center"><div className="mb-4 flex items-center justify-center gap-2"><span className="size-2 rounded-full bg-red-400 motion-safe:animate-pulse" /><span className="text-xl font-semibold tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span><span className="sr-only" role="status">Recording</span></div><Button onClick={() => { if (recorder.current?.state === "recording") { setStage("processing"); recorder.current.stop(); } }} className="h-12 w-full gap-2 rounded-xl"><Square className="size-4 fill-current" />Stop recording</Button><p className="mt-3 text-[10px] text-muted">Up to 3 minutes. You can review it before sending.</p></div> : null}
             {busy ? <div className="py-5 text-center"><p role="status" className="text-sm text-muted">{stage === "requesting" ? "Waiting for camera or microphone access…" : "Preparing your preview…"}</p><Button variant="ghost" size="sm" onClick={() => reset()} className="mt-3">Cancel</Button></div> : null}
             {result && stage === "preview" ? <div>
-              {kind === "audio" ? <AudioMessagePlayer key={result.url} src={result.url} name="Voice note preview" durationHint={result.duration} /> : kind === "image" ? <Image unoptimized loading="eager" src={result.url} width={640} height={480} alt="Photo preview" className="max-h-56 w-full rounded-xl object-contain" /> : <video src={result.url} controls playsInline preload="metadata" className="max-h-56 w-full rounded-xl" aria-label="Recorded video preview" onPlay={() => focusMedia("capture-preview")} />}
+              {kind === "audio" ? <AudioMessagePlayer key={result.url} src={result.url} name="Voice note preview" durationHint={result.duration} /> : kind === "image" ? <Image unoptimized loading="eager" src={result.url} width={640} height={480} alt="Photo preview" className="max-h-56 w-full rounded-xl object-contain" /> : <VideoMessagePlayer key={result.url} src={result.url} mode="preview" name="Recorded video preview" durationHint={result.duration} />}
               <div className="mt-4 flex gap-2"><Button onClick={() => onChoose(result.file, result.duration)} className="h-11 flex-1 gap-2 rounded-xl"><Check className="size-4" />Use {kind === "audio" ? "voice note" : kind === "image" ? "photo" : "video"}</Button><Button variant="secondary" size="icon" aria-label="Retake recording" onClick={() => reset()} className="size-11 rounded-xl"><RotateCcw className="size-4" /></Button></div>
             </div> : null}
           </div>
