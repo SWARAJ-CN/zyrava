@@ -2012,6 +2012,9 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
 }
 
 
+/* The standalone policy has no player header above its deep links. */
+html:has(#why-an-account) { scroll-padding-block-start: 0; }
+
 /* Illustrated auth card, with the floral surround from the planner reference. */
 .auth-stage {
   color-scheme: dark;
@@ -2038,6 +2041,7 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
 .auth-flowers i:nth-child(3) { bottom: -9%; left: -8%; transform: rotate(30deg) scale(1.5); }
 .auth-flowers i:nth-child(4) { bottom: 4%; right: -4%; transform: rotate(16deg) scale(1.5); }
 .auth-card {
+  position: relative;
   width: min(100%, 23rem); overflow: hidden; border-radius: 1.75rem;
   --background: #101815; --foreground: #eff8f4; --muted: #afc2b9;
   --surface: #19251f; --surface-secondary: #22342b; --separator: #40564a;
@@ -2046,6 +2050,26 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   color: var(--foreground); background: var(--background);
   box-shadow: 0 1.5rem 4rem rgb(0 0 0 / .5), 0 .25rem .75rem rgb(0 0 0 / .3);
 }
+.auth-content { position: relative; }
+.auth-account-help {
+  position: absolute;
+  inset-block-start: .8rem;
+  inset-inline-end: .85rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.35rem;
+  padding: .45rem .85rem;
+  border-radius: 2rem;
+  background: rgb(5 26 20 / .82);
+  color: #f3fff9;
+  font-size: .75rem;
+  font-weight: 600;
+  backdrop-filter: blur(.5rem);
+}
+.auth-account-help:hover { background: #071e18; text-decoration: underline; text-underline-offset: .2rem; }
+.auth-account-help:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .auth-art { position: relative; height: clamp(14rem, 40dvh, 22rem); background: var(--surface); }
 .auth-art-register { position: static; height: clamp(14rem, 42dvh, 24rem); background: #249317; }
 .auth-art img { display: block; height: 100%; width: 100%; object-fit: cover; }

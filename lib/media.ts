@@ -64,6 +64,7 @@ interface UploadOptions extends RetryOptions {
   purpose: "chat" | "avatar";
   conversation?: string;
   onProgress: (value: number) => void;
+  onQueued?: (queued: boolean) => void;
   /** Owned by the local chat draft, only after all bytes were accepted. */
   resume?: { uploadId?: string };
 }
@@ -80,25 +81,30 @@ function waitForRetry(ms: number, signal: AbortSignal) {
   });
 }
 
-function temporaryCheckFailure(error: unknown) {
+export function temporaryMediaFailure(error: unknown) {
   return error instanceof ApiError && !(error instanceof ChatSafetyError)
-    && [0, 429, 502, 503, 504].includes(error.status);
+    && [0, 408, 429, 500, 502, 503, 504].includes(error.status);
 }
 
-// Retry only explicit throttling on writes. Completion also tolerates a
-// dropped connection because the server shares checks by upload ID.
+// Grants and file transfers only retry explicit throttling. The two later
+// operations are safe to repeat with the same IDs: the server shares the scan
+// by upload ID and de-duplicates approved messages by sender, thread and client ID.
 export async function retryMediaRequest<T>(
-  request: () => Promise<T>, { signal, onWaiting }: RetryOptions, checking = false,
+  request: () => Promise<T>, { signal, onWaiting }: RetryOptions,
+  stage: "transfer" | "check" | "message" = "transfer",
 ): Promise<T> {
-  const backoff = [5000, 15000, 45000];
+  const throttled = [5000, 15000, 45000];
+  const transient = stage === "message" ? [1000, 3000, 6000, 12000] : [1000, 2000, 4000];
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     try { return await request(); }
     catch (error) {
       signal.throwIfAborted();
       const limited = error instanceof RateLimitError;
-      if (attempt >= backoff.length || !(limited || (checking && temporaryCheckFailure(error)))) throw error;
-      const delay = limited ? error.retryAfterMs ?? backoff[attempt] : 1000 * 2 ** attempt;
+      if (!limited && (stage === "transfer" || !temporaryMediaFailure(error))) throw error;
+      const backoff = limited ? throttled : transient;
+      if (attempt >= backoff.length) throw error;
+      const delay = limited ? error.retryAfterMs ?? backoff[attempt] : backoff[attempt];
       if (delay > 120_000) throw error;
       onWaiting?.(true);
       await waitForRetry(Math.max(1000, delay), signal);
@@ -177,21 +183,23 @@ export async function uploadMedia(file: File, options: UploadOptions): Promise<M
     onProgress(options.purpose === "chat" ? CHAT_CHECK_PROGRESS : 95);
     // Even an immediate 202 must leave a gap between status checks.
     while (true) {
-      const result = await retryMediaRequest(() => apiFetch<{ attachment: MediaAttachment } | { scanning: true; retryAfterMs?: number }>(
+      const result = await retryMediaRequest(() => apiFetch<{ attachment: MediaAttachment } | { scanning: true; queued?: boolean; retryAfterMs?: number }>(
         "/api/media/complete", { method: "POST", body: { uploadId }, signal },
-      ), options, true);
+      ), options, "check");
       signal.throwIfAborted();
       if ("attachment" in result) {
         if (resume) delete resume.uploadId;
+        options.onQueued?.(false);
         onProgress(100);
         return result.attachment;
       }
       if (result.scanning !== true) throw new UserFacingError("Please try uploading again.");
+      options.onQueued?.(result.queued === true);
       const delay = typeof result.retryAfterMs === "number" ? result.retryAfterMs : 2000;
       await waitForRetry(Math.min(30_000, Math.max(2000, delay)), signal);
     }
   } catch(error) {
-    if (!signal.aborted && uploadId && resume?.uploadId === uploadId && temporaryCheckFailure(error)) {
+    if (!signal.aborted && uploadId && resume?.uploadId === uploadId && temporaryMediaFailure(error)) {
       throw new UserFacingError("Your file uploaded. Tap retry to finish the safety check.");
     }
     if (resume) delete resume.uploadId;

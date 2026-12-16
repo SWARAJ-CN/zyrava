@@ -60,6 +60,7 @@ export interface MessageItem {
   pending?: boolean;
   uploadProgress?: number;
   uploadWaiting?: boolean;
+  uploadQueued?: boolean;
   failed?: boolean;
 }
 
@@ -104,6 +105,21 @@ export async function fetchConversations(): Promise<ConversationItem[]> {
   return payload.conversations;
 }
 
+export async function fetchInbox() {
+  try {
+    return await apiFetch<{
+      conversations: ConversationItem[];
+      requests: { incoming: RequestItem[]; outgoing: RequestItem[] };
+      summary: CommunitySummary;
+    }>("/api/community/inbox");
+  } catch (error) {
+    // The API and installed clients can update at different times.
+    if (!(error instanceof ApiError) || error.status !== 404) throw error;
+    const [conversations, requests, summary] = await Promise.all([fetchConversations(), fetchRequests(), fetchSummary()]);
+    return { conversations, requests, summary };
+  }
+}
+
 export async function fetchMessages(conversationId: string, before?: string): Promise<MessageItem[]> {
   const params = new URLSearchParams({ conversationId });
   if (before) params.set("before", before);
@@ -137,10 +153,12 @@ export async function postMessage(
   clientId: string,
   attachmentId?: string,
   replyTo?: string,
-  viewOnce?: boolean
+  viewOnce?: boolean,
+  signal?: AbortSignal
 ): Promise<MessageItem> {
   const payload = await apiFetch<{ message: MessageItem }>("/api/community/message", {
     method: "POST",
+    signal,
     body: { conversationId, text, clientId, attachmentId, replyTo, viewOnce },
   });
   return payload.message;

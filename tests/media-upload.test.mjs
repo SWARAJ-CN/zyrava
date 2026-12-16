@@ -71,6 +71,25 @@ function fixture({ routes = {}, transfers = [], onDelay } = {}) {
     upload: (file = video) => media.uploadMedia(file, options) };
 }
 
+test('opening chat reads one inbox and only falls back for a server without that route', async () => {
+  const inbox = {
+    conversations: [{ id: 'thread', unread: 2 }], requests: { incoming: [], outgoing: [] },
+    summary: { unread: 2, requests: 0, online: 5 },
+  };
+  const updated = fixture({ routes: { inbox: [response(200, inbox)] } });
+  assert.deepEqual(await updated.load('community').fetchInbox(), inbox);
+  assert.deepEqual(updated.calls.map(call => call.action), ['inbox']);
+
+  const older = fixture({ routes: {
+    inbox: [response(404, {})], conversations: [response(200, { conversations: inbox.conversations })],
+    requests: [response(200, inbox.requests)], summary: [response(200, inbox.summary)],
+  } });
+  assert.deepEqual(await older.load('community').fetchInbox(), inbox);
+  const denied = fixture({ routes: { inbox: [response(403, {})] } });
+  await assert.rejects(denied.load('community').fetchInbox(), { status: 403 });
+  assert.equal(denied.calls.length, 1);
+});
+
 test('a slow video waits between checks and honors throttling without a second upload', async () => {
   const f = fixture({ routes: {
     sign: [limited(4)], complete: [pending(0), pending(3500), limited(18), response(504, {}), pending()],
@@ -150,7 +169,7 @@ test('only upload-related requests opt into retries and never retry before a lon
 
 // Exercise the provider's real delivery callback with the same local draft
 // before and after a temporary limit on the final message.
-function chat(f) {
+function chat(f, client = 'client') {
   const source = ts.createSourceFile('provider.tsx', fs.readFileSync('components/providers/CommunityProvider.tsx', 'utf8'),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let callback;
@@ -161,18 +180,18 @@ function chat(f) {
   visit(source);
   const code = ts.transpile('(' + callback.getText(source) + ')', { target: ts.ScriptTarget.ES2022 });
   const upload = { draft: { file: video }, preview: 'blob:local' };
-  const uploads = { current: new Map([['client', upload]]) };
+  const uploads = { current: new Map([[client, upload]]) };
   const states = [];
-  let messages = [{ id: 'local:client', clientId: 'client', pending: true }];
+  let messages = [{ id: 'local:' + client, clientId: client, pending: true }];
   let conversations = [{ id: 'thread', updatedAt: '2026-01-01T00:00:00.000Z', lastMessage: null }];
   const deliver = vm.runInNewContext(code, {
     ...f.api, ...f.media, ...f.load('community'), ...f.load('community-messages'), ...f.load('user-error'),
     uploads, AbortController, URL, userIdRef: { current: 'owner' }, seenIdsRef: { current: new Set() },
     setMessagesFor(_id, update) { messages = update(messages); states.push(messages[0]); },
     setConversations(update) { conversations = update(conversations); },
-    setError() {},
+    setError() {}, setWarning() {}, toast: { toast() {} },
   });
-  return { send: () => deliver('thread', 'Caption', 'client', messages[0].attachment, 'reply', true),
+  return { send: () => deliver('thread', 'Caption', client, messages[0].attachment, 'reply', true),
     upload, uploads, states, latest: () => messages[0], preview: () => conversations[0].lastMessage };
 }
 
@@ -193,6 +212,41 @@ test('the final message retries with the same attachment, client ID, caption and
   assert.ok(thread.states.some(state => state.uploadWaiting && state.uploadProgress === 100));
   assert.equal(thread.latest().id, 'saved');
   assert.equal(thread.uploads.current.size, 0);
+});
+
+test('immediate second media send recovers across a 20s outage with one check per file', async () => {
+  const second = '2'.repeat(24);
+  const saved = clientId => response(200, { message: {
+    id: 'saved-' + clientId, clientId, from: 'owner', text: 'Caption', conversationId: 'thread',
+    createdAt: '2026-01-01T00:01:00.000Z',
+  } });
+  const f = fixture({ routes: {
+    sign: [response(200, grant), response(200, { ...grant, uploadId: second })],
+    complete: [response(200, approved), response(200, { attachment: { ...approved.attachment, id: second } })],
+    message: [saved('one'), response(500, {}), response(503, {}), new Error('offline'), response(504, {}), saved('two')],
+  } });
+  const first = chat(f, 'one');
+  const next = chat(f, 'two');
+  assert.equal(await first.send(), true);
+  assert.equal(await next.send(), true);
+  assert.equal(first.latest().id, 'saved-one');
+  assert.equal(next.latest().id, 'saved-two');
+  assert.deepEqual(f.calls.filter(x => x.action === 'complete').map(x => x.body.uploadId), [id, second]);
+  assert.equal(f.chunks.length, 2);
+  assert.deepEqual(f.waits, [1000, 3000, 6000, 12000]);
+  const attempts = f.calls.filter(x => x.action === 'message' && x.body.clientId === 'two');
+  assert.equal(attempts.length, 5);
+  assert.ok(attempts.every(x => x.body.attachmentId === second && x.body.viewOnce));
+  assert.ok(!next.states.some(item => item.failed));
+});
+
+test('an approved file still respects caption rejection, scanner failure and expired ownership', async () => {
+  for (const [status, safety] of [[422, 'intimate_request'], [503, 'scan_unavailable'], [422, undefined]]) {
+    const f = fixture({ routes: { message: [response(status, { safety })] } });
+    assert.equal(await chat(f).send(), false);
+    assert.deepEqual(f.waits, []);
+    assert.equal(f.calls.filter(x => x.action === 'message').length, 1);
+  }
 });
 
 test('canceling while a message waits to send prevents another post and discards its attachment', async () => {

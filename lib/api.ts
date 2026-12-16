@@ -65,6 +65,12 @@ const fieldHints = new Map([
 
 function requestFailure(path: string, status: number, details?: unknown, retryAfter: string | null = null) {
   const account = path.startsWith("/api/auth/") || path.startsWith("/api/profile");
+  if (path === "/api/auth/forgot-password/verify" && status === 422)
+    return new ApiError("That code is incorrect or has expired. Check the latest email and try again.", status);
+  if (path === "/api/auth/forgot-password/complete" && status === 410)
+    return new ApiError("This reset has expired. Request a new code to continue.", status);
+  if (path === "/api/auth/forgot-password/request" && status === 503)
+    return new ApiError("Reset emails are temporarily unavailable. Please try again later.", status);
   if (status === 422 && account && Array.isArray(details)) {
     const hints = details.slice(0, 6).flatMap((field) => {
       const message = fieldHints.get(field?.path);
@@ -282,6 +288,24 @@ export async function loginRequest(input: LoginInput): Promise<AuthUser> {
   });
   setAccessToken(session.accessToken);
   return session.user;
+}
+
+export function requestResetCode(email: string, signal: AbortSignal) {
+  return apiFetch<{ requestId: string; expiresIn: number; retryAfter: number; maxAttempts: number }>("/api/auth/forgot-password/request", {
+    method: "POST", auth: false, body: { email }, signal,
+  });
+}
+
+export function verifyResetCode(requestId: string, code: string, signal: AbortSignal) {
+  return apiFetch<{ resetToken: string; expiresIn: number }>("/api/auth/forgot-password/verify", {
+    method: "POST", auth: false, body: { requestId, code }, signal,
+  });
+}
+
+export function saveResetPassword(requestId: string, resetToken: string, password: string, signal: AbortSignal) {
+  return apiFetch<void>("/api/auth/forgot-password/complete", {
+    method: "POST", auth: false, body: { requestId, resetToken, password }, signal,
+  });
 }
 
 export async function registerRequest(input: RegisterInput): Promise<AuthUser> {

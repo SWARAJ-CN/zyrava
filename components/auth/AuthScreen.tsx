@@ -6,20 +6,21 @@ import { PersonalDedication } from "@/components/PersonalDedication";
 import { matchesPersonalWelcome, forgetPersonalWelcome } from "@/lib/personal-welcome";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff, Headphones, Mail, Phone, Snowflake } from "lucide-react";
+import { ArrowRight, CircleHelp, Eye, EyeOff, Headphones, Mail, Phone, Snowflake } from "lucide-react";
 import { ClickButton } from "@/components/ui/ClickButton";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import { ApiError } from "@/lib/api";
+import { EMAIL, newPasswordIssue } from "@/lib/auth-fields";
 import { openGooglePopup, popupErrorMessage } from "@/lib/firebase-sign-in";
 import { GoogleIcon } from "./GoogleIcon";
+import { ForgotPasswordDialog } from "./ForgotPasswordDialog";
 import { cn } from "@/lib/cn";
 
 type Mode = "login" | "register";
 type Method = "email" | "phone";
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE = /^\+?\d{8,15}$/;
 
 function cleanPhone(value: string) {
@@ -62,7 +63,8 @@ export function AuthScreen({ mode }: { mode: Mode }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useDeferAppUpdate(busy || !!(name || email || phone || identifier || password));
+  const [recovering, setRecovering] = useState(false);
+  useDeferAppUpdate(busy || recovering || !!(name || email || phone || identifier || password));
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [capsLock, setCapsLock] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -76,6 +78,7 @@ export function AuthScreen({ mode }: { mode: Mode }) {
     const updateViewport = () => {
       const style = stageRef.current?.style;
       if (!style) return;
+      stageRef.current?.toggleAttribute("data-compact-auth", viewport.scale === 1 && viewport.height < 550);
       if (viewport.scale !== 1) {
         style.removeProperty("--auth-visible-height");
         style.removeProperty("--auth-visible-top");
@@ -132,12 +135,8 @@ export function AuthScreen({ mode }: { mode: Mode }) {
     }
 
     if (isRegister) {
-      if (password.length < 8) next.password = "Use at least 8 characters.";
-      else if (new TextEncoder().encode(password).length > 72) {
-        next.password = "Choose a shorter password. Some characters take more space.";
-      } else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-        next.password = "Mix letters and numbers.";
-      }
+      const issue = newPasswordIssue(password);
+      if (issue) next.password = issue;
     } else if (!password || password.length > 72) {
       next.password = "Enter your password.";
     }
@@ -225,6 +224,9 @@ export function AuthScreen({ mode }: { mode: Mode }) {
       <div className="auth-flowers" aria-hidden="true"><i /><i /><i /><i /></div>
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-content">
+          <Link href={"/privacy?from=" + mode + "#why-an-account"} className="auth-account-help">
+            <CircleHelp aria-hidden size={15} /> Why do I need an account?
+          </Link>
           <div className={cn("auth-art", isRegister && "auth-art-register")}>
             {showXmasUi ? (
               <Image src="/auth/christmas.webp" width={736} height={552} loading="eager"
@@ -427,11 +429,19 @@ export function AuthScreen({ mode }: { mode: Mode }) {
                 </label>
 
                 <div className="grid gap-1">
-                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 justify-self-start text-xs">
-                    <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
-                      className="size-4 shrink-0 accent-brand" />
-                    Remember me
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs">
+                      <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
+                        className="size-4 shrink-0 accent-brand" />
+                      Remember me
+                    </label>
+                    {!isRegister && !linkToken && (
+                      <button type="button" aria-haspopup="dialog" onClick={() => setRecovering(true)}
+                        className="min-h-9 rounded text-xs font-semibold text-brand underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
                   {!linkToken && (
                     <button type="button"
                       disabled={busy || status === "loading"} onClick={() => void continueWithGoogle()}
@@ -476,6 +486,22 @@ export function AuthScreen({ mode }: { mode: Mode }) {
             <ArrowRight aria-hidden="true" className="auth-button-arrow" size={18} />
           </ClickButton>
         </div>
+        {recovering && !isRegister && (
+          <ForgotPasswordDialog
+            initialEmail={EMAIL.test(identifier.trim()) ? identifier.trim() : ""}
+            remember={remember}
+            onClose={() => setRecovering(false)}
+            onSignInNeeded={address => {
+              setRecovering(false);
+              setIdentifier(address);
+              setPassword("");
+              setShowPassword(false);
+              setErrors({});
+              setFormError("Password saved. Sign in with your new password.");
+              requestAnimationFrame(() => formRef.current?.querySelector<HTMLInputElement>('[name="password"]')?.focus());
+            }}
+          />
+        )}
       </section>
     </main>
   );

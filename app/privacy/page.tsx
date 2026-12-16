@@ -3,14 +3,24 @@ import Image from "next/image";
 import Link from "next/link";
 import styles from "./Privacy.module.css";
 import { ArrowLeft } from "lucide-react";
+import { AccountReturn } from "./AccountReturn";
 import { ZyravaCredit } from "@/components/features/settings/AboutSettings";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
 
 const sections = [
   {
+    id: "why-an-account",
+    title: "Why do I need an account?",
+    text: "When you sign in, we use your email address, phone number or Google sign-in to find your Zyrava account. We save your liked songs and playlists so you can pick up where you left off on another device. We link chat requests, messages and attachments to your account so they reach the right people and you can find your conversations again. Our recommendation algorithm uses the songs you play, finish, skip or like, along with your searches, to suggest music that fits your taste.",
+  },
+  {
     title: "Your account and devices",
     text: "When you create an account, Zyrava stores your name, email address or phone number, and any profile photo you choose. If you use a password, we store a protected version to check it when you sign in. If you sign in through another service, we use the profile details it shares with us. We save sign-in information on your device so you can stay signed in. Your device list shows when you signed in and which device and browser you used. The map estimates your location from your internet address.",
+  },
+  {
+    title: "Resetting your password",
+    text: "If you forget your password, we send a one-time code to the email linked to your account. It expires after 10 minutes. We store a protected version of the code to check what you enter. For up to 30 days, admins can see the account name, recipient and sender addresses, request time, delivery status, incorrect attempt count and reset outcome. The code itself is hidden from admins. Saving a new password ends your previous sessions.",
   },
   {
     title: "Listening and discovery",
@@ -34,22 +44,27 @@ const sections = [
   },
 ];
 
-export default function PrivacyPage() {
+export default async function PrivacyPage({ searchParams }: {
+  searchParams: Promise<{ from?: string | string[] }>;
+}) {
+  const { from } = await searchParams;
+  const source = from === "login" || from === "register" ? from : null;
   return (
     <main className={styles.page}>
-      <Link href="/settings" className={styles.back}>
+      {!source && <Link href="/settings" className={styles.back}>
         <ArrowLeft size={16} aria-hidden /> Back to settings
-      </Link>
+      </Link>}
       <h1 className={styles.title}>Privacy Policy</h1>
       <article className={styles.layout}>
         <div className={styles.art} aria-hidden="true">
           <Image src="/privacy-listener.webp" alt="" width={1024} height={1024}
             sizes="(min-width: 64rem) 28rem, (min-width: 48rem) 35vw, 82vw" />
         </div>
-        {sections.map(({ title, text }) => (
-          <section key={title} className={styles.section}>
+        {sections.map(({ id, title, text }) => (
+          <section key={title} id={id} className={styles.section}>
             <h2>{title}</h2>
             <p>{text}</p>
+            {id === "why-an-account" && source && <AccountReturn from={source} />}
           </section>
         ))}
         <div className={styles.contact}>

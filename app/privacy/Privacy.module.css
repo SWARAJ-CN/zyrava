@@ -40,6 +40,7 @@
   padding-block: clamp(1.3rem, 2.5vw, 2rem);
   border-block-end: 1px solid var(--separator);
 }
+.section:target { scroll-margin-top: max(.5rem, env(safe-area-inset-top)); }
 .section h2 {
   font-size: clamp(1.15rem, 2vw, 1.5rem);
   font-weight: 650;
@@ -60,7 +61,7 @@
   }
   .art {
     grid-column: 1;
-    grid-row: 1 / span 6;
+    grid-row: 1 / span 8;
     align-self: start;
     position: sticky;
     top: 1.5rem;

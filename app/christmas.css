@@ -240,7 +240,7 @@
   border-radius: inherit;
   --flake-color: currentColor;
 }
-:root[data-christmas-app]:has(.mixer-console, .community-dialog[open], .fullscreen-reader-dialog[open]) body > .winter-sky {
+:root[data-christmas-app]:has(.mixer-console, .community-dialog[open], .fullscreen-reader-dialog[open], #why-an-account) body > .winter-sky {
   display: none;
 }
 .auth-snowfall[data-christmas] .auth-flowers { background-image: none; }

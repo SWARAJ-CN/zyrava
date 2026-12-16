@@ -25,6 +25,7 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
   const sticker = message.deleted ? undefined : stickerFromText(message.text);
   const progress = message.uploadProgress;
   const uploadStatus = message.uploadWaiting ? "Waiting to retry…"
+    : message.uploadQueued ? "Waiting for safety check…"
     : progress === CHAT_CHECK_PROGRESS && (message.attachment?.kind === "video" ? "Checking video…" : "Checking image…");
   const uploadingVisual = progress !== undefined && (message.attachment?.kind === "image" || message.attachment?.kind === "video");
   const borderless = !message.deleted && (uploadingVisual || (!message.viewOnce && (sticker || message.attachment)));
@@ -50,7 +51,8 @@ export function MessageBubble({ message, currentUserId, name, onOptions, options
     const clock = <Clock aria-hidden="true" className="size-3.5 opacity-75" />;
     pendingStatus = progress !== undefined ? (
       <button type="button" onClick={onCancelUpload} aria-label="Cancel voice message upload"
-        title="Sending voice message · Cancel upload" className="grid size-6 place-items-center rounded-full hover:bg-black/10">
+        title={message.uploadQueued ? "Waiting for safety check · Cancel upload" : "Sending voice message · Cancel upload"}
+        className="grid size-6 place-items-center rounded-full hover:bg-black/10">
         {clock}
       </button>
     ) : <span role="img" aria-label="Sending voice message">{clock}</span>;

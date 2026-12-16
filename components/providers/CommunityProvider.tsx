@@ -15,8 +15,8 @@ import {
 import { loadReplyHistory } from "@/lib/community-reply-navigation";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ApiError, ChatSafetyError, RateLimitError, scanUnavailableNotice } from "@/lib/api";
-import { CHAT_CHECK_PROGRESS, uploadMedia, discardMedia, fileKind, retryMediaRequest, type ChatFile, type MediaAttachment } from "@/lib/media";
+import { ApiError, ChatSafetyError, scanUnavailableNotice } from "@/lib/api";
+import { CHAT_CHECK_PROGRESS, uploadMedia, discardMedia, fileKind, retryMediaRequest, temporaryMediaFailure, type ChatFile, type MediaAttachment } from "@/lib/media";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import { createOnlineNoticeGate, ONLINE_NOTICE, OPEN_COMMUNITY_MESSAGE } from "@/lib/community-online-notice";
@@ -26,10 +26,9 @@ import { useToast } from "@/components/providers/ToastProvider";
 import {
   mutateMessage, removeChatContact, clearConversation, blockConversation, type MessageAction,
   MAX_CHAT_MESSAGE,
-  fetchConversations,
+  fetchInbox,
   fetchMessages,
   fetchPeople,
-  fetchRequests,
   fetchSummary,
   markConversationRead,
   newClientId,
@@ -121,10 +120,6 @@ interface CommunityContextValue {
 }
 
 const CommunityContext = createContext<CommunityContextValue | null>(null);
-
-function applyPresence(conversation: ConversationItem, online: boolean, lastSeenAt: string | null): ConversationItem {
-  return { ...conversation, user: { ...conversation.user, online, lastSeenAt } };
-}
 
 export function CommunityProvider({ children }: { children: ReactNode }) {
   const { user, status, personalExperience } = useAuth();
@@ -341,13 +336,13 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
   const threadRevision = useRef(0);
   const refreshThreads = useCallback(async (owner: string) => {
     const revision = threadRevision.current;
-    const [threads, inbox] = await Promise.all([fetchConversations(), fetchRequests()]);
+    const { conversations: threads, requests: inbox, summary } = await fetchInbox();
     // A read that lands after an account switch belongs to nobody here.
     if (userIdRef.current !== owner || revision !== threadRevision.current) return threads;
     setConversations(threads);
     setRequests(inbox);
-    setRemoteUnread(0);
-    setRemoteRequests(inbox.incoming.length);
+    setRemoteUnread(summary.unread);
+    setRemoteRequests(summary.requests);
     setOnlineIds((current) => {
       const next = new Set(current);
       for (const thread of threads) if (thread.user.online) next.add(thread.user.id);
@@ -412,13 +407,34 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       if (owner && chatOpenRef.current) void refreshThreads(owner).catch(() => undefined);
     }));
 
+    const updatePresence = (update: (user: ChatPerson) => ChatPerson) => {
+      function withUser<T extends { user: ChatPerson }>(item: T): T {
+        const user = update(item.user);
+        return user === item.user ? item : { ...item, user };
+      }
+      setPeople(current => current.map(update));
+      setConversations(current => current.map(withUser));
+      setRequests(current => ({
+        incoming: current.incoming.map(withUser),
+        outgoing: current.outgoing.map(withUser),
+      }));
+    };
+
     off.push(
       onCommunityEvent("presence:init", (payload) => {
-        const { online } = payload as { online: string[] };
-        // Reconnect is a baseline, never a burst of new arrivals.
+        const { online, left } = payload as { online: string[]; left?: Record<string, string | null> };
+        // A snapshot covers a reconnect or a batch of arrivals. Update open
+        // threads and contacts together, without a toast for every arrival.
         onlineNoticeRef.current?.snapshot(online);
-        // Your own tab is not information about anybody else.
-        setOnlineIds(new Set(online.filter((id) => id !== userIdRef.current)));
+        const ids = new Set(online);
+        if (userIdRef.current) ids.delete(userIdRef.current);
+        setOnlineIds(ids);
+        updatePresence(user => {
+          const present = ids.has(user.id);
+          const lastSeenAt = left?.[user.id] ?? (user.online && !present ? null : user.lastSeenAt);
+          return present === user.online && lastSeenAt === user.lastSeenAt
+            ? user : { ...user, online: present, lastSeenAt };
+        });
       })
     );
 
@@ -443,21 +459,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           else next.delete(userId);
           return next;
         });
-        setConversations((current) =>
-          current.map((thread) =>
-            thread.user.id === userId ? applyPresence(thread, online, lastSeenAt) : thread
-          )
-        );
-        setPeople((current) =>
-          current.map((person) => (person.id === userId ? { ...person, online, lastSeenAt } : person))
-        );
-        const updateRequest = (request: RequestItem) => request.user.id === userId
-          ? { ...request, user: { ...request.user, online, lastSeenAt } }
-          : request;
-        setRequests(current => ({
-          incoming: current.incoming.map(updateRequest),
-          outgoing: current.outgoing.map(updateRequest),
-        }));
+        updatePresence(user => user.id === userId ? { ...user, online, lastSeenAt } : user);
       })
     );
 
@@ -644,21 +646,23 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     }
 
     connectCommunity();
-    void fetchSummary()
-      .then((summary) => {
-        if (userIdRef.current !== currentId) return;
-        setRemoteUnread(summary.unread);
-        setRemoteRequests(summary.requests);
-      })
-      .catch(() => undefined);
+    // A network which blocks sockets should still get the inbox over REST.
+    const sync = () => { void refreshThreads(currentId).catch(() => undefined); };
+    const fallback = window.setTimeout(sync, 4000);
 
     const stopStatus = onCommunityStatus((live) => {
       setConnected(live);
       // A dropped tab can have missed pushes, so the threads are re-read whole.
-      if (live) void refreshThreads(currentId).catch(() => undefined);
+      if (live) {
+        window.clearTimeout(fallback);
+        sync();
+      }
     });
 
-    return () => stopStatus();
+    return () => {
+      window.clearTimeout(fallback);
+      stopStatus();
+    };
   }, [authenticated, currentId, refreshThreads]);
 
   /* ---------- actions ---------- */
@@ -821,6 +825,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
             signal: controller.signal,
             resume: upload,
             onWaiting: uploadWaiting => updateLocal({ uploadWaiting }),
+            onQueued: uploadQueued => updateLocal({ uploadQueued }),
             onProgress: value => {
               if (!controller.signal.aborted && value > progress) {
                 progress = value;
@@ -834,11 +839,11 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           }
           updateLocal({ attachment, uploadProgress: undefined, uploadWaiting: false });
         }
-        const send = () => postMessage(conversationId, text, clientId, attachment?.id, replyTo, viewOnce);
+        const send = () => postMessage(conversationId, text, clientId, attachment?.id, replyTo, viewOnce, upload?.controller?.signal);
         const saved = upload?.controller ? await retryMediaRequest(send, {
           signal: upload.controller.signal,
           onWaiting: uploadWaiting => updateLocal({ uploadWaiting, uploadProgress: uploadWaiting ? 100 : undefined }),
-        }) : await send();
+        }, "message") : await send();
         if (userIdRef.current !== owner) return false;
         setError(null);
         setMessagesFor(conversationId, current => mergeMessage(current, { ...saved, pending: false, seen: saved.seen || seenIdsRef.current.has(saved.id) }));
@@ -865,11 +870,11 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           return false;
         }
         if (upload) upload.controller = undefined;
-        updateLocal({ pending: false, failed: true, uploadProgress: undefined, uploadWaiting: false });
+        updateLocal({ pending: false, failed: true, uploadProgress: undefined, uploadWaiting: false, uploadQueued: false });
         if (cause instanceof ChatSafetyError && cause.reason === "scan_unavailable") {
           toast.toast({ ...scanUnavailableNotice, variant: "error", showProgress: true });
-        } else if (cause instanceof RateLimitError && attachment?.id) {
-          setError("Your file uploaded. Tap retry in a moment to send it.");
+        } else if (attachment?.id && temporaryMediaFailure(cause)) {
+          setError("Your file uploaded. Tap retry to finish sending it.");
         } else {
           setError(userMessage(cause, "That message did not send."));
         }
@@ -892,6 +897,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
       const text = raw.trim() ? raw : "";
       if ((!text && !draft) || !activeId || !currentId) return false;
 
+      setError(null);
       setWarning(null);
       const clientId = newClientId();
       let attachment: MediaAttachment | undefined;
