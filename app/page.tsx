@@ -1085,7 +1085,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
                         : matchedLink?.query === freeText && !error ? "Zyrava couldn’t find this recording in its catalogue."
                         : "Try a shorter phrase, an artist name, or one of the regions above."
                     }
-                    action={matchedLink && matchedLink.query === freeText && (
+                    action={matchedLink && matchedLink.label !== "Spotify" && matchedLink.query === freeText && (
                       <a href={matchedLink.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand underline">
                         Open on {matchedLink.label}
                       </a>

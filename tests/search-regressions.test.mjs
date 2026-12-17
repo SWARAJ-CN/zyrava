@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 const require = createRequire(import.meta.url);
-function loader({ fetch, bases = '', mocks = {} } = {}) {
+function loader({ fetch, bases = '', mocks = {}, env = {} } = {}) {
   const cache = new Map();
   function load(filename) {
     filename = path.resolve(filename);
@@ -21,7 +21,7 @@ function loader({ fetch, bases = '', mocks = {} } = {}) {
       if (name.startsWith('.')) return load(path.resolve(path.dirname(filename), `${name}.ts`));
       return require(name);
     };
-    new Function('module', 'exports', 'require', 'fetch', 'process', source)(loaded, loaded.exports, localRequire, fetch, { env: { MUSIC_API: bases } });
+    new Function('module', 'exports', 'require', 'fetch', 'process', source)(loaded, loaded.exports, localRequire, fetch, { env: { MUSIC_API: bases, ...env } });
     return loaded.exports;
   }
   return load;
@@ -854,4 +854,378 @@ test('Quick access alternates distinct playlists and fills up to six from either
   assert.deepEqual(mixPlaylistPicks([], rows(5, 5, 6)), rows(5, 6));
   assert.deepEqual(mixPlaylistPicks(rows(1, 2), []), rows(1, 2));
   assert.deepEqual(mixPlaylistPicks([], []), []);
+});
+
+const spotifyPlaylistId = '37i9dQZEVXbMDoHDwVN2tF';
+const spotifyPlaylistUrl = 'https://open.spotify.com/playlist/' + spotifyPlaylistId;
+const spotifyTrackId = '4uLU6hMCjMI75M1A2tKUQC';
+const spotifyEntry = { uri: 'spotify:track:' + spotifyTrackId, title: original.title, artist: original.artist, duration: 290 };
+const spotifyCredentials = { SPOTIFY_CLIENT_ID: 'app-id', SPOTIFY_CLIENT_SECRET: 'app-secret' };
+
+function spotifyLookup(fetch, env) {
+  const { POST } = loader({ fetch, env })('app/api/music/link-search/route.ts');
+  return (url = spotifyPlaylistUrl) => POST(new Request('https://app.example/api/music/link-search', {
+    method: 'POST', body: JSON.stringify({ source: 'spotify', url }),
+  }));
+}
+function embedPlaylist(id, tracks) {
+  const entity = { type: 'playlist', id, uri: 'spotify:playlist:' + id, title: 'My mix', subtitle: 'Listener',
+    coverArt: { sources: [{ url: 'https://i.scdn.co/image/cover' }] }, trackList: tracks };
+  const data = { props: { pageProps: { state: { data: { entity } } } } };
+  return new Response('<script id="__NEXT_DATA__" type="application/json">' + JSON.stringify(data) + '</script>');
+}
+function publicPlaylist(total) {
+  const uri = 'spotify:playlist:' + spotifyPlaylistId;
+  const data = { uri: spotifyEntry.uri, identityTrait: { name: spotifyEntry.title, contributors: { items: [{ name: original.artist }] } },
+    consumptionExperienceTrait: { duration: { seconds: 290 } } };
+  const list = { uri, name: 'My mix', content: { totalCount: total, items: [{ itemV3: { data } }] } };
+  const json = JSON.stringify({ entities: { items: { [uri]: list } } });
+  return new Response('<script id="initialState">' + Buffer.from(json).toString('base64') + '</script>');
+}
+
+test('Spotify playlist links lose tracking and cannot fall through to single-track lookup', async () => {
+  const { spotifyLink, spotifyTrackUrl } = loader()('lib/spotify-track-link.ts');
+  for (const input of [spotifyPlaylistUrl + '?si=secret#abc', 'spotify:playlist:' + spotifyPlaylistId,
+    'open.spotify.com/intl-en/embed/playlist/' + spotifyPlaylistId, 'https://open.spotify.com/user/j/playlist/' + spotifyPlaylistId + '/']) {
+    assert.deepEqual(spotifyLink(input), { kind: 'playlist', id: spotifyPlaylistId, url: spotifyPlaylistUrl });
+    assert.equal(spotifyTrackUrl(input), null);
+  }
+  let calls = 0;
+  const lookup = spotifyLookup(async () => { calls++; });
+  for (const input of [spotifyPlaylistUrl + '/track', spotifyPlaylistUrl.slice(0, -1), spotifyPlaylistUrl.replace('open.', 'fake@open.'),
+    spotifyPlaylistUrl.replace('.com', '.com.evil.test'), spotifyPlaylistUrl.replace('.com', '.com:4444')]) {
+    assert.equal((await lookup(input)).status, 400);
+  }
+  assert.equal(calls, 0);
+});
+
+test('short links resolve to the matching public playlist with counts, repeats and unavailable slots preserved', async () => {
+  const calls = [];
+  const track = { ...spotifyEntry, subtitle: original.artist, duration: 290000 };
+  const lookup = spotifyLookup(async url => {
+    calls.push(url);
+    if (url === 'https://spotify.link/mix') return Response.redirect(spotifyPlaylistUrl + '?si=secret');
+    if (url === spotifyPlaylistUrl) return publicPlaylist(131);
+    if (url.startsWith('http://localhost:5000/')) return new Response(null, { status: 204 });
+    return embedPlaylist(spotifyPlaylistId, [track, null, track]);
+  });
+  const response = await lookup('https://spotify.link/mix');
+  const data = await response.json();
+  assert.equal(data.kind, 'playlist');
+  assert.equal(data.sourceUrl, spotifyPlaylistUrl);
+  assert.equal(data.query, undefined);
+  assert.deepEqual(calls, ['https://spotify.link/mix', spotifyPlaylistUrl, 'https://open.spotify.com/embed/playlist/' + spotifyPlaylistId,
+    'http://localhost:5000/api/music/spotify/playlist/' + spotifyPlaylistId]);
+  assert.deepEqual(data.playlist, { id: spotifyPlaylistId, title: 'My mix', owner: 'Listener', total: 131,
+    image: 'https://i.scdn.co/image/cover', tracks: [spotifyEntry, { uri: '', title: 'Unavailable track', artist: '', duration: 0 }, spotifyEntry] });
+});
+
+test('Spotify API pagination handles old and new fields and never follows a foreign next link', async () => {
+  for (const field of ['tracks', 'items']) {
+    const calls = [];
+    const track = { uri: spotifyEntry.uri, name: original.title, artists: [{ name: original.artist }], duration_ms: 290000 };
+    const row = { [field.slice(0, -1)]: track };
+    const api = 'https://api.spotify.com/v1/playlists/' + spotifyPlaylistId;
+    const lookup = spotifyLookup(async (url, init) => {
+      calls.push([url, init.headers.Authorization]);
+      if (url.includes('accounts.spotify.com')) return Response.json({ access_token: 'token', expires_in: 3600 });
+      if (url === api) return Response.json({ id: spotifyPlaylistId, name: 'Exact', [field]: {
+        items: [row], total: 3, next: 'https://evil.example/leak',
+      } });
+      return Response.json({ items: [null, row], offset: 1, total: 3, next: null });
+    }, spotifyCredentials);
+    const result = await (await lookup()).json();
+    assert.deepEqual(calls, [
+      ['https://accounts.spotify.com/api/token', 'Basic ' + Buffer.from('app-id:app-secret').toString('base64')],
+      [api, 'Bearer token'], [api + '/' + field + '?offset=1&limit=50', 'Bearer token'],
+    ]);
+    assert.equal(result.playlist.title, 'Exact');
+    assert.equal(result.playlist.tracks[1].uri, '');
+    assert.deepEqual(result.playlist.tracks[2], spotifyEntry);
+    assert.doesNotMatch(JSON.stringify(result), /token|app-secret/);
+  }
+});
+
+test('denied API access falls back to the public page and unrelated or private playlists never become search results', async () => {
+  for (const visible of [true, false]) {
+    const calls = [];
+    const lookup = spotifyLookup(async (url, init) => {
+      calls.push([new URL(url).hostname, init.headers.Authorization]);
+      if (url.includes('accounts.spotify.com')) return Response.json({ access_token: 'token', expires_in: 3600 });
+      if (url.includes('api.spotify.com')) return new Response(null, { status: 403 });
+      if (url === spotifyPlaylistUrl) return visible ? publicPlaylist(1) : new Response(null, { status: 404 });
+      return embedPlaylist(spotifyTrackId, [spotifyEntry]);
+    }, spotifyCredentials);
+    const result = await lookup();
+    const data = await result.json();
+    assert.equal(result.status, 200);
+    assert.equal(data.kind, 'playlist');
+    assert.equal(data.sourceUrl, spotifyPlaylistUrl);
+    assert.equal(data.error, undefined);
+    assert.equal(data.query, undefined);
+    assert.deepEqual(data.playlist?.tracks, visible ? [spotifyEntry] : undefined);
+    assert.ok(calls.filter(([host]) => host === 'open.spotify.com' || host === 'localhost').every(([, auth]) => auth === undefined));
+    assert.equal(calls.filter(([host]) => host === 'localhost').length, visible ? 0 : 1);
+  }
+});
+
+test('a full browser snapshot replaces a limited Spotify preview only when the ID and row count agree', async () => {
+  const tracks = Array.from({ length: 103 }, (_, i) => ({ ...spotifyEntry, title: 'Track ' + (i + 1) }));
+  const snapshot = { id: spotifyPlaylistId, title: 'Long playlist', total: 103, tracks };
+  for (const value of [snapshot, { ...snapshot, id: spotifyTrackId }, { ...snapshot, tracks: tracks.slice(0, 101) }]) {
+    const calls = [];
+    const lookup = spotifyLookup(async url => {
+      calls.push(url);
+      if (url === spotifyPlaylistUrl) return publicPlaylist(103);
+      if (url.includes('embed/playlist/')) return embedPlaylist(spotifyPlaylistId, tracks.slice(0, 100));
+      return Response.json(value);
+    }, { NEXT_PUBLIC_API_URL: 'https://account.example/' });
+    const { playlist } = await (await lookup()).json();
+    assert.equal(calls.at(-1), 'https://account.example/api/music/spotify/playlist/' + spotifyPlaylistId);
+    assert.equal(playlist.tracks.length, value === snapshot ? 103 : 100);
+    if (value === snapshot) assert.deepEqual(playlist.tracks, tracks);
+  }
+});
+
+test('playback restores order and only accepts matching artists, titles, versions and runtimes', async () => {
+  const { spotifySnapshot } = loader()('lib/spotify-playlist.ts');
+  const other = { ...spotifyEntry, uri: 'spotify:track:' + spotifyPlaylistId, title: 'Second' };
+  const { songs } = spotifySnapshot({ id: spotifyPlaylistId, tracks: [spotifyEntry, other, spotifyEntry, { ...spotifyEntry, uri: '' }], total: 4 });
+  const calls = [];
+  const { matchSpotifySongs, spotifyMatch } = loader({ fetch: async url => {
+    calls.push(url);
+    const second = url.includes('Second');
+    if (!second) await new Promise(resolve => setTimeout(resolve, 10));
+    return Response.json({ songs: second ? [song('two', 'Second')] : [instrumental, remix, original] });
+  } })('lib/spotify-playback.ts');
+  assert.equal(spotifyMatch(songs[0], [instrumental, remix, { ...original, duration: 400 },
+    { ...original, artist: 'Soundalike' }, { ...original, album: 'Live' }]), null);
+  const batches = [];
+  const result = await matchSpotifySongs(songs, new AbortController().signal, () => {}, [], new Map(),
+    batch => batches.push(...batch.map(item => item.id)));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(result.map(item => item.id), ['original', 'two', 'original']);
+  assert.deepEqual(batches, ['original', 'two', 'original']);
+});
+
+const profileId = 'test12profile34public5678';
+const profileUrl = 'https://open.spotify.com/user/' + profileId;
+function spotifyProfilePage(items, totalCount = items.length, uri = 'spotify:user:' + profileId) {
+  const user = { uri, id: profileId, name: 'Independent music', avatar: { sources: [{ url: 'https://i.scdn.co/image/avatar' }] },
+    publicPlaylistsV2: { items: items.map(data => ({ data })), totalCount } };
+  const json = JSON.stringify({ entities: { items: { ['spotify:user:' + profileId]: user } } });
+  return new Response('<script id="initialState" type="text/plain">' + Buffer.from(json).toString('base64') + '</script>');
+}
+const profilePlaylist = { uri: 'spotify:playlist:' + spotifyPlaylistId, name: 'Indie hits',
+  images: { items: [{ sources: [{ url: 'https://mosaic.scdn.co/640/art', width: 640 }] }] } };
+
+test('Spotify user links open the exact public profile, without tracking parameters or unrelated items', async () => {
+  const { spotifyLink, spotifyTrackUrl } = loader()('lib/spotify-track-link.ts');
+  for (const link of [profileUrl + '?si=personal', 'spotify:user:' + profileId, 'open.spotify.com/intl-en/user/' + profileId + '/playlists/']) {
+    assert.deepEqual(spotifyLink(link), { kind: 'user', id: profileId, url: profileUrl });
+    assert.equal(spotifyTrackUrl(link), null);
+  }
+  const calls = [];
+  const lookup = spotifyLookup(async url => {
+    calls.push(url);
+    return spotifyProfilePage([profilePlaylist, null, profilePlaylist, { ...profilePlaylist, uri: 'spotify:track:' + spotifyTrackId }], 1);
+  });
+  const result = await lookup(profileUrl + '?si=personal');
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { kind: 'profile', sourceUrl: profileUrl, profile: {
+    id: profileId, name: 'Independent music', image: 'https://i.scdn.co/image/avatar', total: 1,
+    playlists: [{ id: spotifyPlaylistId, title: 'Indie hits', image: 'https://mosaic.scdn.co/640/art' }],
+  } });
+  for (const invalid of [profileUrl + '/extra', profileUrl + '%2Fplaylist', profileUrl.replace('open.', 'bad@open.'), profileUrl.replace('.com', '.com.other')]) {
+    assert.equal((await lookup(invalid)).status, 400);
+  }
+  assert.deepEqual(calls, [profileUrl]);
+  assert.equal(spotifyLink(profileUrl + '/playlist/' + spotifyPlaylistId).kind, 'playlist');
+});
+
+test('valid empty Spotify profiles, redirected profiles and inaccessible profiles have distinct results', async () => {
+  for (const visible of [true, false]) {
+    const lookup = spotifyLookup(async url => url === 'https://spotify.link/profile'
+      ? Response.redirect(profileUrl + '?si=private')
+      : visible ? spotifyProfilePage([]) : spotifyProfilePage([profilePlaylist], 1, 'spotify:user:wrong'));
+    const response = await lookup('https://spotify.link/profile');
+    assert.equal(response.status, visible ? 200 : 422);
+    const data = await response.json();
+    assert.equal(data.kind, 'profile');
+    assert.equal(data.sourceUrl, profileUrl);
+    assert.deepEqual(data.profile?.playlists, visible ? [] : undefined);
+    if (!visible) assert.match(data.error, /profile/);
+  }
+});
+
+test('incomplete Spotify profile previews keep their order and supplement only public API lists', async () => {
+  const calls = [];
+  const lookup = spotifyLookup(async url => {
+    calls.push(url);
+    if (url === profileUrl) return spotifyProfilePage([profilePlaylist], 2);
+    if (url.includes('accounts.spotify.com')) return Response.json({ access_token: 'token', expires_in: 3600 });
+    if (url.endsWith('offset=0')) return Response.json({ offset: 0, total: 3, next: 'https://evil.example/secret', items: [
+      { id: spotifyPlaylistId, public: true, name: 'Duplicate' }, { id: 'x'.repeat(22), public: false, name: 'Private' },
+    ] });
+    return Response.json({ offset: 2, total: 3, next: null, items: [{ id: 'b'.repeat(22), public: true, name: 'More music' }] });
+  }, spotifyCredentials);
+  const data = await (await lookup(profileUrl)).json();
+  assert.deepEqual(data.profile.playlists.map(p => p.title), ['Indie hits', 'More music']);
+  assert.deepEqual(calls.slice(2), [0, 2].map(offset => 'https://api.spotify.com/v1/users/' + profileId + '/playlists?limit=50&offset=' + offset));
+});
+
+test('Spotify soundtrack credits and reordered artists resolve without accepting other recordings', () => {
+  const { spotifyMatch } = loader()('lib/spotify-playback.ts');
+  const source = { ...song('src', 'Theeraa Theeraa - From "Think Originals"', 'Parvatish Pradeep, Muthu'), duration: 254 };
+  const same = { ...song('same', 'Theeraa Theeraa (From "Think Originals")', 'Muthu, Parvatish Pradeep'), duration: 254 };
+  assert.equal(spotifyMatch(source, [same]), same);
+  const reordered = song('reverse', 'Nattamthiri', 'M.H.R, Haniya Nafisa');
+  assert.equal(spotifyMatch(song('src', 'Nattamthiri', 'Haniya Nafisa, MHR'), [reordered]), reordered);
+  assert.equal(spotifyMatch(source, [
+    { ...same, album: 'Dance Remix' }, { ...same, artist: 'Someone else' }, { ...same, duration: 230 },
+    { ...same, title: 'Theeraa Theeraa (Live)' }, { ...same, streamUrl: '' },
+  ]), null);
+});
+
+test('Spotify playback can recover with a title-only lookup, a second artist or a local copy', async () => {
+  const { spotifySnapshot } = loader()('lib/spotify-playlist.ts');
+  const entries = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((title, index) => ({
+    uri: 'spotify:track:' + String(index).repeat(22), title, artist: 'First, Second', duration: 290,
+  }));
+  const { songs } = spotifySnapshot({ id: spotifyPlaylistId, tracks: entries, total: entries.length });
+  const calls = [];
+  const { matchSpotifySongs } = loader({ fetch: async url => {
+    const q = new URL(url, 'https://app.example').searchParams.get('q');
+    calls.push(q);
+    if (q.startsWith('Four')) throw new Error('offline');
+    const title = { One: 'One', 'Two by Second': 'Two', 'Five by First': 'Five' }[q];
+    return Response.json({ songs: title ? [song(title, title, 'Second, First')] : [] });
+  } })('lib/spotify-playback.ts');
+  const local = { ...song('local', 'Three', 'First'), offline: { kind: 'download', id: 'local' }, streamUrl: '' };
+  const chosen = song('chosen', 'Listener choice', 'Artist');
+  const result = await matchSpotifySongs(songs, new AbortController().signal, () => {}, [local], new Map([[songs[5].id, chosen]]));
+  assert.deepEqual(result.map(s => s.id), ['One', 'Two', 'local', 'Five', 'chosen']);
+  assert.ok(calls.includes('One') && calls.includes('Two by Second'));
+  assert.ok(calls.every(q => !/Three|Six/.test(q)));
+});
+
+test('Spotify profile cards load only the selected playlist by URI for saving in Zyrava', async () => {
+  const requests = [];
+  const { loadSpotifyCollection } = loader({ fetch: async (url, options) => {
+    requests.push([url, JSON.parse(options.body)]);
+    return Response.json({ kind: 'playlist', playlist: { id: spotifyPlaylistId, tracks: [spotifyEntry] } });
+  } })('lib/spotify-playlist.ts');
+  const signal = new AbortController().signal;
+  assert.equal((await loadSpotifyCollection(spotifyPlaylistId, signal)).id, spotifyPlaylistId);
+  assert.deepEqual(requests[0], ['/api/music/link-search', { source: 'spotify', url: 'spotify:playlist:' + spotifyPlaylistId }]);
+  assert.equal(await loadSpotifyCollection(spotifyTrackId, signal), null);
+});
+
+test('playlist playback starts before the last match and stops delivering when a different queue takes over', async () => {
+  const controller = new AbortController();
+  const { spotifySnapshot } = loader()('lib/spotify-playlist.ts');
+  const { songs } = spotifySnapshot({ id: spotifyPlaylistId, tracks: [
+    spotifyEntry, { ...spotifyEntry, title: 'Second', uri: 'spotify:track:' + spotifyPlaylistId },
+  ], total: 2 });
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const { matchSpotifySongs } = loader({ fetch: async url => {
+    if (url.includes('Second')) await waiting;
+    return Response.json({ songs: [original] });
+  } })('lib/spotify-playback.ts');
+  const delivered = [];
+  const pending = matchSpotifySongs(songs, controller.signal, () => {}, [], new Map(), batch => {
+    delivered.push(...batch);
+    controller.abort();
+    release();
+  });
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(delivered, [original]);
+});
+
+const albumId = '0CZe7Dr794Oi6fEFXo1u95';
+const albumUrl = 'https://open.spotify.com/album/' + albumId;
+const albumTitle = 'Abraham And Lincoln (Original Motion Picture Soundtrack)';
+
+test('Spotify album URLs and URIs retain the album ID and open the public album in order', async () => {
+  const { spotifyLink, spotifyTrackUrl } = loader()('lib/spotify-track-link.ts');
+  const uri = 'spotify:album:' + albumId;
+  for (const input of [albumUrl + '?si=tracking#hash', uri, 'open.spotify.com/intl-en/embed/album/' + albumId + '/']) {
+    assert.deepEqual(spotifyLink(input), { kind: 'album', id: albumId, url: albumUrl });
+    assert.equal(spotifyTrackUrl(input), null);
+  }
+  for (const input of [albumUrl.slice(0, -1), albumUrl + '/track', albumUrl.replace('.com', '.com.other.test')]) {
+    assert.equal(spotifyLink(input), null);
+  }
+  const artists = { items: [{ profile: { name: 'Ouseppachan' } }] };
+  const items = ['Version, 01', 'Version, 02'].map((name, i) => ({ track: {
+    uri: 'spotify:track:' + String(i).repeat(22), name, artists, duration: { totalMilliseconds: 272800 },
+  } }));
+  const album = { uri, id: albumId, name: albumTitle, artists, date: { year: 2007 },
+    tracksV2: { totalCount: 2, items }, coverArt: { sources: [
+      { width: 64, url: 'https://i.scdn.co/image/small' }, { width: 640, url: 'https://i.scdn.co/image/full' },
+    ] } };
+  const state = JSON.stringify({ entities: { items: { [uri]: album } } });
+  const calls = [];
+  const lookup = spotifyLookup(async url => {
+    calls.push(url);
+    if (url === albumUrl) return new Response('<script id="initialState">' + Buffer.from(state).toString('base64') + '</script>');
+    return embedPlaylist(albumId, [spotifyEntry]);
+  });
+  const result = await (await lookup(albumUrl + '?si=tracking')).json();
+  assert.deepEqual(calls, [albumUrl, 'https://open.spotify.com/embed/album/' + albumId]);
+  assert.deepEqual(result, { kind: 'album', sourceUrl: albumUrl, album: {
+    id: albumId, title: albumTitle, owner: 'Ouseppachan', year: '2007', image: 'https://i.scdn.co/image/full', total: 2,
+    tracks: items.map(({ track }) => ({ uri: track.uri, title: track.name, artist: 'Ouseppachan', duration: 273 })),
+  } });
+});
+
+test('shared album links use the matching album embed when the public page is unavailable', async () => {
+  for (const id of [albumId, spotifyPlaylistId]) {
+    const lookup = spotifyLookup(async url => {
+      if (url === 'https://spotify.link/album') return Response.redirect(albumUrl + '?si=share');
+      if (!url.includes('embed/album/')) return new Response(null, { status: 404 });
+      const entity = { type: 'album', id, uri: 'spotify:album:' + id, title: albumTitle, subtitle: 'Ouseppachan',
+        visualIdentity: { image: [{ maxWidth: 640, url: 'https://i.scdn.co/image/album' }] },
+        trackList: [{ ...spotifyEntry, duration: 290000, subtitle: original.artist }] };
+      const data = { props: { pageProps: { state: { data: { entity } } } } };
+      return new Response('<script id="__NEXT_DATA__">' + JSON.stringify(data) + '</script>');
+    });
+    const result = await (await lookup('https://spotify.link/album')).json();
+    assert.equal(result.sourceUrl, albumUrl);
+    assert.equal(result.kind, 'album');
+    if (id !== albumId) assert.equal(result.album, null);
+    else {
+      assert.deepEqual(result.album.tracks, [spotifyEntry]);
+      assert.equal(result.album.image, 'https://i.scdn.co/image/album');
+    }
+  }
+});
+
+test('album API pagination reads unwrapped tracks and keeps disc order on trusted URLs', async () => {
+  const api = 'https://api.spotify.com/v1/albums/' + albumId;
+  const calls = [];
+  const track = { id: spotifyTrackId, type: 'track', name: original.title, artists: [{ name: original.artist }], duration_ms: 290000 };
+  const lookup = spotifyLookup(async (url, init) => {
+    if (url.includes('accounts.spotify.com')) return Response.json({ access_token: 'token', expires_in: 3600 });
+    calls.push([url, init.headers.Authorization]);
+    if (url === api) return Response.json({ id: albumId, name: 'Double', release_date: '1996-05-20', artists: track.artists,
+      total_tracks: 2, tracks: { items: [{ ...track, disc_number: 1 }], next: 'https://other.test/page' } });
+    return Response.json({ total: 2, offset: 1, items: [{ ...track, disc_number: 2, id: spotifyPlaylistId, name: 'Encore' }] });
+  }, spotifyCredentials);
+  const { album } = await (await lookup('spotify:album:' + albumId)).json();
+  assert.deepEqual(calls, [[api, 'Bearer token'], [api + '/tracks?offset=1&limit=50', 'Bearer token']]);
+  assert.equal(album.owner, original.artist);
+  assert.equal(album.year, '1996');
+  assert.deepEqual(album.tracks, [spotifyEntry, { ...spotifyEntry, title: 'Encore', uri: 'spotify:track:' + spotifyPlaylistId }]);
+});
+
+test('album playback allows trimmed soundtrack releases while keeping different versions separate', () => {
+  const { spotifyMatch } = loader()('lib/spotify-playback.ts');
+  const source = song('src', 'Uduraajamukhi - Version, 01', 'Ouseppachan, Manjari', albumTitle);
+  const same = { ...song('one', 'Uduraajamukhi (Version, 01)', source.artist, 'Abraham And Lincoln'), duration: 280 };
+  const other = { ...same, title: 'Uduraajamukhi (Version, 02)', duration: 290 };
+  assert.equal(spotifyMatch(source, [other, same]), same);
+  assert.equal(spotifyMatch(source, [other, { ...same, duration: 279 }, { ...same, album: 'Unrelated' },
+    { ...same, artist: 'Manjari' }, { ...same, title: 'Uduraajamukhi (Karaoke Version)' }]), null);
 });

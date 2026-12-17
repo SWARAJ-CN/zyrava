@@ -1,0 +1,92 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { useGuestLock } from "@/components/providers/GuestLockProvider";
+import { useLibrary } from "@/components/providers/LibraryProvider";
+import { Modal } from "@/components/ui/Modal";
+import { catalogueSource } from "@/lib/library";
+import {
+  loadSpotifyCollection, SPOTIFY_SAVE_LIMIT, spotifySnapshot, spotifySource,
+  type SpotifyCollection, type SpotifyProfile, type SpotifySelection,
+} from "@/lib/spotify-playlist";
+import { SavePlaylistControl } from "./PlaylistActions";
+import { PlaylistCover } from "./PlaylistCover";
+import { SpotifyPlaylistResult } from "./SpotifyPlaylistResult";
+
+type Card = SpotifyProfile["playlists"][number];
+
+export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyProfile; onClose: () => void }) {
+  const { requireAuth } = useGuestLock();
+  const { playlists, savingPlaylistIds, saveCataloguePlaylist } = useLibrary();
+  const [playlist, setPlaylist] = useState<SpotifySelection | null>(null);
+  const [pending, setPending] = useState<Record<string, "open" | "save">>({});
+  const lookups = useRef(new Map<string, AbortController>());
+  const cache = useRef(new Map<string, SpotifyCollection>());
+  useEffect(() => {
+    const active = lookups.current;
+    return () => { for (const request of active.values()) request.abort(); };
+  }, []);
+
+  async function select(list: Card, action: "open" | "save") {
+    const { id } = list;
+    if (lookups.current.has(id) || (action === "save" && !requireAuth("playlist"))) return;
+    const controller = new AbortController();
+    lookups.current.set(id, controller);
+    setPending(prev => ({ ...prev, [id]: action }));
+    try {
+      const detail = cache.current.get(id) ?? await loadSpotifyCollection(id, controller.signal).catch(() => null);
+      if (controller.signal.aborted) return;
+      if (detail) cache.current.set(id, detail);
+      // Let the listener review a partial or oversized copy before saving.
+      if (action === "save" && detail?.tracks.length && detail.tracks.length === detail.total && detail.total <= SPOTIFY_SAVE_LIMIT) {
+        await saveCataloguePlaylist(spotifySnapshot(detail));
+      } else {
+        setPlaylist(detail ?? list);
+      }
+    } finally {
+      lookups.current.delete(id);
+      if (!controller.signal.aborted) setPending(prev => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  }
+
+  if (playlist) return <SpotifyPlaylistResult playlist={playlist} onClose={onClose} onBack={() => setPlaylist(null)} />;
+
+  const count = profile.playlists.length;
+  const partial = profile.total !== null && count < profile.total;
+  const saved = new Set(playlists.map(p => spotifySource(catalogueSource(p.id)))
+    .filter(source => source?.kind === "playlist").map(source => source?.id));
+  return <Modal open onClose={onClose} size="lg" title="Spotify profile">
+    <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
+      {profile.image && <PlaylistCover images={[profile.image]} sizes="96px" className="size-16 rounded-full shadow-field sm:size-24" />}
+      <div className="min-w-0">
+        <h3 className="break-words text-lg font-bold leading-tight tracking-tight text-foreground sm:text-2xl">{profile.name}</h3>
+        <p className="mt-1 text-xs text-muted">{partial ? `${count} of ${profile.total}` : count} public {profile.total === 1 ? "playlist" : "playlists"}</p>
+      </div>
+    </div>
+    {!count && <p role="status" className="py-3 text-sm text-muted">No public playlists to show.</p>}
+    <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+      {profile.playlists.map(list => {
+        const action = pending[list.id];
+        const saving = action === "save" || savingPlaylistIds.has("spotify-" + list.id);
+        return <li key={list.id} className="flex min-w-0 items-center gap-1 rounded-xl bg-surface-secondary/60 pe-2">
+          <button type="button" onClick={() => void select(list, "open")} aria-label={`Open playlist ${list.title}`}
+            aria-busy={action === "open"} disabled={!!action}
+            className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-2 text-start text-foreground hover:bg-surface-secondary focus-visible:outline-brand">
+            <PlaylistCover images={list.image ? [list.image] : []} sizes="56px" className="size-12 rounded-lg sm:size-14" />
+            <span className="min-w-0 flex-1 break-words text-sm font-semibold group-hover:text-brand">{list.title}</span>
+            {action === "open" && <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-brand" />}
+          </button>
+          <span className="flex shrink-0">
+            <SavePlaylistControl title={list.title} saved={saved.has(list.id)} saving={saving}
+              onSave={() => void select(list, "save")} />
+          </span>
+        </li>;
+      })}
+    </ul>
+  </Modal>;
+}

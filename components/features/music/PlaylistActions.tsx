@@ -50,25 +50,43 @@ export function SharePlaylistButton({ playlist, compact = false }: { playlist: S
   </button>;
 }
 
-export function PlaylistActions({ playlist, compact = false }: {
+export function SavePlaylistButton({ playlist, compact = false, saveLabel = "Save", kind = "playlist" }: {
+  kind?: "playlist" | "album";
   playlist: PlaylistSummary | PlaylistDetail;
   compact?: boolean;
+  saveLabel?: string;
 }) {
   const { playlists, savingPlaylistIds, saveCataloguePlaylist } = useLibrary();
   const saving = savingPlaylistIds.has(playlist.id);
   const saved = playlists.some(item => catalogueSource(item.id) === playlist.id);
-  const label = saving ? "Saving" : saved ? "Saved" : "Save";
+  return <SavePlaylistControl title={playlist.title} kind={kind} saving={saving} saved={saved} compact={compact}
+    saveLabel={saveLabel} onSave={() => void saveCataloguePlaylist(playlist)} />;
+}
+
+export function SavePlaylistControl({ title, saving, saved, onSave, compact = false, saveLabel = "Save", kind = "playlist" }: {
+  kind?: "playlist" | "album";
+  title: string; saving: boolean; saved: boolean; onSave: () => void; compact?: boolean; saveLabel?: string;
+}) {
+  const label = saving ? "Saving" : saved ? "Saved" : saveLabel;
+  const accessible = !saving && !saved && saveLabel !== "Save" ? saveLabel : `${label} ${kind}`;
   const Glyph = saving ? LoaderCircle : saved ? BookmarkCheck : Bookmark;
-  return <div className={cn("flex shrink-0 items-center", !compact && "gap-1.5")}>
-    <button type="button" onClick={() => { if (!saving && !saved) void saveCataloguePlaylist(playlist); }}
-      aria-label={`${label} playlist ${playlist.title}`} aria-busy={saving} aria-disabled={saving || saved}
-      title={saved ? "Saved in Your playlists" : "Save playlist"}
+  return <button type="button" onClick={() => { if (!saving && !saved) onSave(); }}
+      aria-label={`${accessible} ${title}`} aria-busy={saving} aria-disabled={saving || saved}
+      title={saved ? "Saved in Your playlists" : `Save ${kind}`}
       className={cn(action, compact ? "w-10" : "flex-auto gap-1.5 px-2 text-xs font-semibold",
         saved ? "bg-accent-soft text-accent-soft-foreground" : compact ? "text-muted" : "bg-surface-secondary text-foreground",
         saving ? "cursor-progress" : saved ? "cursor-default" : interactive)}>
       <Glyph aria-hidden className={cn("size-4 shrink-0", saving && "motion-safe:animate-spin")} />
       {!compact && label}
-    </button>
+    </button>;
+}
+
+export function PlaylistActions({ playlist, compact = false }: {
+  playlist: PlaylistSummary | PlaylistDetail;
+  compact?: boolean;
+}) {
+  return <div className={cn("flex shrink-0 items-center", !compact && "gap-1.5")}>
+    <SavePlaylistButton playlist={playlist} compact={compact} />
     <SharePlaylistButton playlist={playlist} compact={compact} />
   </div>;
 }

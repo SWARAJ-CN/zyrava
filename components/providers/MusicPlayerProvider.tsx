@@ -237,9 +237,9 @@ interface MusicPlayerValue {
   eqGains: number[];
   spatialMode: SpatialMode;
   getAnalyser: () => AnalyserNode | null;
-  startQueue: (list: Song[], label: string, position: number, station?: DiscoveryItem) => void;
-  /** Append the next batch to the running queue (deduped by track id). */
-  appendQueue: (list: Song[]) => void;
+  startQueue: (list: Song[], label: string, position: number, station?: DiscoveryItem, loading?: AbortController) => void;
+  /** Ordered playlist batches share a controller. Discovery pages dedupe by track ID. */
+  appendQueue: (list: Song[], loading?: AbortController) => void;
   /** Registers the handler asked for more tracks when a queue runs out. */
   setQueueEnd: (handler: (() => boolean) | null) => void;
   togglePlay: () => void;
@@ -2237,21 +2237,25 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     else pausePlayback();
   }, [playPlayback, pausePlayback]);
 
+  const loadingPlaylist = useRef<AbortController | null>(null);
+  useEffect(() => () => loadingPlaylist.current?.abort(), []);
   const startQueue = useCallback(
-    (list: Song[], label: string, position: number, station?: DiscoveryItem) => {
+    (list: Song[], label: string, position: number, station?: DiscoveryItem, loading?: AbortController) => {
       /* A trial run is ten tracks long no matter which surface started it — a
          catalogue playlist or a related-songs rail would otherwise hand over
          its whole length in one go. A press past the tenth lands on the last
          song they are owed rather than on nothing. */
       const run = isGuest ? list.slice(0, GUEST_PLAY_LIMIT) : list;
       const track = run[Math.min(position, run.length - 1)];
-      if (!track) return;
+      if (!track || loading?.signal.aborted) return;
       // Pressing the tile that is already active toggles playback.
       const sameTrack = queue[index]?.id === track.id;
-      if (sameTrack && (!station || station.id === radioStation?.id)) {
+      if (!loading && sameTrack && (!station || station.id === radioStation?.id)) {
         togglePlay();
         return;
       }
+      loadingPlaylist.current?.abort();
+      loadingPlaylist.current = loading ?? null;
       pendingEndRef.current = false;
       userPausedRef.current = false;
       shouldPlayRef.current = true;
@@ -2275,14 +2279,20 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     setNowPlayingOpenState(open);
   }, []);
 
-  /** Grow the running queue without disturbing what is playing — tracks that
-   *  are already queued are skipped, so a repeated page can never double up. */
+  /** Only the active import may add its next songs. Playlist repeats are intentional. */
   const appendQueue = useCallback(
-    (list: Song[]) => {
+    (list: Song[], loading?: AbortController) => {
       /* Every grower goes through here — a paged list walking into its next
          page and the auto-feed padding the taste queue — so the trial's ten
          are refused at one door rather than at each. */
       if (isGuest || !list.length) return;
+      if (loading) {
+        if (loadingPlaylist.current === loading && !loading.signal.aborted) {
+          setQueue(previous => [...previous, ...list]);
+        }
+        return;
+      }
+      if (loadingPlaylist.current && !loadingPlaylist.current.signal.aborted) return;
       setQueue((previous) => {
         const held = new Set(previous.map((song) => song.id));
         const fresh = list.filter((song) => !held.has(song.id));
@@ -2298,6 +2308,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
    * auto-next behaviour is left untouched, this only widens the queue. */
   useEffect(() => {
     if (!autoFeed || !playing || !current) return;
+    if (loadingPlaylist.current && !loadingPlaylist.current.signal.aborted) return;
     if (queueLabel === "Recently played" && queue.length === 1) return;
     // Stop padding early: the last three tracks are already on deck.
     if (queue.length - (index + 1) > 2) return;
@@ -2401,6 +2412,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, [pausePlayback]);
 
   const endSession = useCallback(() => {
+    loadingPlaylist.current?.abort();
+    loadingPlaylist.current = null;
     memoryRestoredRef.current = true;
     restoredPositionRef.current = null;
     currentRef.current = null;

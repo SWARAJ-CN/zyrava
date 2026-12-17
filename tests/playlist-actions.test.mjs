@@ -78,3 +78,43 @@ test('missing, mismatched and oversized playlists never create an empty or parti
   await assert.rejects(api.saveCatalogueCopy({ ...source, songs: large }, [], signal), /500 tracks/);
   assert.equal(writes, 0);
 });
+
+test('Spotify copies preserve duplicates and incomplete counts without sharing external redirects', async () => {
+  const { spotifySnapshot, spotifySource } = load('spotify-playlist');
+  const writes = [];
+  const api = library(async (url, { body }) => writes.push(body));
+  const track = { uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', title: 'Reprise', duration: 200, artist: 'Artist' };
+  const list = { id: '37i9dQZEVXbMDoHDwVN2tF', title: 'Mix', image: 'https://i.scdn.co/image/123',
+    total: 50, tracks: [track, { uri: '', title: 'Unavailable track', artist: '', duration: 0 }, track] };
+  const detail = spotifySnapshot(list);
+  const { playlist } = await api.saveCatalogueCopy(detail, [], new AbortController().signal);
+  assert.deepEqual(writes[1].songs.map(s => s.title), ['Reprise', 'Unavailable track', 'Reprise']);
+  assert.equal(new Set(writes[1].songs.map(s => s.id)).size, 3);
+  assert.equal(writes[1].songs[0].image, list.image);
+  assert.deepEqual(spotifySource(api.catalogueSource(playlist.id)), {
+    id: list.id, kind: "playlist", partial: { saved: 3, total: 50 },
+  });
+  assert.ok(playlist.songs.every(s => !s.pageUrl));
+  playlist.songs[0].pageUrl = 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC';
+  const { text } = playlistShareData(playlist);
+  assert.match(text, /1\. Reprise.*2\. Unavailable track.*3\. Reprise/s);
+  assert.doesNotMatch(text, /https?:|saved-/);
+  assert.notEqual(spotifySnapshot({ ...list, total: 3 }).id, detail.id);
+});
+
+test('saved Spotify albums retain their original credits and a distinct source after account sync', async () => {
+  const { spotifySnapshot, spotifySource } = load('spotify-playlist');
+  const api = library(async () => {});
+  const list = { kind: 'album', id: '0CZe7Dr794Oi6fEFXo1u95', year: '2007', total: 1,
+    title: 'Abraham And Lincoln (Original Motion Picture Soundtrack)', image: 'https://i.scdn.co/image/cover',
+    tracks: [{ uri: 'spotify:track:349vbUFi1zP43jZZrktkHe', title: 'Uduraajamukhi', artist: 'Ouseppachan, Manjari', duration: 273 }] };
+  const detail = spotifySnapshot(list);
+  const { playlist } = await api.saveCatalogueCopy(detail, [], new AbortController().signal);
+  assert.notEqual(detail.id, spotifySnapshot({ ...list, kind: 'playlist' }).id);
+  assert.deepEqual(spotifySource(api.catalogueSource(playlist.id)), { kind: 'album', id: list.id, partial: null });
+  assert.equal(playlist.name, 'Abraham And Lincoln');
+  assert.equal(playlist.songs[0].album, list.title);
+  assert.equal(playlist.songs[0].year, '2007');
+  assert.equal(playlist.songs[0].artist, list.tracks[0].artist);
+  assert.doesNotMatch(JSON.stringify(playlistShareData(playlist)), /https?:|saved-/);
+});

@@ -2,18 +2,23 @@ import { Agent, fetch as providerFetch } from "undici";
 import { searchSongs } from "@/lib/saavn";
 import { normalizeSearch, searchRelevance } from "@/lib/search-relevance";
 import { instagramMedia, reelAudioUrl } from "@/lib/instagram-reel";
-import { spotifyTrackUrl } from "@/lib/spotify-track-link";
+import { spotifyLink } from "@/lib/spotify-track-link";
+import { getSpotifyCollection, getSpotifyProfile } from "@/lib/spotify-playlist-server";
 
 type Source = "youtube" | "instagram" | "spotify";
 type Recording = { title: string; artist?: string };
-type Link = { url: string; short?: boolean; clip?: boolean };
+type Link = { url: string; short?: boolean; clip?: boolean; collection?: { kind: "playlist" | "album"; id: string }; profileId?: string };
 const identified = new Map<string, { query: string; sourceUrl: string; displayTitle?: string; expires: number }>();
 
 function parseLink(source: Source, input: string): Link | null {
   if (!input || input.length > 2048) return null;
   if (source === "spotify") {
-    const track = spotifyTrackUrl(input);
-    if (track) return { url: track };
+    const link = spotifyLink(input);
+    if (link?.kind === "user") return { url: link.url, profileId: link.id };
+    if (link?.kind === "album" || link?.kind === "playlist") {
+      return { url: link.url, collection: { kind: link.kind, id: link.id } };
+    }
+    if (link) return { url: link.url };
   }
   let url: URL;
   try {
@@ -306,13 +311,27 @@ export async function POST(request: Request) {
   if (!["youtube", "spotify", "instagram"].includes(source) || typeof body?.url !== "string")
     return Response.json({ error: "Select a platform and paste a link." }, { status: 400 });
   const input = parseLink(source, body.url.trim());
-  if (!input) return Response.json({ error: "Paste a track, video or Reel link from the selected platform." }, { status: 400 });
+  if (!input) return Response.json({ error: source === "spotify" ? "Paste a Spotify track, album, playlist or profile link."
+    : "Paste a video or Reel link from the selected platform." }, { status: 400 });
   const cacheKey = input.clip ? `short:${input.url}` : input.url;
   const cached = identified.get(cacheKey);
   if (cached && cached.expires > Date.now()) return Response.json({ query: cached.query, sourceUrl: cached.sourceUrl, displayTitle: cached.displayTitle });
   const signal = request.signal;
   try {
     const link = await expand(source, input, signal);
+    if (link?.profileId) {
+      const profile = await getSpotifyProfile(link.profileId, signal);
+      const result = { kind: "profile", sourceUrl: link.url };
+      return profile ? Response.json({ ...result, profile }) : Response.json({
+        ...result, error: "Couldn’t load this Spotify profile. Try again or paste a public playlist link.",
+      }, { status: 422 });
+    }
+    if (link?.collection) {
+      const { kind, id } = link.collection;
+      const collection = await getSpotifyCollection(kind, id, signal);
+      // Keep the canonical ID for an in-app retry when public rows are unavailable.
+      return Response.json({ kind, sourceUrl: link.url, [kind]: collection });
+    }
     let track: Recording | null = null;
     if (link && source === "spotify") track = await spotifyRecording(link.url, signal);
     if (link && source === "instagram") {

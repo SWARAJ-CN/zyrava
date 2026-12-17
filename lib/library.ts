@@ -91,7 +91,10 @@ export async function saveCatalogueCopy(
   if (!songs.length) throw new UserFacingError("This playlist has no available tracks to save.");
   if (songs.length > 500) throw new UserFacingError("Your library supports up to 500 tracks per playlist.");
 
-  const title = source.title.trim();
+  // Keep the album name legible within the account's 40-character limit.
+  const fullTitle = source.title.trim();
+  const title = source.id.startsWith("spotify-album-") && fullTitle.length > 40
+    ? fullTitle.replace(/\s*\(original (?:motion picture |film )?soundtrack\)$/i, "") || fullTitle : fullTitle;
   const taken = new Set(names.map(name => name.toLowerCase()));
   let name = title.slice(0, 40).trimEnd();
   for (let n = 2; taken.has(name.toLowerCase()); n++) {

@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, AudioLines, Camera, Video } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { spotifyTrackUrl } from "@/lib/spotify-track-link";
+import { spotifyLink, spotifyTrackUrl } from "@/lib/spotify-track-link";
+import type { SpotifyProfile, SpotifySelection } from "@/lib/spotify-playlist";
+import { SpotifyPlaylistResult } from "./SpotifyPlaylistResult";
+import { SpotifyProfileResult } from "./SpotifyProfileResult";
 
 const platforms = [
   { id: "youtube", label: "YouTube", icon: Video },
@@ -23,6 +26,7 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
   const [byTitle, setByTitle] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ playlist: SpotifySelection } | { profile: SpotifyProfile } | null>(null);
   const lookup = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const focusInput = useCallback((node: HTMLInputElement | null) => {
@@ -65,6 +69,21 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
       }).catch(() => null);
       const data = await response?.json().catch(() => null);
       if (controller.signal.aborted) return;
+      if (platform.id === "spotify") {
+        const link = spotifyLink(text) ?? (typeof data?.sourceUrl === "string" ? spotifyLink(data.sourceUrl) : null);
+        if (link?.kind === "playlist" || link?.kind === "album") {
+          const { kind, id } = link;
+          const collection = response?.ok && data?.kind === kind ? data[kind] : null;
+          setResult({ playlist: collection?.id === id && Array.isArray(collection.tracks)
+            ? { ...collection, kind } : { id, kind } });
+          return;
+        }
+        if (data?.kind === "profile") {
+          if (response?.ok && data.profile) setResult({ profile: data.profile });
+          else setError(data.error || "Couldn’t open this Spotify profile. Try a public playlist.");
+          return;
+        }
+      }
       if (response?.ok && data?.query) {
         record = { url: data.sourceUrl, outcome: "identified", query: data.query };
         onSearch(data.query, { label: platform.label, url: data.sourceUrl, query: data.query, displayTitle: data.displayTitle });
@@ -91,7 +110,7 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
         }
       }
       setError(response?.status === 400
-        ? "Paste a valid link from the selected platform."
+        ? platform.id === "spotify" ? "Paste a Spotify track, album, playlist or profile link." : "Paste a valid link from the selected platform."
         : response?.status === 422
           ? "We couldn’t identify a song. Try a public link or search by title."
           : "Link search is temporarily unavailable. Try again or search by title.");
@@ -113,7 +132,7 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
     exit: { x: reduced ? 0 : -16, opacity: 0 }, transition: { duration: reduced ? 0 : 0.16 } };
   return (
     <section aria-labelledby="link-search-heading" className="mt-4 min-w-0">
-      <h2 id="link-search-heading" className="mb-2.5 text-sm font-semibold tracking-tight md:text-lg">Find a song by link</h2>
+      <h2 id="link-search-heading" className="mb-2.5 text-sm font-semibold tracking-tight md:text-lg">Find music by link</h2>
       <div className={`overflow-hidden rounded-2xl border bg-surface ${platform ? "border-transparent" : "border-separator"}`}>
         <AnimatePresence initial={false} mode="wait">
           {platform ? (
@@ -135,8 +154,10 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
                   className="link-search-input peer col-start-1 row-start-1 min-h-11 w-full min-w-0 rounded-lg bg-transparent px-2.5 text-base text-foreground" />
                 {!byTitle && (
                   <span className="pointer-events-none col-start-1 row-start-1 hidden flex-wrap content-center items-baseline gap-x-2 px-2.5 py-1 text-muted peer-placeholder-shown:flex">
-                    <span aria-hidden className="text-xs font-medium sm:text-sm">Paste {platform.label} link</span>
-                    <span id="link-search-hint" className="text-xs leading-4">Some links may not produce a song match.</span>
+                    <span id="link-search-hint" className="text-xs font-medium sm:text-sm">
+                      {platform.id === "spotify" ? "Spotify track, album, playlist or profile link" : `Paste ${platform.label} link`}
+                    </span>
+                    {platform.id !== "spotify" && <span className="text-xs leading-4">Some links may not produce a song match.</span>}
                   </span>
                 )}
               </div>
@@ -170,6 +191,9 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
           cancelLookup(); setValue(""); setByTitle(true); input.current?.focus();
         }}>Search by title</button>
       </div>}
+      {result && ("profile" in result
+        ? <SpotifyProfileResult profile={result.profile} onClose={() => setResult(null)} />
+        : <SpotifyPlaylistResult playlist={result.playlist} onClose={() => setResult(null)} />)}
     </section>
   );
 }

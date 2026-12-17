@@ -15,6 +15,7 @@ export function playlistShareData(playlist: ShareablePlaylist): ShareData {
   // local file paths, or expiring audio URLs.
   const rows = playlist.songs.map((song, index) => {
     const title = `${index + 1}. ${song.title}${song.artist ? " — " + song.artist : ""}`;
+    if (song.id.startsWith("spotify-")) return title;
     return song.offline?.kind === "local" ? title : `${title}\n${songShareUrl(song)}`;
   });
   return { title: playlist.name, text: [playlist.name, ...rows].join("\n\n") };

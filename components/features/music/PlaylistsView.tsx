@@ -9,12 +9,14 @@ import { SongRows, SongTableHead } from "./SongRows";
 import { PlaylistCover, playlistImages } from "./PlaylistCover";
 import { PlaylistActions, SharePlaylistButton } from "./PlaylistActions";
 import { PlaylistExplorer, type PlaylistContext } from "./PlaylistExplorer";
+import { SpotifyPlaylistContent } from "./SpotifyPlaylistResult";
 import { formatRuntime } from "@/lib/format";
-import { loadPlaylistDetail } from "@/lib/library";
+import { catalogueSource, loadPlaylistDetail } from "@/lib/library";
+import { spotifySource } from "@/lib/spotify-playlist";
 import { useLibrary, type Playlist } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import type { PlaylistSummary as ApiPlaylist, PlaylistDetail } from "@/lib/saavn";
+import type { PlaylistSummary as ApiPlaylist, PlaylistDetail, Song } from "@/lib/saavn";
 
 type Selection = { mine: string } | { catalogue: ApiPlaylist };
 const trackCount = (n: number) => n + (n === 1 ? " track" : " tracks");
@@ -45,24 +47,34 @@ export function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist;
   const fallback = remote?.image && remote.image !== catalogue?.image ? catalogue?.image : catalogue?.imageFallback;
   const runtime = songs?.length ? formatRuntime(songs.reduce((sum, s) => sum + (s.duration || 0), 0)) : "";
   const count = mine?.songs.length ?? remote?.songCount ?? catalogue?.songCount ?? 0;
-  return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{title}</span>}>
-    <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
-      <PlaylistCover images={covers} fallbackImage={fallback} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
-      <div className="min-w-0">
-        <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
-        <p className="mt-1 text-xs text-muted">{songs && songs.length < count ? `${songs.length} of ${count} tracks available` : trackCount(count)}{runtime && " · " + runtime}</p>
-        {!!songs?.length && <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>
-          {remote && <PlaylistActions playlist={remote} />}
-          {mine && <SharePlaylistButton playlist={mine} />}
-        </div>}
+  const source = mine && catalogueSource(mine.id);
+  const spotify = spotifySource(source);
+  const remove = mine ? (song: Song) => {
+    removeFromPlaylist(mine.id, song.id);
+    toast({ title: "Removed from playlist", description: song.title });
+  } : undefined;
+  return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{spotify ? `Your Spotify ${spotify.kind}` : title}</span>}>
+    {mine && source && spotify ? <SpotifyPlaylistContent onRemove={remove} detail={{
+      id: source, title: spotify.kind === "album" ? mine.songs[0]?.album || title : title, pageUrl: "", songCount: count, songs: mine.songs, language: "", image: covers[0] ?? "",
+    }} /> : <>
+      <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
+        <PlaylistCover images={covers} fallbackImage={fallback} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
+          <p className="mt-1 text-xs text-muted">{songs && songs.length < count ? `${songs.length} of ${count} tracks available` : trackCount(count)}{runtime && " · " + runtime}</p>
+          {!!songs?.length && <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>
+            {remote && <PlaylistActions playlist={remote} />}
+            {mine && <SharePlaylistButton playlist={mine} />}
+          </div>}
+        </div>
       </div>
-    </div>
-    {failed ? <div className="flex items-center gap-3 py-4"><p role="status" className="text-sm text-muted">Could not load tracks.</p><Button variant="secondary" size="sm" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry</Button></div>
-      : !songs ? <p role="status" className="py-6 text-sm text-muted">Loading tracks…</p>
-      : songs.length ? <div className="playlist-tracks mt-4"><SongTableHead /><SongRows table songs={songs} label={title}
-        onRemove={mine ? song => { removeFromPlaylist(mine.id, song.id); toast({ title: "Removed from playlist", description: song.title }); } : undefined} /></div>
-      : <p className="py-6 text-sm text-muted">{mine ? "Use the + on any track to add it to this playlist." : "This playlist has no playable tracks."}</p>}
+      {failed ? <div className="flex items-center gap-3 py-4"><p role="status" className="text-sm text-muted">Could not load tracks.</p><Button variant="secondary" size="sm" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry</Button></div>
+        : !songs ? <p role="status" className="py-6 text-sm text-muted">Loading tracks…</p>
+        : songs.length ? <div className="playlist-tracks mt-4"><SongTableHead /><SongRows table songs={songs} label={title}
+          onRemove={remove} /></div>
+        : <p className="py-6 text-sm text-muted">{mine ? "Use the + on any track to add it to this playlist." : "This playlist has no playable tracks."}</p>}
+    </>}
     {mine && <div className="mt-2 border-t border-separator pt-3">
       {confirmDelete ? <div className="flex flex-wrap items-center gap-2"><p className="w-full text-sm font-medium">Delete “{mine.name}”?</p>
         <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
@@ -88,18 +100,21 @@ export function PlaylistsView(context: PlaylistContext) {
       </div>
       {!!playlists.length && <div className="@container mt-4">
         <div className="grid gap-2 @min-[38rem]:grid-cols-2 @min-[58rem]:grid-cols-3">
-          {playlists.map(p => <div key={p.id} className="snow-card flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
-            <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open playlist ${p.name}`}
-              className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
-              <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />
-              <span className="min-w-0"><span className="block truncate text-sm font-bold group-hover:text-brand">{p.name}</span>
-                <span className="mt-1 block text-xs text-muted">{trackCount(p.songs.length)}</span></span>
-            </button>
-            {!!p.songs.length && <>
-              <SharePlaylistButton playlist={p} compact />
-              <Button size="icon" variant="secondary" aria-label={`Play playlist ${p.name}`} title={`Play ${p.name}`} onClick={() => playPlaylist(p.id)}><Icon name="play" className="size-4 fill-current" /></Button>
-            </>}
-          </div>)}
+          {playlists.map(p => {
+            const spotify = spotifySource(catalogueSource(p.id));
+            return <div key={p.id} className="snow-card flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
+              <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open ${spotify?.kind ?? "playlist"} ${p.name}`}
+                className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
+                <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />
+                <span className="min-w-0"><span className="block truncate text-sm font-bold group-hover:text-brand">{p.name}</span>
+                  <span className="mt-1 block text-xs text-muted">{spotify && (spotify.kind === "album" ? "Spotify album · " : "Spotify · ")}{trackCount(p.songs.length)}</span></span>
+              </button>
+              {!!p.songs.length && <>
+                <SharePlaylistButton playlist={p} compact />
+                {!spotify && <Button size="icon" variant="secondary" aria-label={`Play playlist ${p.name}`} title={`Play ${p.name}`} onClick={() => playPlaylist(p.id)}><Icon name="play" className="size-4 fill-current" /></Button>}
+              </>}
+            </div>;
+          })}
         </div>
       </div>}
     </section>

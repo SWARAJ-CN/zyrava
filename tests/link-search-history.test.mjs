@@ -91,3 +91,31 @@ test('typed titles, invalid pastes and aborted requests do not enter link histor
   await pending;
   for (const f of [title, invalid, canceled]) assert.equal(f.writes.length, 0);
 });
+
+test('Spotify albums and playlists stay out of song search and its track-only history', async () => {
+  for (const [kind, id] of [['album', '0CZe7Dr794Oi6fEFXo1u95'], ['playlist', '37i9dQZEVXbMDoHDwVN2tF']]) {
+    const url = 'https://open.spotify.com/' + kind + '/' + id;
+    for (const status of [200, 422]) {
+      const f = form({ url, source: 'spotify', responses: [Response.json({
+        kind, [kind]: status === 200 ? { id, title: 'Music', tracks: [] } : undefined, sourceUrl: url,
+      }, { status })] });
+      await f.submit();
+      assert.deepEqual(f.requests, ['/api/music/link-search']);
+      assert.deepEqual(f.matches, []);
+      assert.deepEqual(f.writes, []);
+    }
+  }
+});
+
+test('Spotify profile searches never start a song lookup or send profile URLs to track history', async () => {
+  const url = 'https://open.spotify.com/user/public-test-user';
+  for (const status of [200, 422]) {
+    const f = form({ url, source: 'spotify', responses: [Response.json({
+      kind: 'profile', profile: status === 200 ? { playlists: [] } : undefined, sourceUrl: url,
+    }, { status })] });
+    await f.submit();
+    assert.deepEqual(f.requests, ['/api/music/link-search']);
+    assert.deepEqual(f.matches, []);
+    assert.deepEqual(f.writes, []);
+  }
+});
