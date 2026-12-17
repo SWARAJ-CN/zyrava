@@ -1,12 +1,11 @@
 import { cache } from "react";
 import type { Metadata } from "next";
-import { getPlaylistDetail } from "@/lib/saavn";
+import { getSharedPlaylist } from "@/lib/shared-playlist-server";
 import { playlistShareUrl } from "@/lib/playlist-share";
 import { SharedPlaylistPage } from "@/components/features/music/SharedPlaylistPage";
 
 const resolvePlaylist = cache(async (id: string) => {
-  if (!/^[\w-]{1,80}$/.test(id)) return null;
-  return getPlaylistDetail(id).catch(() => null);
+  return getSharedPlaylist(id).catch(() => null);
 });
 
 type Props = { params: Promise<{ id: string }> };
@@ -20,6 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const images = image ? [{ url: image, alt: title }] : [];
   return {
     title, description, alternates: { canonical: url },
+    ...(id.startsWith("shared-") && { robots: { index: false, follow: false } }),
     openGraph: { title, description, url, siteName: "ZYRAVA", type: "music.playlist", images },
     twitter: { card: "summary_large_image", title, description, images },
   };

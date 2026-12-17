@@ -59,8 +59,11 @@ export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyPro
 
   const count = profile.playlists.length;
   const partial = profile.total !== null && count < profile.total;
-  const saved = new Set(playlists.map(p => spotifySource(catalogueSource(p.id)))
-    .filter(source => source?.kind === "playlist").map(source => source?.id));
+  const saved = new Map<string, (typeof playlists)[number]>();
+  for (const playlist of playlists) {
+    const source = spotifySource(catalogueSource(playlist.id));
+    if (source?.kind === "playlist" && !saved.has(source.id)) saved.set(source.id, playlist);
+  }
   return <Modal open onClose={onClose} size="lg" title="Spotify profile">
     <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
       {profile.image && <PlaylistCover images={[profile.image]} sizes="96px" className="size-16 rounded-full shadow-field sm:size-24" />}
@@ -84,7 +87,7 @@ export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyPro
                 {action === "open" && <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-brand" />}
               </button>
               <span className="flex shrink-0">
-                <SavePlaylistControl title={list.title} saved={saved.has(list.id)} saving={saving}
+                <SavePlaylistControl title={list.title} saved={saved.get(list.id)} saving={saving}
                   onSave={() => void select(list, "save")} />
               </span>
             </li>;

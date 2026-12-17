@@ -11,7 +11,8 @@ function load(name, imports = {}, fetch) {
   new Function('exports', 'require', 'fetch', outputText)(exports, key => imports[key], fetch);
   return exports;
 }
-const { playlistShareData } = load('playlist-share', { './song-share': load('song-share') });
+const spotify = load('spotify-playlist');
+const { playlistShareData } = load('playlist-share', { './song-share': load('song-share'), './spotify-playlist': spotify });
 const errors = load('user-error');
 const source = { id: '473', title: 'Late nights', songCount: 32 };
 const songs = Array.from({ length: 32 }, (_, index) => ({
@@ -19,18 +20,49 @@ const songs = Array.from({ length: 32 }, (_, index) => ({
 }));
 
 test('catalogue shares point to the exact Zyrava playlist', () => {
-  const data = playlistShareData({ ...source, id: 'a/b?c', songs });
+  const data = playlistShareData('a/b?c', source.title);
   assert.equal(data.url, 'https://zyrava.vercel.app/playlist/a%2Fb%3Fc');
   assert.equal(data.title, source.title);
   assert.doesNotMatch(JSON.stringify(data), /private/);
 });
 
-test('personal shares preserve order without account keys, audio URLs or local file IDs', () => {
-  const data = playlistShareData({ id: 'account-key', name: 'My favourites', songs: [
-    songs[3], songs[1], { ...songs[2], offline: { kind: 'local', id: 'file' } },
-  ] });
-  assert.match(data.text, /My favourites.*1\. Song 3.*\/song\/track3.*2\. Song 1.*\/song\/track1.*3\. Song 2/s);
-  assert.doesNotMatch(JSON.stringify(data), /account-key|private|track2/);
+test('personal shares contain one card and one opaque link without any track text or account key', async () => {
+  const id = 'shared-' + 'a'.repeat(32);
+  const api = library(async (path, { method, body }) => {
+    assert.equal(path, '/api/library/playlist/share');
+    assert.equal(method, 'POST');
+    assert.deepEqual(body, { key: 'account-key' });
+    return { id };
+  });
+  const image = new File(['art'], 'zyrava-playlist.png', { type: 'image/png' });
+  const data = playlistShareData(await api.libraryShareId('account-key'), 'My favourites', image);
+  assert.deepEqual(data, { title: 'My favourites', url: 'https://zyrava.vercel.app/playlist/' + id, files: [image] });
+  const badApi = library(async () => ({ id: 'account-key' }));
+  await assert.rejects(badApi.libraryShareId('account-key'), /playlist link/);
+});
+
+test('shared pages resolve personal and Spotify links without sending private keys to a catalogue', async () => {
+  const token = 'a'.repeat(32);
+  const id = 'shared-' + token;
+  const album = '0CZe7Dr794Oi6fEFXo1u95';
+  const { getSharedPlaylist } = load('shared-playlist-server', {
+    './saavn': { getPlaylistDetail: async id => { assert.equal(id, source.id); return source; } },
+    './spotify-playlist': spotify,
+    './spotify-playlist-server': { getSpotifyCollection: async (kind, id) => {
+      assert.equal(id, album);
+      assert.equal(kind, 'album');
+      return { id, title: 'Album', total: 1, tracks: [{ title: 'Song' }] };
+    } },
+  }, async url => {
+    assert.equal(new URL(url).pathname, '/api/music/shared-playlists/' + token);
+    return Response.json({ playlist: { id, songs } });
+  });
+  assert.equal((await getSharedPlaylist(id)).songs.length, songs.length);
+  assert.equal(await getSharedPlaylist('saved-01234567-473'), null);
+  assert.equal(await getSharedPlaylist('shared-invalid'), null);
+  assert.equal(await getSharedPlaylist('spotify-invalid'), null);
+  assert.equal((await getSharedPlaylist('spotify-album-' + album)).id, 'spotify-album-' + album);
+  assert.equal(await getSharedPlaylist(source.id), source);
 });
 
 function library(apiFetch, fetch) {
@@ -52,6 +84,11 @@ test('saving a catalogue playlist preserves order and identity across the accoun
   assert.deepEqual(writes.slice(1).map(batch => batch.songs.length), [15, 15, 2]);
   assert.deepEqual(writes.slice(1).flatMap(batch => batch.songs), songs);
   assert.deepEqual(playlist.songs, songs);
+  const data = playlistShareData(await api.libraryShareId(playlist.id), playlist.name);
+  assert.equal(data.url, 'https://zyrava.vercel.app/playlist/473');
+  assert.equal(data.text, undefined);
+  await api.deleteServerPlaylist(playlist.id);
+  assert.deepEqual(writes[4], { url: '/api/library/playlist/delete', key: playlist.id });
 });
 
 test('a failed batch rolls back only the newly created copy and the next attempt gets a fresh key', async () => {
@@ -96,9 +133,10 @@ test('Spotify copies preserve duplicates and incomplete counts without sharing e
   });
   assert.ok(playlist.songs.every(s => !s.pageUrl));
   playlist.songs[0].pageUrl = 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC';
-  const { text } = playlistShareData(playlist);
-  assert.match(text, /1\. Reprise.*2\. Unavailable track.*3\. Reprise/s);
-  assert.doesNotMatch(text, /https?:|saved-/);
+  const data = playlistShareData(await api.libraryShareId(playlist.id), playlist.name);
+  assert.equal(data.url, 'https://zyrava.vercel.app/playlist/spotify-' + list.id);
+  assert.equal(data.text, undefined);
+  assert.doesNotMatch(JSON.stringify(data), /Reprise|open.spotify|saved-/);
   assert.notEqual(spotifySnapshot({ ...list, total: 3 }).id, detail.id);
 });
 
@@ -116,5 +154,7 @@ test('saved Spotify albums retain their original credits and a distinct source a
   assert.equal(playlist.songs[0].album, list.title);
   assert.equal(playlist.songs[0].year, '2007');
   assert.equal(playlist.songs[0].artist, list.tracks[0].artist);
-  assert.doesNotMatch(JSON.stringify(playlistShareData(playlist)), /https?:|saved-/);
+  const data = playlistShareData(await api.libraryShareId(playlist.id), playlist.name);
+  assert.equal(data.url, 'https://zyrava.vercel.app/playlist/spotify-album-' + list.id);
+  assert.equal(data.text, undefined);
 });

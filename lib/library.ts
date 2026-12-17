@@ -82,6 +82,14 @@ export function catalogueSource(key: string) {
   return /^saved-[\w-]{8}-([\w-]+)$/.exec(key)?.[1];
 }
 
+export async function libraryShareId(key: string) {
+  const source = catalogueSource(key);
+  if (source) return source;
+  const { id } = await apiFetch<{ id: string }>("/api/library/playlist/share", { method: "POST", body: { key } });
+  if (!/^shared-[\w-]{32}$/.test(id)) throw new UserFacingError("Couldn’t create a playlist link.");
+  return id;
+}
+
 export async function saveCatalogueCopy(
   source: PlaylistSummary | PlaylistDetail, names: string[], signal: AbortSignal,
 ) {

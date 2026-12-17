@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import type { PlaylistDetail } from "@/lib/saavn";
+import { spotifySource } from "@/lib/spotify-playlist";
 import { PlaylistActions } from "./PlaylistActions";
-import { PlaylistCover, PlaylistMeta } from "./PlaylistCover";
+import { PlaylistCover, PlaylistMeta, playlistImages } from "./PlaylistCover";
 import { SongRows, SongTableHead } from "./SongRows";
+import { SpotifyPlaylistContent } from "./SpotifyPlaylistResult";
 
 export function SharedPlaylistPage({ playlist }: { playlist: PlaylistDetail | null }) {
   const { startQueue, sidebarWide, nowPlayingOpen, current } = useMusicPlayer();
@@ -23,9 +25,13 @@ export function SharedPlaylistPage({ playlist }: { playlist: PlaylistDetail | nu
       <Link href={isGuest ? "/" : "/?tab=playlists"} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand">
         <Icon name="chevron-left" aria-hidden className="size-4" /> {isGuest ? "Explore Zyrava" : "Playlists"}
       </Link>
-      {playlist ? <>
+      {playlist && spotifySource(playlist.id) ? <>
+        <h1 className="sr-only">{playlist.title}</h1>
+        <SpotifyPlaylistContent detail={playlist} />
+      </> : playlist ? <>
         <header className="my-5 flex flex-col items-center gap-5 rounded-3xl bg-gradient-to-br from-brand-soft to-surface-secondary p-5 text-center sm:flex-row sm:gap-7 sm:p-7 sm:text-start">
-          <PlaylistCover images={[playlist.image]} fallbackImage={playlist.imageFallback} sizes="192px" className="size-48 rounded-2xl shadow-field" />
+          <PlaylistCover images={playlist.id.startsWith("shared-") ? playlistImages(playlist.songs) : [playlist.image]}
+            fallbackImage={playlist.imageFallback} sizes="192px" className="size-48 rounded-2xl shadow-field" />
           <div className="min-w-0">
             <p className="mb-2 text-xs font-semibold tracking-widest text-brand uppercase">Shared playlist</p>
             <h1 className="wrap-anywhere text-2xl font-bold tracking-tight sm:text-3xl">{playlist.title}</h1>

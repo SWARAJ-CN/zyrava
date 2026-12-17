@@ -186,8 +186,8 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
           : <Button size="sm" onClick={() => void play()} disabled={!songs.some(canMatchSpotifySong)}>
             <Play aria-hidden className="size-4 fill-current" />Play {kind}
           </Button>}
-        {onRemove ? <SharePlaylistButton playlist={{ name: title, songs }} /> :
-          <SavePlaylistButton playlist={toSave} saveLabel={saveLabel} kind={kind} />}
+        <SavePlaylistButton playlist={toSave} saveLabel={saveLabel} kind={kind} />
+        <SharePlaylistButton playlist={detail} />
       </>}
     </PlaylistResultCard>
     <div className="mt-3 space-y-1 text-xs leading-5 text-muted">

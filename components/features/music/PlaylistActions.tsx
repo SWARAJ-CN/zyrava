@@ -1,83 +1,72 @@
 "use client";
 
 import { useState } from "react";
-import { Bookmark, BookmarkCheck, LoaderCircle, Share2 } from "lucide-react";
-import { useLibrary } from "@/components/providers/LibraryProvider";
-import { useToast } from "@/components/providers/ToastProvider";
+import { Bookmark, BookmarkMinus, LoaderCircle } from "lucide-react";
+import { useLibrary, type Playlist } from "@/components/providers/LibraryProvider";
+import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import { catalogueSource } from "@/lib/library";
-import { playlistShareData, type ShareablePlaylist } from "@/lib/playlist-share";
 import type { PlaylistDetail, PlaylistSummary } from "@/lib/saavn";
+import { SharePlaylistButton } from "./SharePlaylistButton";
+
+export { SharePlaylistButton };
 
 const action = "inline-flex h-10 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-offset-[-2px]";
 const interactive = "hover:bg-surface-tertiary hover:text-foreground";
 
-export function SharePlaylistButton({ playlist, compact = false }: { playlist: ShareablePlaylist; compact?: boolean }) {
-  const { success } = useToast();
-  const [sharing, setSharing] = useState(false);
-  const personal = "name" in playlist;
-  const title = personal ? playlist.name : playlist.title;
+type PlaylistKind = "playlist" | "album";
 
-  async function share() {
-    if (sharing) return;
-    const data = playlistShareData(playlist);
-    setSharing(true);
-    try {
-      if (navigator.share) {
-        try {
-          await navigator.share(data);
-          return;
-        } catch (error) {
-          if (error instanceof Error && error.name === "AbortError") return;
-        }
-      }
-      const value = data.url ?? data.text ?? "";
-      try {
-        await navigator.clipboard.writeText(value);
-        success(personal ? "Track list copied" : "Playlist link copied", title);
-      } catch {
-        window.prompt(personal ? "Copy this track list" : "Copy this playlist link", value);
-      }
-    } finally {
-      setSharing(false);
-    }
-  }
-
-  return <button type="button" onClick={share} aria-busy={sharing}
-    aria-label={`Share playlist ${title}`} title={personal ? "Share track list" : "Share playlist"}
-    className={cn(action, interactive, "w-10", compact ? "text-muted" : "bg-surface-secondary text-foreground")}>
-    <Share2 aria-hidden className="size-4" />
-  </button>;
+export function UnsavePlaylistButton({ playlist, compact = false, kind = "playlist" }: {
+  playlist: Playlist; compact?: boolean; kind?: PlaylistKind;
+}) {
+  const { deletePlaylist } = useLibrary();
+  const [confirm, setConfirm] = useState(false);
+  return <>
+    <button type="button" aria-label={`Unsave ${kind} ${playlist.name}`} title={`Unsave ${kind}`}
+      onClick={() => setConfirm(true)}
+      className={cn(action, "bg-accent-soft text-accent-soft-foreground hover:bg-surface-tertiary hover:text-danger",
+        compact ? "w-10" : "gap-1.5 px-3 text-xs font-semibold")}>
+      <BookmarkMinus aria-hidden className="size-4 shrink-0" />
+      {!compact && <span>Unsave</span>}
+    </button>
+    {confirm && <Modal open onClose={() => setConfirm(false)} title={`Unsave ${kind}?`} size="sm">
+      <p className="wrap-anywhere text-sm text-muted">This removes “{playlist.name}” and any edits you made to your saved copy from Your playlists.</p>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="secondary" onClick={() => setConfirm(false)}>Cancel</Button>
+        <Button variant="danger" onClick={() => { setConfirm(false); deletePlaylist(playlist.id); }}>Unsave</Button>
+      </div>
+    </Modal>}
+  </>;
 }
 
 export function SavePlaylistButton({ playlist, compact = false, saveLabel = "Save", kind = "playlist" }: {
-  kind?: "playlist" | "album";
+  kind?: PlaylistKind;
   playlist: PlaylistSummary | PlaylistDetail;
   compact?: boolean;
   saveLabel?: string;
 }) {
   const { playlists, savingPlaylistIds, saveCataloguePlaylist } = useLibrary();
   const saving = savingPlaylistIds.has(playlist.id);
-  const saved = playlists.some(item => catalogueSource(item.id) === playlist.id);
+  const saved = playlists.find(item => catalogueSource(item.id) === playlist.id);
   return <SavePlaylistControl title={playlist.title} kind={kind} saving={saving} saved={saved} compact={compact}
     saveLabel={saveLabel} onSave={() => void saveCataloguePlaylist(playlist)} />;
 }
 
 export function SavePlaylistControl({ title, saving, saved, onSave, compact = false, saveLabel = "Save", kind = "playlist" }: {
-  kind?: "playlist" | "album";
-  title: string; saving: boolean; saved: boolean; onSave: () => void; compact?: boolean; saveLabel?: string;
+  kind?: PlaylistKind;
+  title: string; saving: boolean; saved?: Playlist; onSave: () => void; compact?: boolean; saveLabel?: string;
 }) {
-  const label = saving ? "Saving" : saved ? "Saved" : saveLabel;
-  const accessible = !saving && !saved && saveLabel !== "Save" ? saveLabel : `${label} ${kind}`;
-  const Glyph = saving ? LoaderCircle : saved ? BookmarkCheck : Bookmark;
+  if (saved) return <UnsavePlaylistButton playlist={saved} kind={kind} compact={compact} />;
+  const label = saving ? "Saving" : saveLabel;
+  const accessible = !saving && saveLabel !== "Save" ? saveLabel : `${label} ${kind}`;
+  const Glyph = saving ? LoaderCircle : Bookmark;
   const iconOnSmallScreens = !compact && saveLabel === "Save";
-  return <button type="button" onClick={() => { if (!saving && !saved) onSave(); }}
-      aria-label={`${accessible} ${title}`} aria-busy={saving} aria-disabled={saving || saved}
-      title={saved ? "Saved in Your playlists" : `Save ${kind}`}
-      className={cn(action, compact ? "w-10" : "flex-auto gap-1.5 px-2 text-xs font-semibold",
+  return <button type="button" onClick={onSave} disabled={saving}
+      aria-label={`${accessible} ${title}`} aria-busy={saving} title={`Save ${kind}`}
+      className={cn(action, compact ? "w-10 text-muted" : "flex-auto gap-1.5 bg-surface-secondary px-2 text-xs font-semibold text-foreground",
         iconOnSmallScreens && "max-[370px]:w-10 max-[370px]:flex-none",
-        saved ? "bg-accent-soft text-accent-soft-foreground" : compact ? "text-muted" : "bg-surface-secondary text-foreground",
-        saving ? "cursor-progress" : saved ? "cursor-default" : interactive)}>
+        saving ? "cursor-progress" : interactive)}>
       <Glyph aria-hidden className={cn("size-4 shrink-0", saving && "motion-safe:animate-spin")} />
       {!compact && <span className={iconOnSmallScreens ? "max-[370px]:hidden" : undefined}>{label}</span>}
     </button>;

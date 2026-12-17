@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { SongRows, SongTableHead } from "./SongRows";
 import { PlaylistCover, playlistImages } from "./PlaylistCover";
 import { PlaylistResultCard } from "./PlaylistResultCard";
-import { PlaylistActions, SharePlaylistButton } from "./PlaylistActions";
+import { PlaylistActions, SharePlaylistButton, UnsavePlaylistButton } from "./PlaylistActions";
 import { PlaylistExplorer, type PlaylistContext } from "./PlaylistExplorer";
 import { SpotifyPlaylistContent } from "./SpotifyPlaylistResult";
 import { formatRuntime } from "@/lib/format";
@@ -64,6 +64,7 @@ export function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist;
         {!!songs?.length && <>
           <Button size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>
           {remote && <PlaylistActions playlist={remote} />}
+          {mine && source && <UnsavePlaylistButton playlist={mine} />}
           {mine && <SharePlaylistButton playlist={mine} />}
         </>}
       </PlaylistResultCard>
@@ -73,7 +74,8 @@ export function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist;
           onRemove={remove} /></div>
         : <p className="py-6 text-sm text-muted">{mine ? "Use the + on any track to add it to this playlist." : "This playlist has no playable tracks."}</p>}
     </>}
-    {mine && <div className="mt-2 border-t border-separator pt-3">
+    {mine && source && !mine.songs.length && <UnsavePlaylistButton playlist={mine} kind={spotify?.kind} />}
+    {mine && !source && <div className="mt-2 border-t border-separator pt-3">
       {confirmDelete ? <div className="flex flex-wrap items-center gap-2"><p className="w-full text-sm font-medium">Delete “{mine.name}”?</p>
         <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>Cancel</Button>
         <Button variant="danger" size="sm" onClick={() => { deletePlaylist(mine.id); onClose(); }}>Delete playlist</Button>
@@ -99,14 +101,16 @@ export function PlaylistsView(context: PlaylistContext) {
       {!!playlists.length && <div className="@container mt-4">
         <div className="grid gap-2 @min-[38rem]:grid-cols-2 @min-[58rem]:grid-cols-3">
           {playlists.map(p => {
-            const spotify = spotifySource(catalogueSource(p.id));
-            return <div key={p.id} className="snow-card flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
+            const source = catalogueSource(p.id);
+            const spotify = spotifySource(source);
+            return <div key={p.id} className="snow-card @container flex min-w-0 items-center gap-0.5 rounded-2xl bg-surface-secondary pe-2">
               <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open ${spotify?.kind ?? "playlist"} ${p.name}`}
-                className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
-                <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />
-                <span className="min-w-0"><span className="block truncate text-sm font-bold group-hover:text-brand">{p.name}</span>
+                className="group flex min-h-[72px] min-w-0 flex-1 items-center gap-2 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand @min-[21rem]:gap-3">
+                <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-11 rounded-lg @min-[21rem]:size-14" />
+                <span className="min-w-0"><span className="line-clamp-2 wrap-anywhere text-sm font-bold leading-tight group-hover:text-brand">{p.name}</span>
                   <span className="mt-1 block text-xs text-muted">{spotify && (spotify.kind === "album" ? "Spotify album · " : "Spotify · ")}{trackCount(p.songs.length)}</span></span>
               </button>
+              {source && <UnsavePlaylistButton playlist={p} kind={spotify?.kind} compact />}
               {!!p.songs.length && <>
                 <SharePlaylistButton playlist={p} compact />
                 {!spotify && <Button size="icon" variant="secondary" aria-label={`Play playlist ${p.name}`} title={`Play ${p.name}`} onClick={() => playPlaylist(p.id)}><Icon name="play" className="size-4 fill-current" /></Button>}

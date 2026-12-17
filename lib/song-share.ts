@@ -16,15 +16,13 @@ export function allowedShareArtwork(value: string): boolean {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && !url.port &&
       (/^(?:[a-z0-9-]+\.)*saavncdn\.com$/.test(url.hostname) ||
-       /^(?:[a-z0-9-]+\.)*scdn\.co$/.test(url.hostname));
+       /^(?:[a-z0-9-]+\.)*(?:scdn\.co|spotifycdn\.com)$/.test(url.hostname));
   } catch {
     return false;
   }
 }
 
-export async function createSongShareImage(song: Song): Promise<Blob> {
-  const artwork = song.imageLarge || song.image;
-  if (!artwork) throw new Error("This song has no artwork. You can still share its name and link.");
+export async function loadShareArtwork(artwork: string): Promise<HTMLImageElement> {
   const response = await fetch(`/api/music/share-artwork?url=${encodeURIComponent(artwork)}`, {
     signal: AbortSignal.timeout(12000),
   });
@@ -34,38 +32,45 @@ export async function createSongShareImage(song: Song): Promise<Blob> {
     const image = new Image();
     image.src = objectUrl;
     await image.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = 1000;
-    canvas.height = 1280;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Image sharing is unavailable in this browser.");
-    ctx.fillStyle = "#121619";
-    ctx.fillRect(0, 0, 1000, 1280);
-    const side = Math.min(image.naturalWidth, image.naturalHeight);
-    ctx.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 40, 40, 920, 920);
-    ctx.fillStyle = "#ffffff";
-    let fontSize = 50;
-    do {
-      ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
-      if (ctx.measureText(song.title).width <= 920) break;
-      fontSize -= 2;
-    } while (fontSize > 28);
-    ctx.fillText(song.title, 40, 1030, 920);
-    ctx.fillStyle = "#bfc7c3";
-    ctx.font = "30px system-ui, sans-serif";
-    ctx.fillText(song.artist, 40, 1080, 920);
-    ctx.fillStyle = "#7ce4ad";
-    ctx.font = "700 28px system-ui, sans-serif";
-    ctx.fillText("LISTEN ON ZYRAVA", 40, 1170);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "32px system-ui, sans-serif";
-    ctx.fillText(songShareUrl(song).replace("https://", ""), 40, 1220, 920);
-    return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
-      (blob) => blob ? resolve(blob) : reject(new Error("Couldn't prepare the image.")), "image/png"
-    ));
+    return image;
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+export async function createSongShareImage(song: Song): Promise<Blob> {
+  const artwork = song.imageLarge || song.image;
+  if (!artwork) throw new Error("This song has no artwork. You can still share its name and link.");
+  const image = await loadShareArtwork(artwork);
+  const canvas = document.createElement("canvas");
+  canvas.width = 1000;
+  canvas.height = 1280;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Image sharing is unavailable in this browser.");
+  ctx.fillStyle = "#121619";
+  ctx.fillRect(0, 0, 1000, 1280);
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  ctx.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 40, 40, 920, 920);
+  ctx.fillStyle = "#ffffff";
+  let fontSize = 50;
+  do {
+    ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+    if (ctx.measureText(song.title).width <= 920) break;
+    fontSize -= 2;
+  } while (fontSize > 28);
+  ctx.fillText(song.title, 40, 1030, 920);
+  ctx.fillStyle = "#bfc7c3";
+  ctx.font = "30px system-ui, sans-serif";
+  ctx.fillText(song.artist, 40, 1080, 920);
+  ctx.fillStyle = "#7ce4ad";
+  ctx.font = "700 28px system-ui, sans-serif";
+  ctx.fillText("LISTEN ON ZYRAVA", 40, 1170);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "32px system-ui, sans-serif";
+  ctx.fillText(songShareUrl(song).replace("https://", ""), 40, 1220, 920);
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+    (blob) => blob ? resolve(blob) : reject(new Error("Couldn't prepare the image.")), "image/png"
+  ));
 }
 
 /** Call directly from the click, before awaiting any work (browser activation). */

@@ -409,7 +409,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }),
         () => deleteServerPlaylist(id)
       );
-      toast({ title: "Playlist deleted" });
+      toast({ title: catalogueSource(id) ? "Removed from Your playlists" : "Playlist deleted" });
     },
     [commit, toast]
   );

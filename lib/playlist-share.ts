@@ -1,22 +1,17 @@
 import type { PlaylistSummary, Song } from "./saavn";
-import { SHARE_SITE_URL, songShareUrl } from "./song-share";
+import { SHARE_SITE_URL } from "./song-share";
+import { spotifySource } from "./spotify-playlist";
 
-export type ShareablePlaylist = Pick<PlaylistSummary, "id" | "title"> | { name: string; songs: Song[] };
+export type ShareablePlaylist = (PlaylistSummary & { songs?: Song[] }) | { id: string; name: string; songs: Song[] };
 
 export function playlistShareUrl(id: string) {
-  return `${SHARE_SITE_URL}/playlist/${encodeURIComponent(id)}`;
+  // Saved partial Spotify copies carry a private count suffix. The public
+  // page always resolves the original collection.
+  const source = spotifySource(id);
+  const publicId = source ? (source.kind === "album" ? "spotify-album-" : "spotify-") + source.id : id;
+  return `${SHARE_SITE_URL}/playlist/${encodeURIComponent(publicId)}`;
 }
 
-export function playlistShareData(playlist: ShareablePlaylist): ShareData {
-  if ("title" in playlist) {
-    return { title: playlist.title, text: `${playlist.title} on ZYRAVA`, url: playlistShareUrl(playlist.id) };
-  }
-  // Personal lists are private. Share the current order without account keys,
-  // local file paths, or expiring audio URLs.
-  const rows = playlist.songs.map((song, index) => {
-    const title = `${index + 1}. ${song.title}${song.artist ? " — " + song.artist : ""}`;
-    if (song.id.startsWith("spotify-")) return title;
-    return song.offline?.kind === "local" ? title : `${title}\n${songShareUrl(song)}`;
-  });
-  return { title: playlist.name, text: [playlist.name, ...rows].join("\n\n") };
+export function playlistShareData(id: string, title: string, file?: File): ShareData & { url: string } {
+  return { title, url: playlistShareUrl(id), ...(file && { files: [file] }) };
 }
