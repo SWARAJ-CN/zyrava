@@ -295,7 +295,9 @@ export function MediaSearch({ onPick, onDismiss, onSearch, portalContainer, acti
       const data = response.ok ? await response.json() : null;
       if (controller.signal.aborted) return;
       if (response.status === 429) setMessage("Search is busy. Try again in a moment.");
-      else if ([413, 415, 422].includes(response.status)) {
+      else if (image && response.status === 504) {
+        setMessage("Reading the image took too long. Crop to the song list or select the image language and try again.");
+      } else if ([413, 415, 422].includes(response.status)) {
         setMessage(image ? "Choose a clear image under 4 MB." : "Try recording a longer, clearer sample.");
       } else if (!Array.isArray(data?.songs)) setMessage("Search is temporarily unavailable. Please try again.");
       else if (image && Array.isArray(data.rows) && data.rows.length) {

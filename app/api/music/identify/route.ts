@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   composerQuery, filmTitle, imageHints, identifyRecordings, phraseHint, posterQuery, singleArtworkCandidate,
   verifiedCoverCredit, verifiedRecording,
@@ -29,6 +30,40 @@ async function readSample(request: Request | Response, limit: number) {
   }
 }
 
+// Only the two image operations use the optional dedicated worker. Never
+// forward account cookies, bearer tokens or arbitrary browser headers.
+function recognitionClient(request: Request, image: boolean) {
+  const dedicated = image ? process.env.IMAGE_SEARCH_API_URL?.trim() : undefined;
+  const base = (dedicated || process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+  const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
+  // proxy.ts replaces any incoming value. The worker verifies the signature.
+  const address = request.headers.get("x-zyrava-session-ip");
+  if (address && !dedicated) headers["x-zyrava-session-ip"] = address;
+  return (path: string, body: string | Uint8Array<ArrayBuffer>, signal: AbortSignal) =>
+    fetch(`${base}/api/music/recognize/${path}`, {
+      method: "POST", headers, body, signal, cache: "no-store", redirect: "error",
+    });
+}
+
+type RecognitionClient = ReturnType<typeof recognitionClient>;
+
+async function readMedia(send: () => Promise<Response>, image: boolean, signal: AbortSignal) {
+  if (!image) return send();
+  // A gateway can briefly fail while the worker starts. Replay the buffered
+  // image once, never a long OCR job, a rejected upload or a throttled request.
+  const start = Date.now();
+  try {
+    const response = await send();
+    if (![502, 503].includes(response.status) || response.headers.has("Retry-After") ||
+        response.headers.has("cf-mitigated") || Date.now() - start > 4000) return response;
+    await response.body?.cancel();
+  } catch (error) {
+    if (!(error instanceof TypeError) || signal.aborted || Date.now() - start > 4000) throw error;
+  }
+  await delay(750, undefined, { signal });
+  return send();
+}
+
 type Cover = { titles: string[]; thumb?: string; poster?: Poster; credits?: string[] };
 
 // Only public catalogue thumbnails can enter this small process cache.
@@ -55,7 +90,7 @@ async function catalogueThumbnail(url: string, signal: AbortSignal) {
 
 // The catalogue receives text queries and ordinary artwork requests, never
 // the user's image. Alternative readings share one bounded comparison.
-async function matchCovers(covers: Cover[], base: string, signal: AbortSignal) {
+async function matchCovers(covers: Cover[], recognize: RecognitionClient, signal: AbortSignal) {
   const readable = covers.slice(0, 9).filter(c => (c.thumb || c.credits?.length) && c.titles.length);
   if (!readable.length) return new Map<Cover, Song>();
   const perCover = Math.min(8, Math.floor(18 / readable.length));
@@ -103,7 +138,7 @@ async function matchCovers(covers: Cover[], base: string, signal: AbortSignal) {
     });
     return { cover, recording: null, choices };
   }));
-  const compared = await compareArtwork(groups.filter(group => group.choices.length), base, signal);
+  const compared = await compareArtwork(groups.filter(group => group.choices.length), recognize, signal);
   if (compared instanceof Response) return compared;
   const matches = new Map<Cover, Song>();
   for (const { cover, recording } of groups) {
@@ -114,15 +149,12 @@ async function matchCovers(covers: Cover[], base: string, signal: AbortSignal) {
 }
 
 async function compareArtwork<T>(
-  groups: { cover: Cover; choices: { item: T; image: string }[] }[], base: string, signal: AbortSignal,
+  groups: { cover: Cover; choices: { item: T; image: string }[] }[], recognize: RecognitionClient, signal: AbortSignal,
 ) {
   const matches = new Map<Cover, T>();
   if (!groups.length) return matches;
-  const comparison = await fetch(`${base}/api/music/recognize/artwork`, {
-    method: "POST", headers: { "Content-Type": "application/octet-stream" },
-    body: JSON.stringify(groups.map(g => [g.cover.thumb, ...g.choices.map(c => c.image)])),
-    signal, cache: "no-store", redirect: "error",
-  });
+  const comparison = await recognize("artwork",
+    JSON.stringify(groups.map(g => [g.cover.thumb, ...g.choices.map(c => c.image)])), signal);
   if (!comparison.ok) return reply({}, comparison.status === 429 ? 429 : 503);
   const scores: number[][] = await comparison.json();
   groups.forEach(({ cover, choices }, i) => {
@@ -162,7 +194,7 @@ async function filmCandidates(poster: Poster, language: string, signal: AbortSig
   return albums.length ? { albums, needsArt: true } : null;
 }
 
-async function matchFilms(covers: Cover[], language: string, base: string, signal: AbortSignal) {
+async function matchFilms(covers: Cover[], language: string, recognize: RecognitionClient, signal: AbortSignal) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(16000)]);
   const posters = covers.filter((cover): cover is Cover & { poster: Poster } => !!cover.poster);
   if (!posters.length) return [];
@@ -180,7 +212,7 @@ async function matchFilms(covers: Cover[], language: string, base: string, signa
     return { cover, albums, needsArt, choices };
   }));
   const groups = candidates.filter(group => group !== null);
-  const art = await compareArtwork(groups.filter(group => group.choices.length), base, deadline).catch(() => null);
+  const art = await compareArtwork(groups.filter(group => group.choices.length), recognize, deadline).catch(() => null);
   return Promise.all(groups.map(async ({ cover, albums, needsArt }) => {
     const verified = art instanceof Map ? art.get(cover) : null;
     if (!verified && needsArt) return null;
@@ -203,11 +235,11 @@ async function matchFilms(covers: Cover[], language: string, base: string, signa
   }));
 }
 
-async function identifyCovers(covers: Cover[], language: string, base: string, signal: AbortSignal) {
-  const matched = await matchCovers(covers, base, signal);
+async function identifyCovers(covers: Cover[], language: string, recognize: RecognitionClient, signal: AbortSignal) {
+  const matched = await matchCovers(covers, recognize, signal);
   if (matched instanceof Response) return matched;
   const queue = new Map([...matched.values()].map(song => [song.id, song]));
-  const films = await matchFilms(covers.filter(cover => !matched.has(cover)), language, base, signal);
+  const films = await matchFilms(covers.filter(cover => !matched.has(cover)), language, recognize, signal);
   const soundtracks = [];
   let matchedCount = matched.size;
   for (const film of films) {
@@ -292,12 +324,9 @@ export async function POST(request: Request) {
     const bytes = await readSample(request, (image ? 4 : 1) * 1024 * 1024);
     if (!bytes) return reply({}, 413);
     if (!bytes.length) return reply({}, 422);
-    const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-    const response = await fetch(`${base}/api/music/recognize/${mode}?lang=${language}`, {
-      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes,
-      signal, cache: "no-store", redirect: "error",
-    });
-    if (!response.ok) return reply({}, [400, 413, 422, 429].includes(response.status) ? response.status : 503);
+    const recognize = recognitionClient(request, image);
+    const response = await readMedia(() => recognize(`${mode}?lang=${language}`, bytes, signal), image, signal);
+    if (!response.ok) return reply({}, [400, 413, 422, 429, 504].includes(response.status) ? response.status : 503);
     if (response.status === 204) return reply({ songs: [] });
 
     let hints: RecordingHint[];
@@ -319,7 +348,7 @@ export async function POST(request: Request) {
         if (covers.length === 1 && songDetails && !display) {
           fallback = covers;
         } else {
-          const response = await identifyCovers(covers, language, base, signal);
+          const response = await identifyCovers(covers, language, recognize, signal);
           if (response) return response;
           if (display) {
             // Failed artwork checks must not turn a publisher logo or an
@@ -338,7 +367,7 @@ export async function POST(request: Request) {
       // artwork evidence before it can join the playback queue.
       const clipped = selected.flatMap((hint, index) => !hint.artist && hint.thumb
         ? [{ titles: [hint.title], thumb: hint.thumb, index }] : []);
-      const verified = await matchCovers(clipped, base, signal).catch(() => null);
+      const verified = await matchCovers(clipped, recognize, signal).catch(() => null);
       if (verified instanceof Map) {
         for (const cover of clipped) result.results[cover.index] = verified.get(cover) ?? null;
       }
@@ -351,7 +380,7 @@ export async function POST(request: Request) {
       return reply({ songs: [...queue.values()], rows, partial: rows.some(row => !row.songId) || hints.length > 50 });
     }
     if (fallback.length && !result.songs.length) {
-      const response = await identifyCovers(fallback, language, base, signal);
+      const response = await identifyCovers(fallback, language, recognize, signal);
       if (response) return response;
     }
     if (result.unavailable) return reply({}, 503);

@@ -66,7 +66,9 @@ function bind(socket: Socket) {
       statusListeners.forEach((notify) => notify(false));
       return;
     }
-    void refreshSession();
+    void refreshSession().catch(() => {
+      // A temporary refresh failure must not sign out the HTTP session.
+    });
   });
 
   socket.onAny((event: CommunityEvent, payload: unknown) => {

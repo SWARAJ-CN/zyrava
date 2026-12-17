@@ -63,6 +63,15 @@ const fieldHints = new Map([
   ["body.currentPassword", "Enter your current password."],
 ]);
 
+// A proxy challenge can also be returned by the host in front of the API.
+// It is neither a CSRF rejection nor a failed login attempt.
+function checkGateway(response: Response) {
+  if (response.headers.get("cf-mitigated") === "challenge" ||
+      (response.status === 429 && response.headers.get("content-type")?.startsWith("text/html"))) {
+    throw new ApiError("The account service is busy. Try again shortly.", 503);
+  }
+}
+
 function requestFailure(path: string, status: number, details?: unknown, retryAfter: string | null = null) {
   const account = path.startsWith("/api/auth/") || path.startsWith("/api/profile");
   if (path === "/api/auth/forgot-password/verify" && status === 422)
@@ -155,6 +164,7 @@ async function requestCsrf(force = false): Promise<string> {
     })
       .catch(() => { throw requestFailure("/api/auth/csrf", 0); })
       .then(async (response) => {
+        checkGateway(response);
         const payload = (await response.json().catch(() => null)) as
           | { csrfToken?: string }
           | null;
@@ -210,6 +220,7 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
   }
 
   options.signal?.throwIfAborted();
+  checkGateway(response);
   // A stale CSRF cookie or an expired access token gets exactly one retry.
   if (!options.retried && (response.status === 403 || response.status === 401)) {
     if (response.status === 403 && method === "POST") {
@@ -255,7 +266,10 @@ export function refreshSession(): Promise<SessionPayload | null> {
         setAccessToken(session.accessToken);
         return session;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        // A throttle or a transient outage only fails this operation. Keep
+        // the current token and let the next request try renewal again.
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
         setAccessToken(null);
         return null;
       })

@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import { NextResponse, type NextRequest } from "next/server";
 
-// Vercel supplies the visitor IP before the cross-origin account API rewrite.
+// Only the hosting proxy can supply an address for signed API rate limits.
 export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete("x-zyrava-session-ip");
@@ -18,6 +18,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/auth/csrf", "/api/appearance", "/api/music/identify",
     "/api/auth/login", "/api/auth/register", "/api/auth/social", "/api/auth/refresh",
     "/api/auth/devices/current/activity", "/api/auth/forgot-password/:path*",
   ],

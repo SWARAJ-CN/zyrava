@@ -39,6 +39,21 @@ necessary because local tests cannot verify a deployed function's catalogue.
 
 Run search regressions with `node --test tests/search-regressions.test.mjs`.
 
+### Image search and account availability
+
+Deploy the updated account server before the web app. Recognition and appearance
+polling have separate rate limits. The API verifies signed-in users before
+choosing the counter for library and profile requests. The existing matching
+`SIGNIN_IP_SECRET` on both hosts lets the API distinguish visitors behind Vercel
+for anonymous searches and session requests.
+
+If your hosting provider also throttles the whole service, run a second web
+service from the backend repository with `npm ci` and `npm run start:images`.
+Set the server-only `IMAGE_SEARCH_API_URL` in the web project to its HTTPS
+origin, without a path, and redeploy. Both image reading and artwork checks
+then use that service. A busy worker never retries on the account server.
+Leave the variable empty to use the built-in recognition routes.
+
 ### YouTube link search
 
 Set `NEXT_PUBLIC_API_URL` to the account server with YouTube recognition installed.

@@ -680,6 +680,35 @@ test('session bootstrap hides transport failures and account requests cannot cha
   assert.equal(calls, 1);
 });
 
+test('a throttled refresh preserves the listener, while a rejected session still signs out', async () => {
+  for (const status of [429, 503, 401]) {
+    let expired = 0;
+    const api = loader({ fetch: async path => {
+      if (path === '/api/auth/csrf') return Response.json({ csrfToken: 'test' });
+      if (path === '/api/auth/refresh') return Response.json({}, { status });
+      if (path === '/api/library') return Response.json({}, { status: 401 });
+      return Response.json({ ok: true });
+    } })('lib/api.ts');
+    api.setAccessToken('listener');
+    api.subscribeSessionExpired(() => { expired++; });
+    await assert.rejects(api.apiFetch('/api/library'), { status });
+    assert.equal(expired, status === 401 ? 1 : 0);
+    assert.equal(api.getAccessToken(), status === 401 ? null : 'listener');
+    assert.deepEqual(await api.apiFetch('/api/appearance'), { ok: true });
+  }
+});
+
+test('a hosting challenge is not a failed credential or a reason to replay a write', async () => {
+  const paths = [];
+  const api = loader({ fetch: async path => {
+    paths.push(path);
+    if (path === '/api/auth/csrf') return Response.json({ csrfToken: 'test' });
+    return new Response('challenge page', { status: 403, headers: { 'cf-mitigated': 'challenge' } });
+  } })('lib/api.ts');
+  await assert.rejects(api.apiFetch('/api/library/likes', { method: 'POST', body: {} }), { status: 503 });
+  assert.deepEqual(paths, ['/api/auth/csrf', '/api/library/likes']);
+});
+
 test('intimate image requests trigger the chat warning on sends, edits and media checks', async () => {
   const { apiFetch, ChatSafetyError } = loader({ fetch: async () => Response.json({
     safety: 'intimate_request', error: 'PRIVATE_TEST_KEY',
@@ -1703,6 +1732,71 @@ test('media search rejects unsupported types or large bodies before requesting a
   assert.equal((await send('image', 'image/png', Buffer.alloc(4194305))).status, 413);
   assert.equal((await send('missing', 'image/png', 'test')).status, 400);
   assert.equal(calls, 0);
+});
+
+test('image search recovers from a brief gateway failure with the same bytes, language and deadline', async () => {
+  const attempts = [];
+  const { POST } = loader({
+    fetch: async (url, options) => {
+      attempts.push({ url, body: options.body.toString(), signal: options.signal });
+      if (attempts.length === 1) return new Response('not ready', { status: 503 });
+      return Response.json({ lines: [[12, 40, 26, 'The Child In Us'], [12, 72, 20, 'Enigma']] });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async () => ({ songs: [original] }) } },
+  })('app/api/music/identify/route.ts');
+  const response = await POST(new Request('https://example.org/api/music/identify?mode=image&lang=eng',
+    { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: 'photo' }));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).songs, [original]);
+  assert.equal(attempts.length, 2);
+  assert.match(attempts[0].url, /image\?lang=eng$/);
+  assert.equal(attempts[0].body, 'photo');
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.equal(attempts[0].signal, attempts[1].signal);
+});
+
+test('image search respects worker timeouts and backoff without resubmitting uploads', async () => {
+  for (const status of [413, 422, 429, 503, 504]) {
+    let calls = 0;
+    const { POST } = loader({ fetch: async () => {
+      calls++;
+      return new Response('private diagnostics', { status, headers: status === 503 ? { 'Retry-After': '20' } : {} });
+    } })('app/api/music/identify/route.ts');
+    const response = await POST(new Request('https://example.org/api/music/identify?mode=image',
+      { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: 'photo' }));
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), {});
+    assert.equal(calls, 1);
+  }
+});
+
+test('a dedicated image worker handles both OCR and artwork without account headers or fallback to the account server', async () => {
+  const urls = [];
+  const artwork = 'https://c.saavncdn.com/one-150x150.jpg';
+  const match = { ...original, image: artwork };
+  let busy = false;
+  const { POST } = loader({
+    env: { NEXT_PUBLIC_API_URL: 'https://accounts.test', IMAGE_SEARCH_API_URL: 'https://images.test/' },
+    fetch: async (url, options) => {
+      urls.push(url);
+      const headers = new Headers(options.headers);
+      for (const key of ['authorization', 'cookie', 'x-zyrava-session-ip']) assert.equal(headers.has(key), false);
+      if (busy) return Response.json({}, { status: 429 });
+      if (url === artwork) return new Response('jpeg', { headers: { 'Content-Type': 'image/jpeg' } });
+      if (url.endsWith('/artwork')) return Response.json([[40]]);
+      return Response.json({ lines: [], covers: [{ titles: [original.title], thumb: 'input' }] });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async () => ({ songs: [match] }) } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('https://app.test/api/music/identify?mode=image', {
+    method: 'POST', headers: { 'Content-Type': 'image/jpeg', Authorization: 'Bearer test', Cookie: 'session=test',
+      'x-zyrava-session-ip': 'private' }, body: 'test',
+  }));
+  assert.deepEqual((await (await send()).json()).songs, [match]);
+  busy = true;
+  assert.equal((await send()).status, 429);
+  const worker = 'https://images.test/api/music/recognize/';
+  assert.deepEqual(urls, [worker + 'image?lang=', artwork, worker + 'artwork', worker + 'image?lang=']);
 });
 
 test('when the full music clip misses, distinct audio windows must not disagree', async () => {
