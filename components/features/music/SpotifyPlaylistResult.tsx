@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, LoaderCircle, Play, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, Play, Search, Trash2, X } from "lucide-react";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
@@ -9,12 +9,17 @@ import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { catalogueSource } from "@/lib/library";
+import { cn } from "@/lib/cn";
 import { toSong } from "@/lib/offline";
-import { canMatchSpotifySong, findRecordings, matchSpotifySongs } from "@/lib/spotify-playback";
+import { canMatchSpotifySong, findRecordings, matchSpotifySongs, spotifyLibraryMatches, spotifyMatch } from "@/lib/spotify-playback";
 import { loadSpotifyCollection, SPOTIFY_SAVE_LIMIT, spotifySnapshot, spotifySource, type SpotifySelection } from "@/lib/spotify-playlist";
 import type { PlaylistDetail, Song } from "@/lib/saavn";
+import { FeedCard } from "./FeedCard";
+import { FeedTrackButton } from "./FeedTrackButton";
+import { TrackActions } from "./HomeTrackCards";
 import { SavePlaylistButton, SharePlaylistButton } from "./PlaylistActions";
 import { PlaylistCover } from "./PlaylistCover";
+import { PlaylistResultCard } from "./PlaylistResultCard";
 
 const trackCount = (n: number) => n + (n === 1 ? " track" : " tracks");
 
@@ -43,7 +48,7 @@ export function SpotifyPlaylistResult({ playlist, onClose, onBack }: {
     setLoading(false);
   }
 
-  return <Modal open onClose={onClose} size="lg" title={`Spotify ${kind}`}>
+  return <Modal open onClose={onClose} size="lg" className="max-sm:px-3" title={`Spotify ${kind}`}>
     {onBack && <button type="button" onClick={onBack}
       className="mb-2 inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
       <ArrowLeft aria-hidden className="size-4" />Back to profile
@@ -51,7 +56,7 @@ export function SpotifyPlaylistResult({ playlist, onClose, onBack }: {
     {selection.tracks ? <SpotifyPlaylistContent detail={spotifySnapshot(selection)} owner={selection.owner} unknownTotal={selection.total === null} />
       : saved ? <SpotifyPlaylistContent detail={{
         id: catalogueSource(saved.id)!, title: kind === "album" ? saved.songs[0]?.album || saved.name : saved.name,
-        image: saved.songs[0]?.image || "", language: "",
+        image: saved.songs[0]?.imageLarge || saved.songs[0]?.image || "", language: "",
         pageUrl: "", songs: saved.songs, songCount: saved.songs.length,
       }} owner="Saved copy" />
       : <div className="flex flex-col items-center gap-3 py-6 text-center">
@@ -75,12 +80,13 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
   const [finding, setFinding] = useState("");
   const [choices, setChoices] = useState(new Map<string, Song>());
   const { requireAuth } = useGuestLock();
-  const { startQueue, appendQueue } = useMusicPlayer();
+  const { startQueue, appendQueue, current, playing, togglePlay, index: queueIndex, queueLabel } = useMusicPlayer();
+  const { liked } = useLibrary();
   const lookup = useRef<AbortController | null>(null);
   const started = useRef(false);
   const [checking, setChecking] = useState<{ id?: string; done: number } | null>(null);
   const [notice, setNotice] = useState("");
-  const [unmatched, setUnmatched] = useState(new Set<string>());
+  const [matches, setMatches] = useState(new Map<string, Song | null>());
   const [limit, setLimit] = useState(100);
   const partial = unknownTotal || songs.length < songCount;
   const source = spotifySource(detail.id);
@@ -89,6 +95,19 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
   const savedPartial = onRemove && source?.partial;
   const toSave = songs.length > SPOTIFY_SAVE_LIMIT ? { ...detail, songs: songs.slice(0, SPOTIFY_SAVE_LIMIT) } : detail;
   const saveLabel = songs.length > SPOTIFY_SAVE_LIMIT ? `Save first ${SPOTIFY_SAVE_LIMIT} tracks` : partial ? "Save " + trackCount(songs.length) : `Save ${kind}`;
+  const visible = useMemo(() => songs.slice(0, limit), [songs, limit]);
+  const likedMatches = useMemo(() => spotifyLibraryMatches(visible, liked), [liked, visible]);
+  const activeId = useMemo(() => {
+    if (!current) return;
+    const resolved = visible.filter(song => choices.has(song.id) || matches.get(song.id));
+    const inQueue = queueLabel === title && resolved[queueIndex];
+    const isCurrent = (song: Song) => {
+      const recording = choices.get(song.id) ?? matches.get(song.id);
+      if (recording) return recording.id === current.id;
+      return song.id === current.id || (canMatchSpotifySong(song) && !!spotifyMatch(song, [current]));
+    };
+    return inQueue && isCurrent(inQueue) ? inQueue.id : visible.find(isCurrent)?.id;
+  }, [current, visible, choices, matches, queueLabel, queueIndex, title]);
   useEffect(() => () => {
     // Once playback starts the player owns the remaining lookups, so closing
     // the modal doesn't cut off the rest of the playlist.
@@ -102,9 +121,29 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
     setChecking(null);
   }
 
+  function remember(source: Song, match: Song | null) {
+    setMatches(previous => previous.get(source.id) === match ? previous : new Map(previous).set(source.id, match));
+  }
+
+  // A playlist entry is a reference. Resolve only the requested song so
+  // library, offline and share actions receive a playable catalogue ID.
+  async function resolveAction(song: Song, signal: AbortSignal) {
+    if (!requireAuth("tab")) return null;
+    const recordings = await matchSpotifySongs([song], signal, remember).catch(() => []);
+    if (!signal.aborted && !recordings.length) setFinding(song.id);
+    return recordings[0] ?? null;
+  }
+
   async function play(single?: Song) {
     if (!requireAuth("tab")) return;
     cancel();
+    const cached = single && (choices.get(single.id) ?? matches.get(single.id));
+    if (cached) {
+      setFinding("");
+      setNotice("");
+      startQueue([cached], title, 0);
+      return;
+    }
     const controller = new AbortController();
     lookup.current = controller;
     const requested = single ? [single] : songs;
@@ -114,13 +153,7 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
     try {
       const queue = await matchSpotifySongs(requested, controller.signal, (source, match) => {
         setChecking(progress => progress && { ...progress, done: progress.done + 1 });
-        setUnmatched(previous => {
-          if (previous.has(source.id) === !match) return previous;
-          const next = new Set(previous);
-          if (match) next.delete(source.id);
-          else next.add(source.id);
-          return next;
-        });
+        remember(source, match);
       }, library, choices, single ? undefined : batch => {
         if (started.current) appendQueue(batch, controller);
         else {
@@ -144,24 +177,19 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
   }
 
   return <>
-    <div className="snow-card grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 max-[370px]:gap-x-2 sm:p-5">
-      <PlaylistCover images={image ? [image] : []} sizes="128px" className="size-20 rounded-xl shadow-field max-[370px]:size-16 sm:row-span-2 sm:size-32" />
-      <div className="min-w-0">
-        <h3 className="break-words text-lg font-bold tracking-tight text-foreground max-[370px]:text-base/5 sm:text-2xl">{title}</h3>
-        <p className="mt-1 break-words text-xs text-muted sm:text-sm">
-          {owner && <>{owner} · </>}{year && <>{year} · </>}{unknownTotal ? trackCount(songs.length) + " shown" :
-            partial ? `${songs.length} of ${songCount} tracks` : trackCount(songs.length)}
-        </p>
-      </div>
-      {!!songs.length && <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:w-fit [&>button]:grow max-[370px]:[&>button]:px-1.5">
+    <PlaylistResultCard images={image ? [image] : []} title={title} metadata={<>
+      {owner && <>{owner} · </>}{year && <>{year} · </>}{unknownTotal ? trackCount(songs.length) + " shown" :
+        partial ? `${songs.length} of ${songCount} tracks` : trackCount(songs.length)}
+    </>}>
+      {!!songs.length && <>
         {checking ? <Button variant="secondary" size="sm" onClick={cancel}><X aria-hidden size={16} />Cancel</Button>
           : <Button size="sm" onClick={() => void play()} disabled={!songs.some(canMatchSpotifySong)}>
             <Play aria-hidden className="size-4 fill-current" />Play {kind}
           </Button>}
         {onRemove ? <SharePlaylistButton playlist={{ name: title, songs }} /> :
           <SavePlaylistButton playlist={toSave} saveLabel={saveLabel} kind={kind} />}
-      </div>}
-    </div>
+      </>}
+    </PlaylistResultCard>
     <div className="mt-3 space-y-1 text-xs leading-5 text-muted">
       {savedPartial && <p className="font-medium text-foreground">{savedPartial.total === null
         ? `Saved ${trackCount(savedPartial.saved)} from Spotify.`
@@ -170,50 +198,49 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
       <p aria-live="polite">{checking ? checking.id ? "Checking this recording…" : `Checking recordings… ${checking.done} of ${songs.length}` :
         notice || (songs.length ? "" : `This ${kind} is empty.`)}</p>
     </div>
-    <ol className="mt-2 divide-y divide-separator">
-      {songs.slice(0, limit).map((song, index) => {
-        const playable = canMatchSpotifySong(song);
-        const loading = checking?.id === song.id;
-        const choice = choices.get(song.id);
-        const status = !playable ? (song.id.includes("-episode-") ? "Podcast episode" : "Unavailable") :
-          choice ? `Plays ${choice.title} · ${choice.artist}` : "";
-        return <li key={song.id}>
-          <div className="flex min-w-0 items-center gap-1">
-          <button type="button" disabled={!playable} onClick={() => void play(song)} aria-label={[`Play ${song.title}`, song.artist, status].filter(Boolean).join(", ")}
-            className="group flex min-w-0 flex-1 items-center gap-2 rounded-lg py-2.5 pe-1 text-start enabled:hover:bg-surface-secondary">
-            <span className="grid w-7 shrink-0 place-items-center text-xs tabular-nums text-muted">
-              {loading ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> :
-                <><span className={playable ? "group-hover:hidden" : ""}>{index + 1}</span>
-                  {playable && <Play aria-hidden className="hidden size-3.5 fill-current text-brand group-hover:block" />}</>}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="line-clamp-2 break-words text-sm font-medium text-foreground">{song.title}</span>
-              <span className="block truncate text-xs text-muted">{song.artist}</span>
-              {status && <span className="block text-xs font-medium text-muted">{status}</span>}
-            </span>
-            {song.duration > 0 && <span className="text-xs tabular-nums text-muted">{Math.floor(song.duration / 60)}:{String(song.duration % 60).padStart(2, "0")}</span>}
-          </button>
-          {playable && (unmatched.has(song.id) || choice) && <button type="button"
-            aria-expanded={finding === song.id} onClick={() => setFinding(finding === song.id ? "" : song.id)}
-            className="min-h-10 shrink-0 px-1 text-xs font-semibold text-brand hover:underline">
-            {choice ? "Change" : "Find song"}
-          </button>}
-          {onRemove && <button type="button" onClick={() => { cancel(); onRemove(song); }} aria-label={`Remove ${song.title} from playlist`}
-            className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-secondary hover:text-foreground">
-            <Trash2 aria-hidden className="size-4" />
-          </button>}
-          </div>
-          {finding === song.id && <RecordingSearch source={song} onClose={() => setFinding("")} onPlay={track => {
-            if (!requireAuth("tab")) return;
-            cancel();
-            setChoices(prev => new Map(prev).set(song.id, track));
-            setFinding("");
-            setNotice("");
-            startQueue([track], title, 0);
-          }} />}
-        </li>;
-      })}
-    </ol>
+    {!!songs.length && <FeedCard className="mt-2 shrink-0">
+      <ol aria-label={`${title} tracks`} className="flex min-w-0 flex-col gap-1 p-1.5 sm:p-3">
+        {visible.map((song, index) => {
+          const playable = canMatchSpotifySong(song);
+          const choice = choices.get(song.id);
+          const match = choice ?? matches.get(song.id);
+          const active = activeId === song.id;
+          const recording = match?.streamUrl ? match : song.streamUrl ? song : likedMatches.get(song.id);
+          const status = !playable ? (song.id.includes("-episode-") ? "Podcast episode" : "Unavailable") :
+            choice ? `Plays ${choice.title} · ${choice.artist}` : "";
+          const artwork = song.image && song.image !== image ? song.image : match?.image || song.image || image;
+          return <li key={song.id} className="@container">
+            <div className={cn("home-song-row grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-lg", active && "bg-accent-soft")}>
+              <FeedTrackButton song={song} position={index + 1} artwork={artwork} active={active} playing={playing}
+                loading={checking?.id === song.id} disabled={!playable} status={status}
+                onPlay={() => active ? togglePlay() : void play(song)} />
+              <div className={cn("flex items-center", onRemove && "@max-[19rem]:col-span-2 @max-[19rem]:justify-end")}>
+                {playable && <TrackActions song={recording ?? song} compact
+                  resolveSong={recording ? undefined : signal => resolveAction(song, signal)}
+                  className="grid-cols-[repeat(2,2.25rem)] @min-[22rem]:grid-cols-[repeat(2,2.75rem)]" />}
+                {onRemove && <button type="button" onClick={() => { cancel(); onRemove(song); }} aria-label={`Remove ${song.title} from playlist`}
+                  className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-secondary hover:text-danger">
+                  <Trash2 aria-hidden className="size-4" />
+                </button>}
+              </div>
+              {playable && (matches.get(song.id) === null || choice) && <button type="button"
+                aria-expanded={finding === song.id} onClick={() => setFinding(finding === song.id ? "" : song.id)}
+                className="col-span-2 min-h-9 justify-self-end rounded-lg px-3 text-xs font-semibold text-brand hover:underline">
+                {choice ? "Change" : "Find song"}
+              </button>}
+            </div>
+            {finding === song.id && <RecordingSearch source={song} onClose={() => setFinding("")} onPlay={track => {
+              if (!requireAuth("tab")) return;
+              cancel();
+              setChoices(prev => new Map(prev).set(song.id, track));
+              setFinding("");
+              setNotice("");
+              startQueue([track], title, 0);
+            }} />}
+          </li>;
+        })}
+      </ol>
+    </FeedCard>}
     {songs.length > limit && <Button variant="secondary" className="mt-3 w-full" onClick={() => setLimit(n => n + 100)}>Show more tracks</Button>}
   </>;
 }
@@ -243,21 +270,14 @@ function RecordingSearch({ source, onClose, onPlay }: {
         <X aria-hidden className="size-4" />
       </button>
     </div>
-    <label className="my-2 flex items-center gap-2 rounded-lg bg-surface px-3 focus-within:ring-1 focus-within:ring-brand">
+    <label className="music-search-field my-2 flex items-center gap-2 rounded-lg border border-separator bg-surface px-3">
       <Search aria-hidden className="size-4 shrink-0" />
       <input type="search" aria-label="Find song in Zyrava" maxLength={200} value={query} onChange={event => setQuery(event.target.value)}
         placeholder="Song or artist" className="min-h-10 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none" />
     </label>
     {term && (results?.query !== term ? <p role="status" className="py-2 text-xs">Searching…</p> :
       !results.songs.length ? <p role="status" className="py-2 text-xs">Try the artist’s name or a shorter title.</p> :
-      results.songs.slice(0, 8).map(track => <button key={track.id} type="button" onClick={() => onPlay(track)}
-        className="flex w-full items-center gap-2 rounded-lg px-1 py-2 text-start hover:bg-surface-tertiary">
-        <Play aria-hidden className="size-4 shrink-0 fill-current text-brand" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-foreground">{track.title}</span>
-          <span className="block truncate text-xs text-muted">{track.artist}</span>
-        </span>
-        <span className="text-xs tabular-nums">{Math.floor(track.duration / 60)}:{String(track.duration % 60).padStart(2, "0")}</span>
-      </button>))}
+      results.songs.slice(0, 8).map(track => <FeedTrackButton key={track.id}
+        song={track} artwork={track.image || track.imageLarge} showDuration onPlay={() => onPlay(track)} />))}
   </div>;
 }

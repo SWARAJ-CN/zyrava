@@ -56,6 +56,27 @@ export function spotifyMatch(source: Song, candidates: Song[]) {
   return best;
 }
 
+// Index the library once instead of comparing each visible row to every like.
+// Titles narrow the candidates, while version, artist and runtime still decide.
+export function spotifyLibraryMatches(songs: Song[], library: Song[]) {
+  const matches = new Map<string, Song>();
+  if (!library.length) return matches;
+  const byTitle = new Map<string, Song[]>();
+  for (const song of library) {
+    const title = key(recordingTitle(song.title));
+    const group = byTitle.get(title);
+    if (group) group.push(song);
+    else byTitle.set(title, [song]);
+  }
+  for (const song of songs) {
+    if (!canMatchSpotifySong(song)) continue;
+    const candidates = byTitle.get(key(recordingTitle(song.title)));
+    const match = candidates && spotifyMatch(song, candidates);
+    if (match) matches.set(song.id, match);
+  }
+  return matches;
+}
+
 export async function findRecordings(query: string, signal: AbortSignal) {
   const q = query.trim().slice(0, 200);
   const response = await fetch("/api/music/search?" + new URLSearchParams({ q, limit: "30" }), {

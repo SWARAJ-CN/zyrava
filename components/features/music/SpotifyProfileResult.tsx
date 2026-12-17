@@ -10,6 +10,7 @@ import {
   loadSpotifyCollection, SPOTIFY_SAVE_LIMIT, spotifySnapshot, spotifySource,
   type SpotifyCollection, type SpotifyProfile, type SpotifySelection,
 } from "@/lib/spotify-playlist";
+import { FeedCard } from "./FeedCard";
 import { SavePlaylistControl } from "./PlaylistActions";
 import { PlaylistCover } from "./PlaylistCover";
 import { SpotifyPlaylistResult } from "./SpotifyPlaylistResult";
@@ -68,25 +69,27 @@ export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyPro
         <p className="mt-1 text-xs text-muted">{partial ? `${count} of ${profile.total}` : count} public {profile.total === 1 ? "playlist" : "playlists"}</p>
       </div>
     </div>
-    {!count && <p role="status" className="py-3 text-sm text-muted">No public playlists to show.</p>}
-    <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-      {profile.playlists.map(list => {
-        const action = pending[list.id];
-        const saving = action === "save" || savingPlaylistIds.has("spotify-" + list.id);
-        return <li key={list.id} className="flex min-w-0 items-center gap-1 rounded-xl bg-surface-secondary/60 pe-2">
-          <button type="button" onClick={() => void select(list, "open")} aria-label={`Open playlist ${list.title}`}
-            aria-busy={action === "open"} disabled={!!action}
-            className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-2 text-start text-foreground hover:bg-surface-secondary focus-visible:outline-brand">
-            <PlaylistCover images={list.image ? [list.image] : []} sizes="56px" className="size-12 rounded-lg sm:size-14" />
-            <span className="min-w-0 flex-1 break-words text-sm font-semibold group-hover:text-brand">{list.title}</span>
-            {action === "open" && <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-brand" />}
-          </button>
-          <span className="flex shrink-0">
-            <SavePlaylistControl title={list.title} saved={saved.has(list.id)} saving={saving}
-              onSave={() => void select(list, "save")} />
-          </span>
-        </li>;
-      })}
-    </ul>
+    {!count ? <p role="status" className="py-3 text-sm text-muted">No public playlists to show.</p> :
+      <FeedCard className="mt-3 shrink-0">
+        <ul className="grid gap-1 p-2 sm:grid-cols-2 sm:p-3">
+          {profile.playlists.map(list => {
+            const action = pending[list.id];
+            const saving = action === "save" || savingPlaylistIds.has("spotify-" + list.id);
+            return <li key={list.id} className="home-song-row flex min-w-0 items-center gap-1 rounded-lg">
+              <button type="button" onClick={() => void select(list, "open")} aria-label={`Open playlist ${list.title}`}
+                aria-busy={action === "open"} disabled={!!action}
+                className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-start text-foreground transition-colors hover:bg-surface-secondary focus-visible:outline-brand">
+                <PlaylistCover images={list.image ? [list.image] : []} sizes="52px" className="size-12 rounded-xl sm:size-[52px]" />
+                <span className="min-w-0 flex-1 wrap-anywhere text-sm font-semibold sm:text-[15px]">{list.title}</span>
+                {action === "open" && <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-brand" />}
+              </button>
+              <span className="flex shrink-0">
+                <SavePlaylistControl title={list.title} saved={saved.has(list.id)} saving={saving}
+                  onSave={() => void select(list, "save")} />
+              </span>
+            </li>;
+          })}
+        </ul>
+      </FeedCard>}
   </Modal>;
 }

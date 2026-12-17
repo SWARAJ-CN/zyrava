@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Controls";
 import { regionalPlaylistQueries, type MusicArea } from "@/lib/regional-catalogues";
 import type { PlaylistSearch, PlaylistSummary } from "@/lib/saavn";
-import { PlaylistTile } from "./PlaylistTile";
+import { PlaylistResults } from "./PlaylistTile";
 
 export interface PlaylistContext {
   query: string;
@@ -18,7 +18,6 @@ export interface PlaylistContext {
 
 type OnOpen = (playlist: PlaylistSummary) => void;
 const PAGE_SIZE = 24;
-const grid = "grid grid-cols-2 gap-x-3 gap-y-6 @min-[32rem]:grid-cols-3 @min-[45rem]:grid-cols-4 @min-[56rem]:grid-cols-5 @min-[70rem]:grid-cols-6 @min-[45rem]:gap-x-5";
 const topics = ["Hits", "New releases", "Romance", "Party", "Chill", "Workout", "Retro"];
 
 function PlaylistPage({ query, page, onChange, onOpen, debounce, waiting }: {
@@ -63,13 +62,7 @@ function PlaylistPage({ query, page, onChange, onOpen, debounce, waiting }: {
     {page > 1 && <Button variant="ghost" size="sm" onClick={() => onChange(page - 1)}>Previous page</Button>}
   </div>;
 
-  if (!result) return <div className={grid + " pt-12"} aria-busy="true" aria-label="Loading playlists">
-    {Array.from({ length: 12 }, (_, i) => <div key={i} className="motion-safe:animate-pulse">
-      <div className="aspect-square rounded-xl bg-surface-secondary" />
-      <div className="mt-3 h-3 w-2/3 rounded bg-surface-secondary" />
-      <div className="mt-2 h-2 w-1/3 rounded bg-surface-secondary" />
-    </div>)}
-  </div>;
+  if (!result) return <div className="pt-12"><PlaylistResults playlists={null} onOpen={onOpen} /></div>;
 
   const { playlists, total, hasMore } = result;
   const offset = (page - 1) * PAGE_SIZE;
@@ -87,9 +80,7 @@ function PlaylistPage({ query, page, onChange, onOpen, debounce, waiting }: {
         <button type="button" className={arrow} aria-label="Next playlists" disabled={!hasMore} onClick={() => onChange(page + 1)}><ChevronRight aria-hidden size={17} /></button>
       </div>}
     </div>
-    <div className={grid}>
-      {playlists.map(playlist => <PlaylistTile key={playlist.id} playlist={playlist} onOpen={onOpen} />)}
-    </div>
+    {!!playlists.length && <PlaylistResults playlists={playlists} onOpen={onOpen} />}
     {pageCount > 1 && <Pagination page={page} pageCount={pageCount} total={total} count={playlists.length}
       offset={offset} onChange={onChange} className="mx-auto mt-8" />}
   </>;

@@ -6,7 +6,8 @@ import { useCustomization } from "@/components/providers/CustomizationProvider";
 import { CustomizationCredit } from "@/components/features/customization/CustomizationCredit";
 import { PersonalDedication } from "@/components/PersonalDedication";
 import { Pagination, SegmentedControl } from "@/components/ui/Controls";
-import { Card, CardContent } from "@/components/ui/Card";
+import { CardContent } from "@/components/ui/Card";
+import { FeedCard } from "@/components/features/music/FeedCard";
 import { MixLocationModal } from "@/components/features/music/MixLocationModal";
 import { useRegionalFeed } from "@/components/features/music/useRegionalFeed";
 import { AudioLines, Download, Earth, Heart, ListMusic, LoaderCircle, MapPin, Music2, Podcast, Radio, Users } from "lucide-react";
@@ -1063,7 +1064,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
               </div>
             ) : null}
 
-            <Card aria-label={libraryTitle} aria-busy={fetching} className="mt-3 rounded-2xl border border-separator">
+            <FeedCard aria-label={libraryTitle} aria-busy={fetching} className="mt-3">
               {listLoading ? (
                 <HomeTrackSkeleton view={view} />
               ) : songs.length ? (
@@ -1093,7 +1094,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
                   />
                 </CardContent>
               )}
-            </Card>
+            </FeedCard>
           </div>
           {/* One pager keeps its focus and voice commands when the layout changes. */}
           {pageCount > 1 && (songs.length || (!fetching && library.termKey === termKey)) ? (

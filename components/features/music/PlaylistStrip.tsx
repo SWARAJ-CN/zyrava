@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PlaylistSummary } from "@/lib/saavn";
-import { PlaylistTile } from "./PlaylistTile";
+import { PlaylistResults } from "./PlaylistTile";
 
 async function fetchPreview(query: string, signal: AbortSignal): Promise<PlaylistSummary[]> {
   const params = new URLSearchParams({ limit: "6" });
@@ -58,13 +58,7 @@ export function PlaylistStrip({ query, playlists, onPickPlaylist, onShowPlaylist
           See all →
         </button>
       </div>
-      <div className="scrollbar-none flex items-stretch gap-3 overflow-x-auto pb-1">
-        {playlists ? playlists.map(playlist => (
-          <PlaylistTile key={playlist.id} compact playlist={playlist} onOpen={onPickPlaylist} />
-        )) : Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="aspect-square w-36 flex-none rounded-xl bg-surface-secondary motion-safe:animate-pulse" />
-        ))}
-      </div>
+      <PlaylistResults playlists={playlists} onOpen={onPickPlaylist} preview />
     </section>
   );
 }

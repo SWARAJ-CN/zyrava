@@ -1229,3 +1229,35 @@ test('album playback allows trimmed soundtrack releases while keeping different 
   assert.equal(spotifyMatch(source, [other, { ...same, duration: 279 }, { ...same, album: 'Unrelated' },
     { ...same, artist: 'Manjari' }, { ...same, title: 'Uduraajamukhi (Karaoke Version)' }]), null);
 });
+
+test('Spotify row artwork follows track URIs across reordered previews, missing rows and repeats', async () => {
+  const uri = 'spotify:playlist:' + spotifyPlaylistId;
+  const image = 'https://image-cdn-ak.spotifycdn.com/image/row';
+  const sources = [{ maxWidth: 64, url: image + '-small' }, { maxWidth: 640, url: image + '-large' },
+    { maxWidth: 160, url: 'https://untrusted.example/image' }, { maxWidth: 300, url: image }];
+  const data = { name: original.title, uri: spotifyEntry.uri,
+    visualIdentityTrait: { squareCoverImage: { image: { data: { sources } } } } };
+  const list = { uri, name: 'Mix', content: { totalCount: 4, items: [{ itemV3: { data } }] } };
+  const json = JSON.stringify({ entities: { items: { [uri]: list } } });
+  const track = { ...spotifyEntry, subtitle: original.artist, duration: 290000 };
+  const lookup = spotifyLookup(async url => url === spotifyPlaylistUrl
+    ? new Response('<script id="initialState">' + Buffer.from(json).toString('base64') + '</script>')
+    : embedPlaylist(spotifyPlaylistId, [{ ...track, uri: 'spotify:track:' + albumId }, track, null, track]));
+  const { playlist } = await (await lookup()).json();
+  assert.deepEqual(playlist.tracks.map(track => track.image), [undefined, image, undefined, image]);
+  const { spotifySnapshot } = loader()('lib/spotify-playlist.ts');
+  const { songs } = spotifySnapshot(playlist);
+  assert.equal(songs[0].image, playlist.image);
+  assert.equal(songs[1].image, image);
+  assert.equal(songs[1].imageLarge, playlist.image);
+  assert.notEqual(songs[1].id, songs[3].id);
+});
+
+test('Spotify row actions find the liked catalogue recording without mistaking a cover or disabled row for a match', () => {
+  const { spotifyLibraryMatches } = loader()('lib/spotify-playback.ts');
+  const { spotifySnapshot } = loader()('lib/spotify-playlist.ts');
+  const { songs } = spotifySnapshot({ id: spotifyPlaylistId, title: 'Mixtape', total: 3,
+    tracks: [spotifyEntry, { ...spotifyEntry, uri: '' }, { ...spotifyEntry, title: original.title + ' (Karaoke)' }] });
+  const matches = spotifyLibraryMatches(songs, [remix, { ...original, artist: 'Other' }, original]);
+  assert.deepEqual([...matches.entries()], [[songs[0].id, original]]);
+});

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { SongRows, SongTableHead } from "./SongRows";
 import { PlaylistCover, playlistImages } from "./PlaylistCover";
+import { PlaylistResultCard } from "./PlaylistResultCard";
 import { PlaylistActions, SharePlaylistButton } from "./PlaylistActions";
 import { PlaylistExplorer, type PlaylistContext } from "./PlaylistExplorer";
 import { SpotifyPlaylistContent } from "./SpotifyPlaylistResult";
@@ -53,22 +54,19 @@ export function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist;
     removeFromPlaylist(mine.id, song.id);
     toast({ title: "Removed from playlist", description: song.title });
   } : undefined;
-  return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{spotify ? `Your Spotify ${spotify.kind}` : title}</span>}>
+  return <Modal open onClose={onClose} size="lg" className={spotify ? "max-sm:px-3" : undefined}
+    title={<span className="break-words">{spotify ? `Your Spotify ${spotify.kind}` : title}</span>}>
     {mine && source && spotify ? <SpotifyPlaylistContent onRemove={remove} detail={{
       id: source, title: spotify.kind === "album" ? mine.songs[0]?.album || title : title, pageUrl: "", songCount: count, songs: mine.songs, language: "", image: covers[0] ?? "",
     }} /> : <>
-      <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
-        <PlaylistCover images={covers} fallbackImage={fallback} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
-          <p className="mt-1 text-xs text-muted">{songs && songs.length < count ? `${songs.length} of ${count} tracks available` : trackCount(count)}{runtime && " · " + runtime}</p>
-          {!!songs?.length && <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>
-            {remote && <PlaylistActions playlist={remote} />}
-            {mine && <SharePlaylistButton playlist={mine} />}
-          </div>}
-        </div>
-      </div>
+      <PlaylistResultCard images={covers} fallbackImage={fallback} title={mine ? "Your playlist" : "Catalogue playlist"}
+        metadata={<>{songs && songs.length < count ? `${songs.length} of ${count} tracks available` : trackCount(count)}{runtime && " · " + runtime}</>}>
+        {!!songs?.length && <>
+          <Button size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>
+          {remote && <PlaylistActions playlist={remote} />}
+          {mine && <SharePlaylistButton playlist={mine} />}
+        </>}
+      </PlaylistResultCard>
       {failed ? <div className="flex items-center gap-3 py-4"><p role="status" className="text-sm text-muted">Could not load tracks.</p><Button variant="secondary" size="sm" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry</Button></div>
         : !songs ? <p role="status" className="py-6 text-sm text-muted">Loading tracks…</p>
         : songs.length ? <div className="playlist-tracks mt-4"><SongTableHead /><SongRows table songs={songs} label={title}

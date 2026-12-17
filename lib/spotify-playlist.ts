@@ -5,6 +5,7 @@ export type SpotifyEntry = {
   title: string;
   artist: string;
   duration: number;
+  image?: string;
 };
 
 export type SpotifyCollectionKind = "playlist" | "album";
@@ -66,7 +67,9 @@ export function spotifySnapshot(list: SpotifyCollection): PlaylistDetail {
     return {
       id: `spotify-${index}-${item ? item[1] + "-" + item[2] : "unavailable"}`,
       title: track.title, artist: track.artist, duration: track.duration,
-      image: list.image, imageLarge: "", album: album ? list.title : "", language: "", year: list.year ?? "", streamUrl: "",
+      // Retain the collection cover separately for the saved playlist card.
+      image: track.image || list.image, imageLarge: track.image ? list.image : "",
+      album: album ? list.title : "", language: "", year: list.year ?? "", streamUrl: "",
       pageUrl: "",
     };
   });

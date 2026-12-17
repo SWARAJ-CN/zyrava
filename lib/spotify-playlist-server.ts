@@ -5,6 +5,9 @@ type Artist = { name?: string; profile?: { name?: string } };
 type Credits = Artist[] | { items?: Artist[] };
 type Track = {
   uri?: string; id?: string; type?: string; name?: string; artists?: Credits; duration_ms?: number;
+  album?: { images?: Image[] };
+  albumOfTrack?: { coverArt?: { sources?: Image[] } };
+  visualIdentityTrait?: { squareCoverImage?: { image?: { data?: { sources?: Image[] } } } };
   is_local?: boolean; title?: string; subtitle?: string; duration?: number | { totalMilliseconds?: number };
   identityTrait?: { name?: string; contributors?: { items?: Artist[] } };
   consumptionExperienceTrait?: { duration?: { seconds?: number } };
@@ -20,9 +23,11 @@ function clean(value: unknown, max = 300) {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
 }
 
-function cover(images?: Image[]) {
-  return images?.filter(image => /^https:\/\/(?:[\w-]+\.)*(?:scdn\.co|spotifycdn\.com)\//i.test(image?.url ?? "")
-    && image.url!.length <= 500).sort((a, b) => (b.width ?? b.maxWidth ?? 0) - (a.width ?? a.maxWidth ?? 0))[0]?.url ?? "";
+function cover(images?: Image[], minimumWidth = Infinity) {
+  const width = (image: Image) => image.width ?? image.maxWidth ?? 0;
+  const options = images?.filter(image => /^https:\/\/(?:[\w-]+\.)*(?:scdn\.co|spotifycdn\.com)\//i.test(image?.url ?? "")
+    && image.url!.length <= 500).sort((a, b) => width(b) - width(a));
+  return (options?.findLast(image => width(image) >= minimumWidth) ?? options?.[0])?.url ?? "";
 }
 
 function count(value: unknown) {
@@ -42,8 +47,12 @@ function entry(track?: Track, local = false): SpotifyEntry {
   const durationValue = typeof track?.duration === "number" ? track.duration : track?.duration?.totalMilliseconds;
   const ms = track?.duration_ms ?? durationValue ?? track?.durationMs ?? track?.trackDuration?.totalMilliseconds;
   const duration = count(track?.consumptionExperienceTrait?.duration?.seconds) ?? Math.round((count(ms) ?? 0) / 1000);
+  // A 52px row at 3x density doesn't need the full-size playlist artwork.
+  const image = cover(track?.album?.images ?? track?.albumOfTrack?.coverArt?.sources ??
+    track?.visualIdentityTrait?.squareCoverImage?.image?.data?.sources, 156);
   return {
     uri, title: clean(track?.name ?? track?.title ?? identity?.name) || "Unavailable track",
+    ...(image && { image }),
     artist: artistNames(artists) || clean(track?.subtitle),
     duration: Math.min(duration, 86400),
   };
@@ -172,7 +181,8 @@ async function renderedCollection(kind: SpotifyCollectionKind, id: string, signa
   for (const row of data.tracks) {
     if (!clean(row?.title) || typeof row.uri !== "string" ||
         (row.uri && !/^spotify:(track|episode):[a-zA-Z0-9]{22}$/.test(row.uri))) return null;
-    tracks.push({ uri: row.uri, title: clean(row.title), artist: clean(row.artist),
+    const image = cover([{ url: row.image }]);
+    tracks.push({ uri: row.uri, title: clean(row.title), artist: clean(row.artist), ...(image && { image }),
       duration: Math.min(count(row.duration) ?? 0, 86400) });
   }
   return { id, title: clean(data.title), owner: clean(data.owner),
@@ -197,18 +207,34 @@ export async function getSpotifyCollection(kind: SpotifyCollectionKind, id: stri
   signal.throwIfAborted();
   const sources = kind === "album" ? [api, page, embed] : [api, embed, page];
   const lists = sources.filter((list): list is SpotifyCollection => !!list);
+  // The longer embed often omits track artwork. Match images by URI only,
+  // keeping all positions, duplicates and unavailable rows in the chosen list.
+  const artwork = new Map<string, string>();
+  for (const list of lists) {
+    for (const track of list.tracks) {
+      if (track.uri && track.image) artwork.set(track.uri, track.image);
+    }
+  }
+  function withArtwork(tracks: SpotifyEntry[]) {
+    return tracks.map(track => {
+      const image = artwork.get(track.uri);
+      return image && image !== track.image ? { ...track, image } : track;
+    });
+  }
   const best = lists.sort((a, b) => b.tracks.length - a.tracks.length)[0];
   const total = best?.total ?? page?.total ?? api?.total ?? null;
   if (!best || total !== best.tracks.length) {
     const rendered = await renderedCollection(kind, id, signal).catch(() => null);
     signal.throwIfAborted();
     if (rendered && rendered.tracks.length >= Math.max(total ?? 0, best?.tracks.length ?? 0)) {
-      return { ...rendered, year: best?.year ?? page?.year, image: rendered.image || best?.image || "", owner: rendered.owner || best?.owner || "" };
+      return { ...rendered, tracks: withArtwork(rendered.tracks), year: best?.year ?? page?.year,
+        image: rendered.image || best?.image || "", owner: rendered.owner || best?.owner || "" };
     }
   }
   if (!best) return null;
   if (!best.tracks.length && total !== 0) return null;
-  return { ...best, year: best.year ?? page?.year ?? api?.year, image: best.image || page?.image || api?.image || embed?.image || "",
+  return { ...best, tracks: withArtwork(best.tracks), year: best.year ?? page?.year ?? api?.year,
+    image: best.image || page?.image || api?.image || embed?.image || "",
     owner: best.owner || page?.owner || api?.owner || embed?.owner || "", total: total !== null && total < best.tracks.length ? null : total };
 }
 

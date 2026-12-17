@@ -70,14 +70,16 @@ export function SavePlaylistControl({ title, saving, saved, onSave, compact = fa
   const label = saving ? "Saving" : saved ? "Saved" : saveLabel;
   const accessible = !saving && !saved && saveLabel !== "Save" ? saveLabel : `${label} ${kind}`;
   const Glyph = saving ? LoaderCircle : saved ? BookmarkCheck : Bookmark;
+  const iconOnSmallScreens = !compact && saveLabel === "Save";
   return <button type="button" onClick={() => { if (!saving && !saved) onSave(); }}
       aria-label={`${accessible} ${title}`} aria-busy={saving} aria-disabled={saving || saved}
       title={saved ? "Saved in Your playlists" : `Save ${kind}`}
       className={cn(action, compact ? "w-10" : "flex-auto gap-1.5 px-2 text-xs font-semibold",
+        iconOnSmallScreens && "max-[370px]:w-10 max-[370px]:flex-none",
         saved ? "bg-accent-soft text-accent-soft-foreground" : compact ? "text-muted" : "bg-surface-secondary text-foreground",
         saving ? "cursor-progress" : saved ? "cursor-default" : interactive)}>
       <Glyph aria-hidden className={cn("size-4 shrink-0", saving && "motion-safe:animate-spin")} />
-      {!compact && label}
+      {!compact && <span className={iconOnSmallScreens ? "max-[370px]:hidden" : undefined}>{label}</span>}
     </button>;
 }
 
