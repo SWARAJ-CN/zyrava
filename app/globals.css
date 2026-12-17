@@ -1284,6 +1284,8 @@ button[type="button"] {
   outline: none;
   box-shadow: none;
 }
+/* SearchInput already provides a keyboard-accessible clear button. */
+.home-search-field input::-webkit-search-cancel-button { display: none; }
 .home-search-field:has(input:focus-visible) {
   border-color: color-mix(in srgb, var(--focus) 56%, var(--tab-surface));
 }
@@ -1405,17 +1407,42 @@ button[type="button"] {
 }
 
 .home-section-label {
-  display: grid;
-  grid-template-columns: 0fr;
-  opacity: 0;
+  margin-inline-start: 7px;
   white-space: nowrap;
   font-size: .8125rem;
   font-weight: 650;
 }
 
-.home-section-label > span { min-width: 0; overflow: hidden; }
-.home-section-button[aria-current="true"] .home-section-label { grid-template-columns: 1fr; margin-inline-start: 7px; opacity: 1; }
 .home-offline-button { min-width: 54px; min-height: 54px; padding-inline: 15px; }
+
+/* Keep full names visible when the dock or Now Playing narrows the desktop header. */
+@media (width >= 48rem) {
+  .home-toolbar { container-type: inline-size; }
+  @container (55rem <= width < 60rem) {
+    .home-section-button { padding-inline: clamp(6px, 6cqi - 47px, 11px); }
+  }
+  @container (width < 55rem) {
+    .home-section-button {
+      flex-direction: column;
+      min-height: 50px;
+      gap: 2px;
+      padding-inline: clamp(6px, 5cqi - 24px, 18px);
+      border-radius: 1rem;
+    }
+    .home-offline-button { min-height: 60px; border-radius: 1.25rem; }
+    .home-tabs { border-radius: 1.25rem; }
+    .home-section-label { margin-inline-start: 0; font-size: .75rem; line-height: 1.25; }
+  }
+  @container (width < 37rem) {
+    .home-section-nav { width: 100%; }
+    .home-tabs {
+      display: grid;
+      flex: 1;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .home-toolbar .music-search { max-height: 60px; }
+  }
+}
 
 @media (width < 48rem) {
   .home-section-nav {
@@ -1428,6 +1455,16 @@ button[type="button"] {
   .home-section-rail { gap: 2px; padding: 4px; }
   .home-tabs { display: contents; }
   .home-tabs::after { display: none; }
+  .home-section-label { display: grid; grid-template-columns: 1fr; }
+  .home-section-label > span { min-width: 0; overflow: hidden; }
+  .home-section-button:not([aria-current="true"]) .home-section-label {
+    grid-template-columns: 0fr;
+    margin-inline-start: 0;
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .home-section-label { transition: grid-template-columns 240ms var(--ease-out), margin 240ms var(--ease-out), opacity 180ms ease; }
+  }
   .home-offline-button {
     min-width: 44px;
     min-height: 44px;
@@ -1440,7 +1477,6 @@ button[type="button"] {
 
 @media (prefers-reduced-motion: no-preference) {
   .home-section-button { transition: background-color 160ms ease, color 160ms ease; }
-  .home-section-label { transition: grid-template-columns 240ms var(--ease-out), margin 240ms var(--ease-out), opacity 180ms ease; }
 }
 
 /* Override the global panel scrollbar styling on swipeable navigation rows. */
@@ -2172,10 +2208,6 @@ html:has(#why-an-account) { scroll-padding-block-start: 0; }
   }
   .auth-paper::before { content: none; }
   .auth-actions { grid-column: 2; grid-row: 2; }
-}
-
-.playlist-record {
-  background: repeating-radial-gradient(circle at center, #283336 0 1px, #111a1c 2px 5px);
 }
 
 @media (max-width: 640px) {

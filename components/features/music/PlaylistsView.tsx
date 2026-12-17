@@ -1,76 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
-import { ArrowUpRight, Library, Plus } from "lucide-react";
+import { Library, Plus } from "lucide-react";
 import { Icon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { SongRows, SongTableHead } from "./SongRows";
-import { cataloguePlaylistCover, PlaylistCover, PlaylistCoverCaption, playlistImages } from "./PlaylistCover";
+import { PlaylistCover, playlistImages } from "./PlaylistCover";
+import { PlaylistActions, SharePlaylistButton } from "./PlaylistActions";
+import { PlaylistExplorer, type PlaylistContext } from "./PlaylistExplorer";
 import { formatRuntime } from "@/lib/format";
-import { useAuth } from "@/components/providers/AuthProvider";
+import { loadPlaylistDetail } from "@/lib/library";
 import { useLibrary, type Playlist } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import type { PlaylistSummary as ApiPlaylist, Song } from "@/lib/saavn";
+import type { PlaylistSummary as ApiPlaylist, PlaylistDetail } from "@/lib/saavn";
 
 type Selection = { mine: string } | { catalogue: ApiPlaylist };
-const grid = "grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-4 xl:grid-cols-4";
 const trackCount = (n: number) => n + (n === 1 ? " track" : " tracks");
 
-function Catalogue({ query, onOpen }: { query: string; onOpen: (p: ApiPlaylist) => void }) {
-  const [lists, setLists] = useState<ApiPlaylist[] | null>(null);
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch("/api/music/playlists?q=" + encodeURIComponent(query) + "&limit=8", { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error("Could not load catalogue playlists.");
-        const data = await response.json();
-        if (!controller.signal.aborted) setLists(Array.isArray(data.playlists) ? data.playlists : []);
-      } catch {
-        if (!controller.signal.aborted) setError("Could not load catalogue playlists.");
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [query, attempt]);
-
-  return <section aria-labelledby="catalogue-playlists">
-    <h3 id="catalogue-playlists" className="text-xl font-bold tracking-tight sm:text-2xl">Explore playlists</h3>
-    <p className="mb-4 mt-1 break-words text-sm text-muted">Catalogue results for “{query}”</p>
-    {error ? <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-separator p-4">
-      <p role="status" className="text-sm text-muted">{error}</p>
-      <Button variant="secondary" size="sm" onClick={() => { setError(""); setAttempt(n => n + 1); }}>Retry</Button>
-    </div> : !lists ? <div className={grid} aria-busy="true" aria-label="Loading catalogue playlists">
-      {Array.from({ length: 4 }, (_, i) => <div key={i} className="motion-safe:animate-pulse">
-        <div className="aspect-square rounded-2xl bg-surface-secondary" />
-        <div className="mt-3 h-3 w-2/3 rounded bg-surface-secondary" />
-      </div>)}
-    </div> : lists.length ? <div className={grid}>{lists.map(p => (
-      <button key={p.id} type="button" onClick={() => onOpen(p)} aria-label={`Open playlist ${p.title}`}
-        className="snow-card group flex min-w-0 flex-col items-stretch rounded-2xl text-start focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
-        <span className="relative overflow-hidden rounded-2xl">
-          <PlaylistCover images={[p.image || cataloguePlaylistCover]} fallbackImage={cataloguePlaylistCover} sizes="(min-width: 1024px) 20vw, 45vw"
-            className="aspect-square w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.035]" />
-          <span className="absolute top-2 end-2 grid size-8 place-items-center rounded-full bg-black/65 text-white"><ArrowUpRight aria-hidden size={16} /></span>
-          <PlaylistCoverCaption title={p.title} />
-        </span>
-        <span className="mt-1 text-xs text-muted">{trackCount(p.songCount)}{p.language && <> · <span className="capitalize">{p.language}</span></>}</span>
-      </button>
-    ))}</div> : <p className="rounded-2xl bg-surface-secondary p-5 text-sm text-muted">No playlists found for “{query}”. Try another search.</p>}
-  </section>;
-}
-
-function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalogue?: ApiPlaylist; onClose: () => void }) {
+export function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalogue?: ApiPlaylist; onClose: () => void }) {
   const { removeFromPlaylist, deletePlaylist } = useLibrary();
   const { startQueue } = useMusicPlayer();
   const { toast } = useToast();
-  const [remote, setRemote] = useState<(Partial<ApiPlaylist> & { songs: Song[] }) | null>(null);
+  const [remote, setRemote] = useState<PlaylistDetail | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -79,34 +32,30 @@ function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalo
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    const path = "/api/music/playlists/" + encodeURIComponent(id);
-    async function load() {
-      try {
-        const res = await fetch(path, { cache: "no-store", signal: controller.signal });
-        if (!res.ok) throw new Error();
-        const data = await res.json();
-        if (!data.playlist) throw new Error();
-        if (!controller.signal.aborted) setRemote({ ...data.playlist, songs: data.playlist.songs ?? [] });
-      } catch {
-        if (!controller.signal.aborted) setFailed(true);
-      }
-    }
-    void load();
+    void loadPlaylistDetail(id, controller.signal)
+      .then(detail => { if (!controller.signal.aborted) setRemote(detail); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [id, attempt]);
 
   const title = mine?.name ?? remote?.title ?? catalogue?.title ?? "";
   const songs = mine?.songs ?? remote?.songs;
-  const covers = catalogue ? [remote?.image || catalogue.image || cataloguePlaylistCover] : playlistImages(mine?.songs ?? []);
+  const cover = remote?.image || catalogue?.image;
+  const covers = cover ? [cover] : playlistImages(songs ?? []);
+  const fallback = remote?.image && remote.image !== catalogue?.image ? catalogue?.image : catalogue?.imageFallback;
   const runtime = songs?.length ? formatRuntime(songs.reduce((sum, s) => sum + (s.duration || 0), 0)) : "";
   const count = mine?.songs.length ?? remote?.songCount ?? catalogue?.songCount ?? 0;
   return <Modal open onClose={onClose} size="lg" title={<span className="break-words">{title}</span>}>
     <div className="snow-card flex items-center gap-4 rounded-2xl bg-gradient-to-br from-brand-soft to-surface-secondary p-3 sm:p-5">
-      <PlaylistCover images={covers} fallbackImage={catalogue ? cataloguePlaylistCover : undefined} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
+      <PlaylistCover images={covers} fallbackImage={fallback} sizes="112px" className="size-20 rounded-xl shadow-field sm:size-28" />
       <div className="min-w-0">
         <p className="text-sm font-semibold">{mine ? "Your playlist" : "Catalogue playlist"}</p>
-        <p className="mt-1 text-xs text-muted">{trackCount(count)}{runtime && " · " + runtime}</p>
-        {!!songs?.length && <Button className="mt-3" size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>}
+        <p className="mt-1 text-xs text-muted">{songs && songs.length < count ? `${songs.length} of ${count} tracks available` : trackCount(count)}{runtime && " · " + runtime}</p>
+        {!!songs?.length && <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => startQueue(songs, title, 0)}><Icon name="play" className="size-4 fill-current" />Play playlist</Button>
+          {remote && <PlaylistActions playlist={remote} />}
+          {mine && <SharePlaylistButton playlist={mine} />}
+        </div>}
       </div>
     </div>
     {failed ? <div className="flex items-center gap-3 py-4"><p role="status" className="text-sm text-muted">Could not load tracks.</p><Button variant="secondary" size="sm" onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry</Button></div>
@@ -123,8 +72,7 @@ function PlaylistDetails({ mine, catalogue, onClose }: { mine?: Playlist; catalo
   </Modal>;
 }
 
-export function PlaylistsView({ query }: { query: string }) {
-  const { showXmasUi } = useAuth();
+export function PlaylistsView(context: PlaylistContext) {
   const { playlists, playPlaylist, createPlaylist } = useLibrary();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [creating, setCreating] = useState(false);
@@ -133,31 +81,29 @@ export function PlaylistsView({ query }: { query: string }) {
   const mine = selection && "mine" in selection ? playlists.find(p => p.id === selection.mine) : undefined;
   const catalogue = selection && "catalogue" in selection ? selection.catalogue : undefined;
   return <section className="mt-6 min-w-0 space-y-8 sm:mt-8">
-    <section className="snow-card overflow-hidden rounded-3xl border border-separator bg-surface">
-      <div className="winter-playlist-header relative isolate flex min-h-52 flex-col items-start justify-end overflow-hidden bg-[#060622] px-5 py-6 text-white sm:min-h-60 sm:px-7 sm:py-8">
-        <picture className="pointer-events-none absolute inset-y-0 end-0 -z-20 w-[90%] sm:w-4/5">
-          <source media="(prefers-reduced-motion: reduce)" srcSet={showXmasUi ? "/christmas/playlist-santa.webp" : "/playlist-hero.webp"} />
-          <Image src={showXmasUi ? "/christmas/playlist-santa-loop.webp" : "/playlist-hero-loop.webp"} unoptimized alt="" fill
-            className="object-cover object-[48%_48%]" />
-        </picture>
-        {!showXmasUi && <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[#060622] from-10% via-[#060622]/80 via-38% to-transparent to-80% rtl:bg-gradient-to-l" />}
-        <h2 className="max-w-[62%] text-3xl font-bold tracking-tight sm:text-4xl">Your playlists</h2>
-        <p className="mt-2 max-w-[56%] text-sm opacity-90">{playlists.length ? playlists.length + (playlists.length === 1 ? " playlist" : " playlists") : "Save songs together in your first playlist."}</p>
-        <Button className="mt-4" onClick={() => { setName(""); setError(""); setCreating(true); }}><Plus aria-hidden size={17} />New playlist</Button>
+    <section aria-labelledby="your-playlists" className="border-b border-separator pb-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="your-playlists" className="text-lg font-bold tracking-tight sm:text-xl">Your playlists</h2>
+        <Button className="shrink-0" onClick={() => { setName(""); setError(""); setCreating(true); }}><Plus aria-hidden size={17} />New playlist</Button>
       </div>
-      {!!playlists.length && <div className="grid gap-2 border-t border-separator p-3 sm:grid-cols-2 sm:p-4">
-        {playlists.map(p => <div key={p.id} className="snow-card flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
-          <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open playlist ${p.name}`}
-            className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
-            <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />
-            <span className="min-w-0"><span className="block truncate text-sm font-bold group-hover:text-brand">{p.name}</span>
-              <span className="mt-1 block text-xs text-muted">{trackCount(p.songs.length)}</span></span>
-          </button>
-          {!!p.songs.length && <Button size="icon" variant="secondary" aria-label={`Play playlist ${p.name}`} title={`Play ${p.name}`} onClick={() => playPlaylist(p.id)}><Icon name="play" className="size-4 fill-current" /></Button>}
-        </div>)}
+      {!!playlists.length && <div className="@container mt-4">
+        <div className="grid gap-2 @min-[38rem]:grid-cols-2 @min-[58rem]:grid-cols-3">
+          {playlists.map(p => <div key={p.id} className="snow-card flex min-w-0 items-center gap-2 rounded-2xl bg-surface-secondary pe-2">
+            <button type="button" onClick={() => setSelection({ mine: p.id })} aria-label={`Open playlist ${p.name}`}
+              className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
+              <PlaylistCover images={playlistImages(p.songs)} sizes="56px" className="size-14 rounded-lg" />
+              <span className="min-w-0"><span className="block truncate text-sm font-bold group-hover:text-brand">{p.name}</span>
+                <span className="mt-1 block text-xs text-muted">{trackCount(p.songs.length)}</span></span>
+            </button>
+            {!!p.songs.length && <>
+              <SharePlaylistButton playlist={p} compact />
+              <Button size="icon" variant="secondary" aria-label={`Play playlist ${p.name}`} title={`Play ${p.name}`} onClick={() => playPlaylist(p.id)}><Icon name="play" className="size-4 fill-current" /></Button>
+            </>}
+          </div>)}
+        </div>
       </div>}
     </section>
-    <Catalogue key={query} query={query} onOpen={p => setSelection({ catalogue: p })} />
+    <PlaylistExplorer key={context.query} {...context} onOpen={p => setSelection({ catalogue: p })} />
     {(mine || catalogue) && <PlaylistDetails key={mine?.id ?? catalogue?.id} mine={mine} catalogue={catalogue} onClose={() => setSelection(null)} />}
     {creating && <Modal open onClose={() => setCreating(false)} size="sm" title="New playlist">
       <form className="grid gap-4" onSubmit={event => {

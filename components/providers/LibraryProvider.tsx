@@ -23,16 +23,18 @@ import { useToast } from "@/components/providers/ToastProvider";
 import { cn } from "@/lib/cn";
 import { onCommunityEvent } from "@/lib/socket";
 import {
+  catalogueSource,
   createServerPlaylist,
   deleteServerPlaylist,
   dropLike,
   dropPlaylistSong,
   fetchLibrary,
+  saveCatalogueCopy,
   saveLikes,
   savePlaylistSongs,
   type ServerLibrary,
 } from "@/lib/library";
-import type { Song } from "@/lib/saavn";
+import type { PlaylistDetail, PlaylistSummary, Song } from "@/lib/saavn";
 
 export interface Playlist {
   id: string;
@@ -52,6 +54,8 @@ interface LibraryContextValue {
   isLiked: (song: Song) => boolean;
   toggleLike: (song: Song) => void;
   createPlaylist: (name: string) => string | null;
+  saveCataloguePlaylist: (playlist: PlaylistSummary | PlaylistDetail) => Promise<void>;
+  savingPlaylistIds: ReadonlySet<string>;
   addToPlaylist: (playlistId: string, song: Song) => void;
   removeFromPlaylist: (playlistId: string, songId: string) => void;
   deletePlaylist: (id: string) => void;
@@ -136,6 +140,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [nameError, setNameError] = useState<string | null>(null);
   const loadedFor = useRef<string | null>(null);
   const latest = useRef(state);
+  const imports = useRef(new Map<string, AbortController>());
+  const [savingPlaylistIds, setSavingPlaylistIds] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     latest.current = state;
@@ -145,6 +151,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   // this device's storage is the cache it falls back to when the API is down.
   useEffect(() => {
     const userId = user?.id ?? null;
+    const pending = imports.current;
     if (!userId) {
       loadedFor.current = null;
       const reset = requestAnimationFrame(() => {
@@ -188,6 +195,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
     return () => {
       alive = false;
+      loadedFor.current = null;
+      for (const controller of pending.values()) controller.abort();
+      pending.clear();
     };
   }, [user?.id]);
 
@@ -213,18 +223,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (!userId) return;
     let timer = 0;
     let alive = true;
-    const off = onCommunityEvent("library:changed", () => {
+    const schedule = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        // A playlist import sends several writes. Wait for the complete copy.
+        if (imports.current.size) return schedule();
         void fetchLibrary()
           .then((server) => {
-            if (alive && server && loadedFor.current === userId) {
+            if (alive && server && !imports.current.size && loadedFor.current === userId) {
               setState(fromServer(server));
             }
           })
           .catch(() => undefined);
       }, 400);
-    });
+    };
+    const off = onCommunityEvent("library:changed", schedule);
     return () => {
       alive = false;
       off();
@@ -311,6 +324,37 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     [commit, requireAuth, state.playlists, success]
   );
+
+  const saveCataloguePlaylist = useCallback(async (source: PlaylistSummary | PlaylistDetail) => {
+    if (!requireAuth("playlist") || !user || imports.current.has(source.id)) return;
+    if (loadedFor.current !== user.id) {
+      toast({ title: "Your library is still loading. Try again in a moment." });
+      return;
+    }
+    const existing = latest.current.playlists;
+    if (existing.some(item => catalogueSource(item.id) === source.id)) return;
+    if (existing.length >= MAX_PLAYLISTS) {
+      toast({ title: "Your library is full", description: "Remove a playlist before saving another.", variant: "error" });
+      return;
+    }
+    const controller = new AbortController();
+    imports.current.set(source.id, controller);
+    setSavingPlaylistIds(new Set(imports.current.keys()));
+    try {
+      const { playlist, total } = await saveCatalogueCopy(source, existing.map(item => item.name), controller.signal);
+      if (controller.signal.aborted) return;
+      setState(previous => ({ ...previous, playlists: [playlist, ...previous.playlists.filter(p => p.id !== playlist.id)] }));
+      const count = playlist.songs.length;
+      success("Saved to Your playlists", count < total ? `${playlist.name} · ${count} of ${total} tracks available` : playlist.name);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        toast({ title: "Couldn’t save playlist", description: userMessage(error, "Please try again."), variant: "error" });
+      }
+    } finally {
+      if (imports.current.get(source.id) === controller) imports.current.delete(source.id);
+      setSavingPlaylistIds(new Set(imports.current.keys()));
+    }
+  }, [requireAuth, user, success, toast]);
 
   const addToPlaylist = useCallback(
     (playlistId: string, song: Song) => {
@@ -449,6 +493,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         isLiked,
         toggleLike,
         createPlaylist,
+        saveCataloguePlaylist,
+        savingPlaylistIds,
         addToPlaylist,
         removeFromPlaylist,
         deletePlaylist,

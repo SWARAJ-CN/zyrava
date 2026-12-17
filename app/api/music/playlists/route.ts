@@ -2,24 +2,24 @@ import { MusicApiError, searchPlaylists } from "@/lib/saavn";
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_LIMIT = 8;
-const MAX_LIMIT = 16;
+const DEFAULT_LIMIT = 24;
+const MAX_LIMIT = 50;
 
 /** Catalogue playlists for the home search. Cached briefly at the edge. */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("q") ?? "").trim();
-  const requested = Number.parseInt(searchParams.get("limit") ?? "", 10);
-  const limit = Number.isFinite(requested)
-    ? Math.min(MAX_LIMIT, Math.max(1, requested))
-    : DEFAULT_LIMIT;
-
-  if (!query) {
-    return Response.json({ error: "Give me something to search for." }, { status: 400 });
+  const page = Number(searchParams.get("page") ?? 1);
+  const limit = Number(searchParams.get("limit") ?? DEFAULT_LIMIT);
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+    return Response.json({ error: "Invalid playlist page or page size." }, { status: 400 });
+  }
+  if (!query && searchParams.get("mode") !== "featured") {
+    return Response.json({ error: "Enter a playlist search." }, { status: 400 });
   }
 
   try {
-    const result = await searchPlaylists(query, limit);
+    const result = await searchPlaylists(query, limit, page);
     if (!result) {
       return Response.json(
         { error: "Playlists are unavailable right now." },

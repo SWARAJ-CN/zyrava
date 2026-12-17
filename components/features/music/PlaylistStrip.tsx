@@ -1,85 +1,69 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cataloguePlaylistCover, PlaylistCover, PlaylistCoverCaption } from "./PlaylistCover";
+import type { PlaylistSummary } from "@/lib/saavn";
+import { PlaylistTile } from "./PlaylistTile";
 
-interface ApiPlaylist {
-  id: string;
-  title: string;
-  songCount: number;
+async function fetchPreview(query: string, signal: AbortSignal): Promise<PlaylistSummary[]> {
+  const params = new URLSearchParams({ limit: "6" });
+  if (query) params.set("q", query);
+  else params.set("mode", "featured");
+  try {
+    const response = await fetch("/api/music/playlists?" + params, { signal });
+    const data = response.ok ? await response.json() : null;
+    return Array.isArray(data?.playlists) ? data.playlists : [];
+  } catch {
+    return [];
+  }
 }
 
-/**
- * A small row of catalogue playlists matching the current search, shown in
- * the Songs tab. Tapping one opens the Playlists tab with the same query.
- */
-export function PlaylistStrip({ query, onOpen }: { query: string; onOpen: () => void }) {
-  const [playlists, setPlaylists] = useState<ApiPlaylist[]>([]);
-  const [loading, setLoading] = useState(true);
+/** A blank query requests featured playlists. Null disables the preview.
+ * Only browse recommendations can substitute featured picks for missing results. */
+export function usePlaylistPreview(query: string | null, fallbackToFeatured = false) {
+  const [result, setResult] = useState<{ query: string; playlists: PlaylistSummary[] } | null>(null);
 
   useEffect(() => {
-    let alive = true;
-    const frame = requestAnimationFrame(() => setLoading(true));
-
-    fetch(`/api/music/playlists?q=${encodeURIComponent(query)}&limit=6`, { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: { playlists?: ApiPlaylist[] } | null) => {
-        if (alive) setPlaylists(Array.isArray(data?.playlists) ? data.playlists : []);
-      })
-      .catch(() => {
-        if (alive) setPlaylists([]);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-
+    if (query === null) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      let playlists = await fetchPreview(query, signal);
+      if (!signal.aborted && fallbackToFeatured && query && !playlists.length) {
+        playlists = await fetchPreview("", signal);
+      }
+      if (!signal.aborted) setResult({ query, playlists });
+    }, 260);
     return () => {
-      alive = false;
-      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [query]);
+  }, [query, fallbackToFeatured]);
 
-  if (!loading && !playlists.length) return null;
+  return result?.query === query ? result.playlists : null;
+}
 
+export interface PlaylistPreviewProps {
+  playlists: PlaylistSummary[] | null;
+  onPickPlaylist: (playlist: PlaylistSummary) => void;
+  onShowPlaylists: () => void;
+}
+
+export function PlaylistStrip({ query, playlists, onPickPlaylist, onShowPlaylists }: PlaylistPreviewProps & { query: string }) {
+  if (playlists?.length === 0) return null;
   return (
     <section className="mt-5">
       <div className="flex items-center justify-between gap-3 pb-2.5">
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
-          Playlists for “{query}”
-        </h3>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="text-[11px] font-medium text-muted transition-colors hover:text-foreground"
-        >
+        <h3 className="min-w-0 break-words text-base font-bold tracking-tight">Playlists for “{query}”</h3>
+        <button type="button" onClick={onShowPlaylists} className="min-h-10 shrink-0 text-sm font-medium text-muted hover:text-foreground">
           See all →
         </button>
       </div>
-
-      <div className="scrollbar-none flex gap-3 overflow-x-auto pb-1">
-        {loading
-          ? Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="aspect-square w-32 flex-none rounded-lg bg-surface-secondary motion-safe:animate-pulse" />
-            ))
-          : playlists.map((playlist) => (
-              <button
-                key={playlist.id}
-                type="button"
-                onClick={onOpen}
-                title={`Open ${playlist.title}`}
-                aria-label={`Open playlist ${playlist.title}`}
-                className="group w-32 flex-none text-start"
-              >
-                <span className="snow-card relative block aspect-square overflow-hidden rounded-lg border border-separator bg-surface-secondary">
-                  <PlaylistCover images={[cataloguePlaylistCover]} sizes="128px"
-                    className="size-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.04]" />
-                  <span className="absolute top-1.5 end-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    {playlist.songCount}
-                  </span>
-                  <PlaylistCoverCaption title={playlist.title} />
-                </span>
-              </button>
-            ))}
+      <div className="scrollbar-none flex items-stretch gap-3 overflow-x-auto pb-1">
+        {playlists ? playlists.map(playlist => (
+          <PlaylistTile key={playlist.id} compact playlist={playlist} onOpen={onPickPlaylist} />
+        )) : Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="aspect-square w-36 flex-none rounded-xl bg-surface-secondary motion-safe:animate-pulse" />
+        ))}
       </div>
     </section>
   );

@@ -226,6 +226,7 @@ export interface PlaylistSummary {
   id: string;
   title: string;
   image: string;
+  imageFallback?: string;
   songCount: number;
   language: string;
   pageUrl: string;
@@ -233,25 +234,60 @@ export interface PlaylistSummary {
 
 export interface PlaylistSearch {
   playlists: PlaylistSummary[];
-  total: number;
+  total?: number;
+  hasMore: boolean;
 }
 
 export interface PlaylistDetail extends PlaylistSummary {
   songs: Song[];
 }
 
-function toPlaylistSummary(raw: Record<string, unknown>): PlaylistSummary | null {
-  const id = clean(raw.id);
-  const title = clean(raw.name) || clean(raw.title);
+/** Search often supplies only a thumbnail. Keep that same cover as a backup
+ * when the CDN doesn't have the large rendition. */
+function playlistArtwork(value: unknown) {
+  const tiers = asTierList(value).map(entry => {
+    const url = artwork(tierUrl(entry).replace(/^http:/, "https:"));
+    const size = typeof entry === "object" ? clean(entry?.quality) : "";
+    return { url, width: Number(/(\d+)x\d+/i.exec(size || url)?.[1]) || 0 };
+  }).filter(tier => tier.url).sort((a, b) => b.width - a.width);
+  const original = tiers[0]?.url ?? "";
+  const image = /^https:\/\/(?:[\w-]+\.)*saavncdn\.com\//i.test(original)
+    ? original.replace(/(50x50|150x150)(?=\.(?:jpe?g|png|webp)(?:\?|$))/i, "500x500")
+    : original;
+  const imageFallback = tiers.find(tier => tier.url !== image)?.url;
+  return { image, imageFallback };
+}
+
+function toPlaylistSummary(raw: CatalogueRow): PlaylistSummary | null {
+  const id = typeof raw.id === "number" ? String(raw.id) : clean(raw.id);
+  const title = decodeEntities(clean(raw.name) || clean(raw.title));
   if (!id || !title) return null;
 
+  const more = (raw.more_info ?? {}) as CatalogueRow;
   return {
     id,
     title,
-    image: imageUrl(raw.image),
-    songCount: Number(raw.songCount ?? raw.song_count ?? 0) || 0,
-    language: clean(raw.language),
-    pageUrl: clean(raw.url),
+    ...playlistArtwork(raw.image),
+    songCount: Number(raw.songCount ?? raw.song_count ?? more.song_count ?? raw.numsongs) ||
+      Number.parseInt(/^(\d+) songs?$/i.exec(clean(raw.subtitle))?.[1] ?? "", 10) || 0,
+    language: clean(raw.language) || clean(more.language),
+    pageUrl: clean(raw.url) || clean(raw.perma_url),
+  };
+}
+
+function playlistPage(rows: CatalogueRow[], page: number, limit: number, total?: unknown, lastPage?: boolean): PlaylistSearch {
+  const playlists = new Map<string, PlaylistSummary>();
+  for (const row of catalogueRows(rows)) {
+    const item = toPlaylistSummary(row);
+    if (item && !playlists.has(item.id)) playlists.set(item.id, item);
+  }
+  const count = Number(total);
+  const known = total != null && Number.isSafeInteger(count) && count >= rows.length ? count : undefined;
+  const more = known !== undefined ? page * limit < known : (lastPage === undefined ? rows.length >= limit : !lastPage);
+  return {
+    playlists: [...playlists.values()],
+    total: known,
+    hasMore: rows.length > 0 && more,
   };
 }
 
@@ -276,42 +312,60 @@ async function playlistFetch<T extends { success?: boolean }>(path: string): Pro
 
 export async function searchPlaylists(
   query: string,
-  limit = 8
+  limit = 24,
+  page = 1,
 ): Promise<PlaylistSearch | null> {
+  if (!query) {
+    const featured = await directApi<{ data?: CatalogueRow[]; last_page?: boolean }>({
+      __call: "content.getFeaturedPlaylists", n: String(limit), p: String(page),
+    }, { languages: MIX_LANGUAGES });
+    return Array.isArray(featured?.data)
+      ? playlistPage(featured.data, page, limit, undefined, featured.last_page)
+      : null;
+  }
   const payload = await playlistFetch<{
     success?: boolean;
     data?: { results?: Record<string, unknown>[]; total?: unknown };
-  }>(`/search/playlists?query=${encodeURIComponent(query)}&limit=${limit}`);
+  }>(`/search/playlists?query=${encodeURIComponent(query)}&limit=${limit}&page=${page}`);
 
-  if (payload?.data) {
-    const playlists = (payload.data.results ?? [])
-      .map(toPlaylistSummary)
-      .filter((playlist): playlist is PlaylistSummary => playlist !== null);
-    const total =
-      typeof payload.data.total === "number" ? payload.data.total : playlists.length;
-
-    return { playlists, total };
+  if (Array.isArray(payload?.data?.results)) {
+    return playlistPage(payload.data.results, page, limit, payload.data.total);
   }
 
-  // No mirror answered — ask JioSaavn the way the mirrors themselves do.
-  return searchPlaylistsDirect(query, limit);
+  const direct = await directApi<{ total?: unknown; results?: CatalogueRow[] }>({
+    __call: "search.getPlaylistResults", q: query, n: String(limit), p: String(page),
+  });
+  return Array.isArray(direct?.results) ? playlistPage(direct.results, page, limit, direct.total) : null;
 }
 
 export async function getPlaylistDetail(id: string): Promise<PlaylistDetail | null> {
-  const payload = await playlistFetch<{
-    success?: boolean;
-    data?: Record<string, unknown>;
-  }>(`/playlists?id=${encodeURIComponent(id)}`);
-
-  const data = payload?.data;
+  const read = async (page: number) => {
+    const payload = await playlistFetch<{ success?: boolean; data?: CatalogueRow }>(
+      `/playlists?id=${encodeURIComponent(id)}&page=${page}&limit=50`
+    );
+    return payload?.data;
+  };
+  const data = await read(1);
   if (data) {
     const summary = toPlaylistSummary(data);
-    if (summary) {
-      const rawSongs = Array.isArray(data.songs) ? (data.songs as Record<string, unknown>[]) : [];
-      const songs = dedupeSongs(
-        rawSongs.map(toSong).filter((song): song is Song => song !== null)
-      );
-      return { ...summary, songCount: summary.songCount || songs.length, songs };
+    if (summary && Array.isArray(data.songs)) {
+      const songs = new Map<string, Song>();
+      const seen = new Set<string>();
+      let rows = data.songs;
+      for (let page = 1; rows.length; page++) {
+        const previous = seen.size;
+        for (const row of catalogueRows(rows)) {
+          const id = clean(row.id);
+          if (id) seen.add(id);
+          const song = toSong(row);
+          if (song) songs.set(song.id, song);
+        }
+        // Some mirrors ignore the page parameter and repeat the first page.
+        if (previous === seen.size || seen.size >= summary.songCount) break;
+        const next = await read(page + 1);
+        rows = Array.isArray(next?.songs) ? next.songs : [];
+      }
+      return { ...summary, songCount: summary.songCount || songs.size, songs: [...songs.values()] };
     }
   }
 
@@ -397,13 +451,15 @@ function toDirectSong(raw: Record<string, unknown>): Song | null {
   return song.id ? song : null;
 }
 
+const MIX_LANGUAGES = "hindi,english,tamil,telugu,punjabi,marathi,gujarati,bengali,kannada,bhojpuri,malayalam,sanskrit,haryanvi,rajasthani,odia,assamese";
+
 /** Scope the editorial feed to a regional language, or request all of
  * them for Mix. Only singles have playable song metadata. */
 export async function getMixHighlights(language?: string) {
   const data = await directApi<{ new_trending?: CatalogueRow[]; new_albums?: CatalogueRow[] }>(
     { __call: "webapi.getLaunchData" },
     {
-      languages: language?.toLowerCase() ?? "hindi,english,tamil,telugu,punjabi,marathi,gujarati,bengali,kannada,bhojpuri,malayalam,sanskrit,haryanvi,rajasthani,odia,assamese",
+      languages: language?.toLowerCase() ?? MIX_LANGUAGES,
       timeoutMs: 4000,
     },
   );
@@ -418,48 +474,6 @@ function artwork(value: string): string {
   return /^https:\/\/\S+\.(?:jpg|jpeg|png|webp)(?:\?\S*)?$/i.test(value) ? value : "";
 }
 
-/** `search.getPlaylistResults` — playlist search straight from JioSaavn. */
-async function searchPlaylistsDirect(query: string, limit: number): Promise<PlaylistSearch | null> {
-  const payload = await directApi<{ total?: unknown; results?: Record<string, unknown>[] }>({
-    __call: "search.getPlaylistResults",
-    q: query,
-    n: String(Math.max(limit, 10)),
-    p: "1",
-  });
-  if (!payload || !Array.isArray(payload.results)) return null;
-
-  const playlists = payload.results
-    .map((raw): PlaylistSummary | null => {
-      const id = clean(raw.id);
-      // Some titles arrive double-escaped (&amp;amp;), so decode twice.
-      const title = decodeEntities(clean(raw.title));
-      if (!id || !title) return null;
-      const more = (raw.more_info ?? {}) as Record<string, unknown>;
-      // `song_count` lives in more_info; the subtitle reads "23 Songs".
-      const count =
-        Number.parseInt(String(more.song_count ?? ""), 10) ||
-        Number.parseInt(clean(raw.subtitle), 10) ||
-        0;
-      return {
-        id,
-        title,
-        image: artwork(imageUrl(raw.image)),
-        songCount: count,
-        language: clean(more.language),
-        pageUrl: clean(raw.perma_url),
-      };
-    })
-    .filter((playlist): playlist is PlaylistSummary => playlist !== null)
-    .slice(0, limit);
-
-  const total =
-    typeof payload.total === "number"
-      ? payload.total
-      : Number.parseInt(String(payload.total ?? playlists.length), 10) || playlists.length;
-
-  return { playlists, total };
-}
-
 /** `playlist.getDetails` — the tracks of one playlist, decrypted like a search hit. */
 async function getPlaylistDetailDirect(id: string): Promise<PlaylistDetail | null> {
   const payload = await directApi<{
@@ -468,6 +482,7 @@ async function getPlaylistDetailDirect(id: string): Promise<PlaylistDetail | nul
     language?: unknown;
     perma_url?: unknown;
     list_count?: unknown;
+    more_info?: { contents?: unknown };
     list?: Record<string, unknown>[];
   }>({
     __call: "playlist.getDetails",
@@ -477,16 +492,35 @@ async function getPlaylistDetailDirect(id: string): Promise<PlaylistDetail | nul
   const rawSongs = Array.isArray(payload?.list) ? payload.list : [];
   if (!payload || (!clean(payload.title) && !rawSongs.length)) return null;
 
-  const songs = dedupeSongs(
-    rawSongs.map(toDirectSong).filter((song): song is Song => song !== null)
-  );
+  // Details can contain only 50 records even when the playlist is longer.
+  // The contents field carries the complete ordered list of recording IDs.
+  const ids = new Set(clean(payload.more_info?.contents).split(",").map(value => value.trim()).filter(value => /^[\w-]{1,80}$/.test(value)));
+  const tracks = new Map<string, Song>();
+  for (const row of rawSongs) {
+    const song = toDirectSong(row);
+    if (song) {
+      ids.add(song.id);
+      tracks.set(song.id, song);
+    }
+  }
+  const missing = [...ids].filter(key => !tracks.has(key));
+  for (let start = 0; start < missing.length; start += 50) {
+    const extra = await directApi<{ songs?: CatalogueRow[] }>({
+      __call: "song.getDetails", pids: missing.slice(start, start + 50).join(","),
+    });
+    if (!Array.isArray(extra?.songs)) break;
+    for (const row of extra.songs) {
+      const song = toDirectSong(row);
+      if (song) tracks.set(song.id, song);
+    }
+  }
+  const songs = [...ids].map(key => tracks.get(key)).filter((song): song is Song => !!song);
 
   return {
     id,
     title: decodeEntities(clean(payload.title)) || "Playlist",
-    // Details already come back at full size, so no CDN rewrite here either.
-    image: artwork(imageUrl(payload.image)),
-    songCount: Number.parseInt(String(payload.list_count ?? ""), 10) || songs.length,
+    ...playlistArtwork(payload.image),
+    songCount: Math.max(Number(payload.list_count) || 0, ids.size),
     language: clean(payload.language),
     pageUrl: clean(payload.perma_url),
     songs,

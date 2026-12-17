@@ -12,3 +12,8 @@ export const stateLanguages: Record<string, string[]> = {
 };
 
 export interface MusicArea { country: string; state?: string; name: string }
+
+export function regionalPlaylistQueries(area: MusicArea | null): string[] {
+  if (!area) return [];
+  return (area.state && stateLanguages[area.state]) || [area.name];
+}

@@ -7,8 +7,9 @@ import { CustomizationCredit } from "@/components/features/customization/Customi
 import { PersonalDedication } from "@/components/PersonalDedication";
 import { Pagination, SegmentedControl } from "@/components/ui/Controls";
 import { Card, CardContent } from "@/components/ui/Card";
+import { MixLocationModal } from "@/components/features/music/MixLocationModal";
 import { useRegionalFeed } from "@/components/features/music/useRegionalFeed";
-import { AudioLines, Download, Heart, ListMusic, LoaderCircle, MapPin, MapPinCheck, Music2, Podcast, Radio, Users } from "lucide-react";
+import { AudioLines, Download, Earth, Heart, ListMusic, LoaderCircle, MapPin, Music2, Podcast, Radio, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Notice } from "@/components/ui/Feedback";
 import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
@@ -22,28 +23,29 @@ import { selectHomeTab } from "@/components/features/music/home-tab";
 import { HomeHeader } from "@/components/features/music/HomeHeader";
 import { SearchWithSuggestions } from "@/components/features/music/SearchWithSuggestions";
 import { DiscoveryView } from "@/components/features/music/DiscoveryView";
-import { PlaylistsView } from "@/components/features/music/PlaylistsView";
+import { PlaylistDetails, PlaylistsView } from "@/components/features/music/PlaylistsView";
 import { LikedView } from "@/components/features/music/LikedView";
 import { DownloadsView, OfflineView } from "@/components/features/music/DeviceViews";
 import { ImportSongsModal } from "@/components/features/music/ImportSongsModal";
 import { useTaste } from "@/components/providers/TasteProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { LanguagePicker } from "@/components/features/music/LanguagePicker";
-import { QuickAccess, type Shortcut } from "@/components/features/music/QuickAccess";
+import { QuickAccess, usePlaylistPicksPreference, type Shortcut } from "@/components/features/music/QuickAccess";
 import { LinkSearch, type MatchedLink } from "@/components/features/music/LinkSearch";
-import { PlaylistStrip } from "@/components/features/music/PlaylistStrip";
+import { PlaylistStrip, usePlaylistPreview } from "@/components/features/music/PlaylistStrip";
 import { AnimatePresence, motion } from "framer-motion";
 import { VIBES, vibeQueries } from "@/components/features/music/filters";
 import { REGIONS, addCatalogueLanguages } from "@/components/features/music/regions";
 import { availableForDiscovery } from "@/lib/stream-recovery";
 import { selectDiscoveryTracks } from "@/lib/discovery-feed";
+import { regionalPlaylistQueries } from "@/lib/regional-catalogues";
 import { createFeedPager, type FeedPage } from "@/lib/feed-pagination";
 import { rankSongs } from "@/lib/recommend";
 import { mixCandidates, mixFeedPools, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { cn } from "@/lib/cn";
-import { dedupeSongs, type Song } from "@/lib/saavn";
+import { dedupeSongs, type PlaylistSummary, type Song } from "@/lib/saavn";
 
 const PAGE_SIZE = 10;
 /** How far into a query the browse feed may open. Every visit draws its own
@@ -131,7 +133,11 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     Math.floor(Math.random() * FEED_ROTATION)
   );
   const mixQueries = useMemo(() => mixFeedPools([regions[0].queries]), [regions]);
-  const regional = useRegionalFeed();
+  const { isGuest, requireAuth } = useGuestLock();
+  const homeTab = isGuest ? "songs" : HOME_TABS.find(entry => entry.value === requestedTab)?.value ?? "songs";
+  const regional = useRegionalFeed(homeTab === "songs" || homeTab === "playlists");
+  const showMixPrompt = homeTab === "songs" && regional.choosing;
+  const [mixPromptOnArrival] = useState(showMixPrompt);
   const area = regional.area;
   const [browseBatch, setBrowseBatch] = useState(0);
   const [regionalBatch, setRegionalBatch] = useState(0);
@@ -140,8 +146,6 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   const [retry, setRetry] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<ViewMode>(DEFAULT_VIEW);
-  const { isGuest, requireAuth } = useGuestLock();
-  const homeTab = isGuest ? "songs" : HOME_TABS.find(entry => entry.value === requestedTab)?.value ?? "songs";
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const tabRail = useRef<HTMLDivElement>(null);
@@ -265,8 +269,6 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   );
   const freeText = isRegion ? "" : term.trim();
   const resultTitle = matchedLink?.query === freeText ? matchedLink.displayTitle ?? freeText : freeText;
-  /** Catalogue playlist query: the typed phrase, or the region's own opener. */
-  const playlistQuery = freeText || (baseRegion.label === "Mix" ? "global hits" : baseRegion.queries[0]);
   /** Tracks per numbered page: ten songs, then next. */
   const pageSize = PAGE_SIZE;
   /** The browse feed opens on a fresh spot each visit; a typed search starts
@@ -286,6 +288,28 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     () => VIBES.filter((vibe) => selectedVibes.includes(vibe.value)),
     [selectedVibes]
   );
+  const searchValue = matchedLink?.query === input ? matchedLink.displayTitle ?? input : input;
+  const searchQuery = searchValue.trim().length >= 2 ? searchValue.trim() : "";
+  const playlistTopic = regionalPlaylistQueries(area)[0]
+    ?? activeRegions.find(region => region.label !== "Mix")?.label
+    ?? activeVibes[0]?.label ?? "";
+  const picksPreference = usePlaylistPicksPreference();
+  const offerPicks = homeTab === "songs" && !freeText && !regional.waiting;
+  // The empty search tray and Quick access share the same catalogue request.
+  const browseTopic = offerPicks && !picksPreference.hidden ? playlistTopic : null;
+  const previewQuery = searchOpen ? searchQuery || playlistTopic
+    : homeTab === "songs" && freeText ? freeText : browseTopic;
+  const playlists = usePlaylistPreview(previewQuery, !searchQuery && previewQuery === playlistTopic);
+  const [previewPlaylist, setPreviewPlaylist] = useState<PlaylistSummary | null>(null);
+  function openPreviewPlaylist(playlist: PlaylistSummary) {
+    if (requireAuth("tab")) setPreviewPlaylist(playlist);
+  }
+  const showCatalogue = useRef(false);
+  function openPlaylistCatalogue() {
+    if (!requireAuth("tab")) return;
+    showCatalogue.current = true;
+    selectHomeTab("playlists", true);
+  }
   /** Signature of the whole filter selection — any change is a new library. */
   const filterKey = area ? "nearby:" + (area.state || area.country) : `${selectedLangs.join(">")}|${selectedVibes.join(">")}`;
 
@@ -311,7 +335,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
 
   /** Toggles a language chip — any change resets the page counter. */
   const toggleLang = (label: string) => {
-    regional.turnOff();
+    if (label === "Mix") regional.showWorldwide();
+    else regional.turnOff();
     if (isRegion) setTerm(regions[0].label);
     setFeedOffset(0);
     setBrowseBatch(0);
@@ -346,22 +371,22 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     setSelectedVibes([]);
   };
 
-  const searchScrollPending = useRef(false);
-  const scrollToSearchResults = () => {
+  const libraryScrollPending = useRef(false);
+  const scrollToLibrary = () => {
+    if (!libraryScrollPending.current || regional.waiting) return;
     const results = document.getElementById("library-list");
-    if (results && searchScrollPending.current) {
-      searchScrollPending.current = false;
+    if (results) {
+      libraryScrollPending.current = false;
       results.querySelector("h2")?.focus({ preventScroll: true });
       results.scrollIntoView({ block: "start" });
     }
   };
 
-  /** Opens a region below and brings the library into view. A region card is
-   * a single-language pick, so it also pins the language chips to just that
-   * region — chips and cards never disagree about what should load. */
   const pendingRegion = useRef<string | null>(null);
   const toggleRegionalFeed = () => {
     pendingRegion.current = null;
+    // The chosen tracks or fallback notice may be below the featured carousel.
+    if (regional.choosing) libraryScrollPending.current = true;
     if (!area && !regional.locating) feeds.current.regional = undefined;
     setRegionalBatch(0);
     setError(null);
@@ -374,7 +399,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     setInput(value);
   };
   const backToHome = () => {
-    searchScrollPending.current = false;
+    libraryScrollPending.current = false;
     changeSearch("");
     setSearchOpen(false);
     setTerm(regions[0].label);
@@ -385,8 +410,10 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       document.getElementById("top")?.scrollIntoView({ block: "start", behavior: "instant" });
     });
   };
+  /** A carousel pick also pins the language chips to the same catalogue. */
   const openRegion = (label: string, play = true) => {
-    regional.turnOff();
+    if (label === "Mix") regional.showWorldwide();
+    else regional.turnOff();
     setBrowseBatch(0);
     pendingRegion.current = play ? label : null;
     setInput("");
@@ -467,6 +494,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   }, [regions]);
 
   useEffect(() => {
+    // Only the chosen mix should enter the restored queue or listening history.
+    if (regional.waiting) return;
     const controller = new AbortController();
     const { signal } = controller;
     // Toggling nearby tracks preserves the current browse page and its cursor.
@@ -628,7 +657,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     // termKey captures the active query and filters. Background language
     // discovery must not restart a request in flight.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [termKey, batch, retry]);
+  }, [termKey, batch, retry, regional.waiting]);
 
   const songs = useMemo(() => library.termKey === termKey ? library.songs : [], [library, termKey]);
   /** True while the first results for a new query are still on the wire. */
@@ -734,7 +763,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   }, [batch, error, fetching, pageCount, setQueueEnd, termKey, queue, queueLabel, setBatch]);
 
   /** Card heading: a typed phrase leads, then vibes, then the region mix. */
-  const libraryTitle = area ? `${area.name} tracks` : freeText
+  const worldwideMix = !area && !freeText && !activeVibes.length && activeRegions.length === 1 && activeRegions[0].label === "Mix";
+  const libraryTitle = worldwideMix ? "Worldwide mix" : area ? `${area.name} tracks` : freeText
     ? `${freeText}${activeVibes.length ? ` · ${activeVibes.map((vibe) => vibe.label).join(" + ")}` : ""}`
     : activeVibes.length
       ? activeRegions.length > 1 || activeVibes.length > 1
@@ -819,6 +849,10 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       }
     }}>
       <QuickAccess regions={regions} active={shortcut} onChange={setShortcut} covers={covers}
+        playlistPicks={offerPicks ? {
+          ...picksPreference, topic: playlistTopic, playlists: previewQuery === playlistTopic ? playlists : null,
+          onPickPlaylist: openPreviewPlaylist, onShowPlaylists: openPlaylistCatalogue,
+        } : undefined}
         nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} />
       <LinkSearch onSearch={(query, link) => {
         clearFilters();
@@ -826,7 +860,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
         setMatchedLink(link ?? null);
         setTerm(query);
         setAttempt(value => value + 1);
-        searchScrollPending.current = true;
+        libraryScrollPending.current = true;
       }} />
     </div>
   );
@@ -834,6 +868,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   return (
     <main
       id="top"
+      data-arrival-prompt={mixPromptOnArrival ? "mix" : undefined}
       className={cn(
         "w-full px-4 pb-24 pt-[var(--home-top-gap)] sm:px-6 lg:px-10",
         (personalThemeEnabled || customization) && "personal-home",
@@ -852,16 +887,19 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
         search={
           <SearchWithSuggestions
             open={searchOpen} setOpen={setSearchOpen} trigger={searchTrigger}
-            value={matchedLink?.query === input ? matchedLink.displayTitle ?? input : input}
+            value={searchValue}
             onChange={changeSearch}
             onPick={(song) => startQueue([song], song.title, 0)}
+            playlists={playlists}
+            onPickPlaylist={openPreviewPlaylist}
+            onShowPlaylists={() => openTab("playlists")}
             onCommit={query => {
               regional.turnOff();
               setBrowseBatch(0);
               setTerm(query);
               selectHomeTab("songs");
-              searchScrollPending.current = true;
-              requestAnimationFrame(scrollToSearchResults);
+              libraryScrollPending.current = true;
+              requestAnimationFrame(scrollToLibrary);
             }}
           />
         }
@@ -873,8 +911,10 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
                   onClick={() => setMobileNavOpen(true)} className="home-section-button snow-tab md:hidden!">
                   <Icon name="menu" aria-hidden className="size-5" />
                 </button>
-                <button ref={searchTrigger} type="button" aria-label="Search music" title="Search music"
-                  aria-expanded={searchOpen} aria-controls="home-music-search" onClick={() => setSearchOpen(true)}
+                <button ref={searchTrigger} type="button" aria-label={homeTab === "playlists" ? "Search playlists" : "Search music"}
+                  title={homeTab === "playlists" ? "Search playlists" : "Search music"}
+                  aria-expanded={homeTab === "playlists" ? undefined : searchOpen} aria-controls={homeTab === "playlists" ? "playlist-search" : "home-music-search"}
+                  onClick={() => homeTab === "playlists" ? document.getElementById("playlist-search")?.focus() : setSearchOpen(true)}
                   className="home-section-button snow-tab">
                   <Icon name="search" aria-hidden className="size-5" />
                 </button>
@@ -886,7 +926,13 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
         }
       />
 
-      <HomeFeedOptions />
+      <MixLocationModal
+        open={showMixPrompt}
+        locating={regional.locating}
+        onLocate={toggleRegionalFeed}
+        onWorldwide={() => regional.showWorldwide()}
+      />
+      {!showMixPrompt && <HomeFeedOptions />}
 
       <AnimatePresence mode="wait" initial={false}>
       {homeTab === "songs" ? (
@@ -902,7 +948,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       </div>}
       {!freeText && quickAccess}
 
-      <div id="library-list" ref={node => { if (node) scrollToSearchResults(); }}
+      <div id="library-list" ref={node => { if (node) scrollToLibrary(); }}
         className="@container mt-6 scroll-mt-[calc(5rem+env(safe-area-inset-top))]">
         {freeText && <div className="mb-3 w-full">
           <button type="button" onClick={backToHome}
@@ -914,18 +960,18 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
           <div className="feed-toolbar flex flex-wrap items-center justify-between gap-3">
             <div className="feed-heading flex min-w-0 flex-wrap items-center gap-2">
               <h2 tabIndex={-1} className="min-w-0 break-words text-base font-bold tracking-tight text-foreground md:text-2xl">
-                {freeText ? `Results for “${resultTitle}”` : libraryTitle === "Mix" ? "Mix tracks" : libraryTitle}
+                {freeText ? `Results for “${resultTitle}”` : libraryTitle}
               </h2>
-              {(libraryTitle === "Mix" || area || regional.locating) && <button
-                type="button" aria-pressed={!!area} aria-busy={regional.locating}
-                title={area ? "Turn off regional tracks" : regional.locating ? "Cancel location lookup" : "Show tracks for my region"}
+              {(worldwideMix || area || regional.locating) && <button
+                type="button" aria-busy={regional.locating}
+                title={area ? "Switch to the worldwide mix" : regional.locating ? "Cancel location lookup" : "Use my location to show regional tracks"}
                 onClick={toggleRegionalFeed}
                 className={cn("region-toggle inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
                   area ? "border-transparent bg-success text-success-foreground hover:bg-success-hover focus-visible:outline-success"
                     : "border-neutral-300 bg-neutral-100 text-neutral-700 hover:bg-neutral-200 focus-visible:outline-neutral-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700")}>
                 {regional.locating ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
-                  : area ? <MapPinCheck aria-hidden className="size-4" /> : <MapPin aria-hidden className="size-4" />}
-                {regional.locating ? "Locating…" : "Region based"}
+                  : area ? <Earth aria-hidden className="size-4" /> : <MapPin aria-hidden className="size-4" />}
+                {regional.locating ? "Cancel lookup" : area ? "Worldwide mix" : "Region based"}
               </button>}
             </div>
             <div role="group" aria-label="Track controls"
@@ -982,7 +1028,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
 
           <div className="feed-body min-w-0">
             <p role="status" className={regional.notice ? "mt-2 text-sm text-muted" : "sr-only"}>
-              {regional.notice || (regional.locating ? "Finding your region…" : area ? "Showing tracks for " + area.name : "")}
+              {regional.notice || (regional.locating ? "Finding your region…" : area ? "Showing tracks for " + area.name : worldwideMix ? "Showing the worldwide mix" : "")}
             </p>
             <div id="home-filters" hidden={!filtersOpen} className="home-filters mt-3 space-y-4 rounded-2xl border border-separator bg-surface p-4">
               <fieldset>
@@ -1034,7 +1080,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
                         : matchedLink?.query === freeText && !error ? "Recording identified" : "Nothing matched that search"
                     }
                     description={
-                      area ? "Turn off Region based to return to Mix tracks." : activeVibes.length
+                      area ? "Choose Worldwide mix to hear songs from around the world." : activeVibes.length
                         ? "Try another language or vibe, or clear the filters."
                         : matchedLink?.query === freeText && !error ? "Zyrava couldn’t find this recording in its catalogue."
                         : "Try a shorter phrase, an artist name, or one of the regions above."
@@ -1064,7 +1110,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
         </div>
       </div>
 
-      {freeText && <PlaylistStrip query={freeText} onOpen={() => openTab("playlists")} />}
+      {freeText && <PlaylistStrip query={freeText} playlists={previewQuery === freeText ? playlists : null}
+        onPickPlaylist={openPreviewPlaylist} onShowPlaylists={() => openTab("playlists")} />}
       {freeText && quickAccess}
 
       {/* Label line — the quiet footer, Zomato style. Large but faint, so it
@@ -1083,12 +1130,21 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       ) : homeTab === "playlists" ? (
         <motion.div
           key="playlists"
+          ref={node => {
+            if (!node || !showCatalogue.current) return;
+            const heading = node.querySelector<HTMLElement>("#catalogue-playlists");
+            heading?.focus({ preventScroll: true });
+            heading?.closest("section")?.scrollIntoView({ block: "start" });
+            showCatalogue.current = false;
+          }}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.18, ease: "easeOut" }}
         >
-          <PlaylistsView query={playlistQuery} />
+          <PlaylistsView query={searchQuery} area={area} locating={regional.locating}
+            languages={activeRegions.map(region => region.label).filter(label => label !== "Mix")}
+            vibes={activeVibes.map(vibe => vibe.label)} />
         </motion.div>
       ) : homeTab === "podcasts" || homeTab === "artists" || homeTab === "radio" ? (
         <DiscoveryView key={homeTab} section={homeTab} view={view} />
@@ -1125,6 +1181,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       ) : null}
       </AnimatePresence>
 
+      {previewPlaylist && <PlaylistDetails catalogue={previewPlaylist} onClose={() => setPreviewPlaylist(null)} />}
       <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
     </main>
   );

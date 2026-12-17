@@ -142,7 +142,7 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (!isGuest || PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/song/")) return;
+    if (!isGuest || PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/song/") || pathname.startsWith("/playlist/")) return;
     try {
       if (window.sessionStorage.getItem(LOGIN_MARK) === "1") return;
     } catch {

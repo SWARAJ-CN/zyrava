@@ -1,25 +1,27 @@
+"use client";
+
 import Image from "next/image";
 import { useState } from "react";
-import type { Song } from "@/lib/saavn";
+import { ListMusic } from "lucide-react";
+import type { PlaylistSummary, Song } from "@/lib/saavn";
 import { cn } from "@/lib/cn";
-
-export const cataloguePlaylistCover = "/playlist-turntable.webp";
-
-export function PlaylistCoverCaption({ title }: { title: string }) {
-  return (
-    <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/95 via-black/80 via-60% to-transparent px-2.5 pb-2.5 pt-7 text-start text-white">
-      <span className="line-clamp-2 wrap-anywhere text-sm font-bold leading-tight">{title}</span>
-    </span>
-  );
-}
 
 export function playlistImages(songs: Song[]) {
   const covers = new Set<string>();
   for (const song of songs) {
-    if (song.image) covers.add(song.image);
+    const cover = song.imageLarge || song.image;
+    if (cover) covers.add(cover);
     if (covers.size === 4) break;
   }
   return [...covers];
+}
+
+function Artwork({ src, backup, sizes }: { src: string; backup?: string; sizes: string }) {
+  const [image, setImage] = useState(src);
+  return image ? (
+    <Image src={image} alt="" fill sizes={sizes} className="object-cover"
+      onError={() => setImage(image === src && backup !== src ? backup || "" : "")} />
+  ) : <ListMusic className="size-1/3 text-muted" />;
 }
 
 export function PlaylistCover({ images, sizes, className, fallbackImage }: {
@@ -28,16 +30,20 @@ export function PlaylistCover({ images, sizes, className, fallbackImage }: {
   className?: string;
   fallbackImage?: string;
 }) {
-  const [failedImage, setFailedImage] = useState("");
   const collage = images.length >= 4;
   return <span aria-hidden="true" className={cn("relative isolate grid shrink-0 overflow-hidden bg-surface-secondary", collage && "grid-cols-2 grid-rows-2", className)}>
-    {images.length ? images.slice(0, collage ? 4 : 1).map(src => (
-      <span key={src} className="relative min-h-0 min-w-0 overflow-hidden">
-        <Image src={fallbackImage && failedImage === src ? fallbackImage : src} alt="" fill sizes={sizes} className="object-cover"
-          onError={fallbackImage && src !== fallbackImage && failedImage !== src ? () => setFailedImage(src) : undefined} />
+    {(images.length ? images.slice(0, collage ? 4 : 1) : [""]).map(src => (
+      <span key={src} className="relative grid min-h-0 min-w-0 place-items-center overflow-hidden">
+        <Artwork src={src} backup={fallbackImage} sizes={sizes} />
       </span>
-    )) : <span className="playlist-record grid size-full place-items-center">
-      <span className="grid aspect-square w-1/4 place-items-center rounded-full bg-brand"><span className="size-1/5 rounded-full bg-black" /></span>
-    </span>}
+    ))}
   </span>;
+}
+
+export function PlaylistMeta({ playlist }: { playlist: PlaylistSummary }) {
+  const { songCount, language } = playlist;
+  return <>
+    {songCount ? `${songCount} ${songCount === 1 ? "track" : "tracks"}` : "Playlist"}
+    {language && <> · <span className="capitalize">{language}</span></>}
+  </>;
 }

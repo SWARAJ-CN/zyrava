@@ -723,3 +723,135 @@ test('chat warnings use public reasons and never render raw provider diagnostics
   });
   await assert.rejects(apiFetch('/api/auth/login'), error => !(error instanceof ChatSafetyError));
 });
+
+test('playlist recommendations and Explore share regional languages, country names and a worldwide fallback', () => {
+  const { regionalPlaylistQueries } = loader()('lib/regional-catalogues.ts');
+  assert.deepEqual(regionalPlaylistQueries({ country: 'IN', state: 'IN-KL', name: 'Kerala' }), ['Malayalam']);
+  assert.deepEqual(regionalPlaylistQueries({ country: 'IN', state: 'IN-TG', name: 'Telangana' }), ['Telugu', 'Urdu']);
+  assert.deepEqual(regionalPlaylistQueries({ country: 'BR', name: 'Brazil' }), ['Brazil']);
+  assert.deepEqual(regionalPlaylistQueries(null), []);
+});
+
+test('playlist pages reach the final result with high-resolution artwork and the original cover as backup', async () => {
+  const calls = [];
+  const thumbnail = 'https://c.saavncdn.com/editorial/list_150x150.jpg?v=4';
+  const { GET } = loader({ fetch: async url => {
+    calls.push(url.searchParams);
+    return Response.json({ total: 49, results: [
+      { id: 'last', title: 'Rock &amp;amp; Roll', image: thumbnail, more_info: { song_count: '17', language: 'english' } },
+    ] });
+  } })('app/api/music/playlists/route.ts');
+  const get = params => GET(new Request('https://app.example/api/music/playlists?' + params));
+  const last = await (await get('q=rock&page=3&limit=24')).json();
+  assert.equal(calls[0].get('q'), 'rock');
+  assert.equal(calls[0].get('p'), '3');
+  assert.equal(calls[0].get('n'), '24');
+  assert.equal(last.total, 49);
+  assert.equal(last.hasMore, false);
+  assert.deepEqual(last.playlists[0], {
+    id: 'last', title: 'Rock & Roll', image: thumbnail.replace('150x150', '500x500'), imageFallback: thumbnail,
+    language: 'english', pageUrl: '', songCount: 17,
+  });
+  assert.equal((await (await get('q=rock&limit=6&page=2')).json()).hasMore, true);
+  assert.equal(calls[1].get('n'), '6');
+  for (const invalid of ['q=rock&page=0', 'q=rock&page=1.5', 'q=rock&limit=10000', 'q=']) {
+    assert.equal((await get(invalid)).status, 400);
+  }
+  assert.equal(calls.length, 2);
+});
+
+test('featured playlists use the multilingual feed and its last-page flag without guessing a total', async () => {
+  const calls = [];
+  const { GET } = loader({ fetch: async (url, options) => {
+    calls.push([url.searchParams, options.headers.Cookie]);
+    return Response.json({ data: [{ id: 'p1', title: 'Featured', subtitle: '12 Followers' }],
+      last_page: url.searchParams.get('p') === '2' });
+  } })('app/api/music/playlists/route.ts');
+  for (const page of [1, 2]) {
+    const response = await GET(new Request('https://app.example/api/music/playlists?mode=featured&page=' + page));
+    const result = await response.json();
+    assert.equal(result.hasMore, page === 1);
+    assert.equal(result.total, undefined);
+    assert.equal(result.playlists[0].songCount, 0);
+  }
+  assert.equal(calls[0][0].get('__call'), 'content.getFeaturedPlaylists');
+  assert.match(calls[0][1], /malayalam/);
+  assert.match(calls[0][1], /english/);
+});
+
+test('playlist mirrors receive the page and the highest available image tier wins regardless of order', async () => {
+  const calls = [];
+  const api = loader({ bases: 'https://mirror.example', fetch: async url => {
+    calls.push(new URL(url));
+    return Response.json({ success: true, data: { total: '75', results: [
+      { id: 77, name: 'Jazz', image: [
+        { quality: '1000x1000', url: 'https://cdn.example/full.jpg' },
+        { quality: '150x150', link: 'https://cdn.example/small.jpg' },
+        { quality: '500x500', url: 'https://cdn.example/medium.jpg' },
+      ] },
+    ] } });
+  } })('lib/saavn.ts');
+  const result = await api.searchPlaylists('Jazz', 24, 2);
+  assert.equal(calls[0].searchParams.get('page'), '2');
+  assert.equal(result.hasMore, true);
+  assert.equal(result.total, 75);
+  assert.equal(result.playlists[0].id, '77');
+  assert.equal(result.playlists[0].image, 'https://cdn.example/full.jpg');
+  assert.equal(result.playlists[0].imageFallback, 'https://cdn.example/medium.jpg');
+});
+
+test('playlist detail retrieves missing IDs in batches and restores playlist order', async () => {
+  const ids = Array.from({ length: 104 }, (_, i) => 'track' + i);
+  const rows = (await directPayload(ids.map(id => song(id, id))).json()).results;
+  const lookups = [];
+  const api = loader({ fetch: async url => {
+    if (url.searchParams.get('__call') === 'playlist.getDetails') {
+      return Response.json({ title: 'Long playlist', list: rows.slice(0, 50), list_count: '50',
+        more_info: { contents: ids.join(',') } });
+    }
+    const requested = url.searchParams.get('pids').split(',');
+    lookups.push(requested.length);
+    return Response.json({ songs: rows.filter(row => requested.includes(row.id)).reverse() });
+  } })('lib/saavn.ts');
+  const details = await api.getPlaylistDetail('long');
+  assert.deepEqual(lookups, [50, 4]);
+  assert.equal(details.songCount, ids.length);
+  assert.deepEqual(details.songs.map(track => track.id), ids);
+});
+
+test('a playlist mirror repeating pages stops without duplicating songs', async () => {
+  const pages = [];
+  const api = loader({ bases: 'https://mirror.example', fetch: async url => {
+    const page = new URL(url).searchParams.get('page');
+    pages.push(page);
+    const tracks = page === '1' ? [song('one'), song('two')] : [song('three')];
+    return Response.json({ data: { id: 'playlist', name: 'Test', songCount: 4, songs: tracks.map(raw) } });
+  } })('lib/saavn.ts');
+  const details = await api.getPlaylistDetail('playlist');
+  assert.deepEqual(pages, ['1', '2', '3']);
+  assert.deepEqual(details.songs.map(track => track.id), ['one', 'two', 'three']);
+});
+
+test('Quick access uses positive listening history without repeating the selected catalogue', () => {
+  const { personalPlaylistQuery } = loader()('lib/playlist-recommendations.ts');
+  const profile = {
+    topArtists: [{ name: 'Arijit Singh', score: 9 }], language: 'malayalam',
+    seeds: [{ song: { artist: 'A. R. Rahman, Shreya Ghoshal' } }], vibe: { label: 'Romantic' },
+  };
+  assert.equal(personalPlaylistQuery(profile, 'Malayalam'), 'Arijit Singh');
+  assert.equal(personalPlaylistQuery({ ...profile, topArtists: [{ name: 'Skipped', score: -1 }] }, ''), 'A. R. Rahman');
+  const languageOnly = { ...profile, seeds: [], topArtists: [] };
+  assert.equal(personalPlaylistQuery(languageOnly, ''), 'malayalam');
+  assert.equal(personalPlaylistQuery(languageOnly, 'Malayalam'), 'Romantic');
+  assert.equal(personalPlaylistQuery({ ...languageOnly, vibe: null }, 'Malayalam'), null);
+  assert.equal(personalPlaylistQuery(null, ''), null);
+});
+
+test('Quick access alternates distinct playlists and fills up to six from either source', () => {
+  const { mixPlaylistPicks } = loader()('lib/playlist-recommendations.ts');
+  const rows = (...ids) => ids.map(id => ({ id }));
+  assert.deepEqual(mixPlaylistPicks(rows(1, 2, 3, 4), rows(5, 2, 6, 7)), rows(1, 5, 2, 3, 6, 4));
+  assert.deepEqual(mixPlaylistPicks([], rows(5, 5, 6)), rows(5, 6));
+  assert.deepEqual(mixPlaylistPicks(rows(1, 2), []), rows(1, 2));
+  assert.deepEqual(mixPlaylistPicks([], []), []);
+});

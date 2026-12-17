@@ -1,7 +1,8 @@
 "use client";
 
 import { apiFetch } from "@/lib/api";
-import type { Song } from "@/lib/saavn";
+import type { PlaylistDetail, PlaylistSummary, Song } from "@/lib/saavn";
+import { UserFacingError } from "@/lib/user-error";
 
 /**
  * The account server's library endpoints. Every call is scoped to the signed-in
@@ -51,8 +52,8 @@ export function dropLike(songId: string): Promise<void> {
   return apiFetch<void>("/api/library/unlike", { method: "POST", body: { songId } });
 }
 
-export function createServerPlaylist(key: string, name: string): Promise<unknown> {
-  return apiFetch("/api/library/playlist", { method: "POST", body: { key, name } });
+export function createServerPlaylist(key: string, name: string, signal?: AbortSignal): Promise<unknown> {
+  return apiFetch("/api/library/playlist", { method: "POST", body: { key, name }, signal });
 }
 
 export function deleteServerPlaylist(key: string): Promise<void> {
@@ -60,10 +61,56 @@ export function deleteServerPlaylist(key: string): Promise<void> {
 }
 
 /** Appends tracks in the order given, skipping the ones already in the list. */
-export async function savePlaylistSongs(key: string, songs: Song[]): Promise<void> {
+export async function savePlaylistSongs(key: string, songs: Song[], signal?: AbortSignal): Promise<void> {
   for (const group of chunks(songs)) {
-    await apiFetch("/api/library/playlist/songs", { method: "POST", body: { key, songs: group } });
+    await apiFetch("/api/library/playlist/songs", { method: "POST", body: { key, songs: group }, signal });
   }
+}
+
+export async function loadPlaylistDetail(id: string, signal: AbortSignal): Promise<PlaylistDetail> {
+  const response = await fetch("/api/music/playlists/" + encodeURIComponent(id), { cache: "no-store", signal });
+  const detail = response.ok ? (await response.json()).playlist : null;
+  if (!detail || detail.id !== id || !Array.isArray(detail.songs)) {
+    throw new UserFacingError("Couldn’t load this playlist. Try again.");
+  }
+  return detail;
+}
+
+// The source ID survives account sync. Each import owns a fresh key, so a
+// failed batch can only roll back the copy created by that particular save.
+export function catalogueSource(key: string) {
+  return /^saved-[\w-]{8}-([\w-]+)$/.exec(key)?.[1];
+}
+
+export async function saveCatalogueCopy(
+  source: PlaylistSummary | PlaylistDetail, names: string[], signal: AbortSignal,
+) {
+  if (!/^[\w-]{1,49}$/.test(source.id)) throw new UserFacingError("This playlist can’t be saved.");
+  const detail = "songs" in source ? source : await loadPlaylistDetail(source.id, signal);
+  const songs = [...new Map(detail.songs.map(song => [song.id, song])).values()];
+  if (!songs.length) throw new UserFacingError("This playlist has no available tracks to save.");
+  if (songs.length > 500) throw new UserFacingError("Your library supports up to 500 tracks per playlist.");
+
+  const title = source.title.trim();
+  const taken = new Set(names.map(name => name.toLowerCase()));
+  let name = title.slice(0, 40).trimEnd();
+  for (let n = 2; taken.has(name.toLowerCase()); n++) {
+    const suffix = ` (${n})`;
+    name = title.slice(0, 40 - suffix.length).trimEnd() + suffix;
+  }
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(4)), n => n.toString(16).padStart(2, "0")).join("");
+  const id = `saved-${nonce}-${source.id}`;
+  await createServerPlaylist(id, name, signal);
+  try {
+    await savePlaylistSongs(id, songs, signal);
+  } catch (error) {
+    if (!signal.aborted) {
+      try { await deleteServerPlaylist(id); }
+      catch { throw new UserFacingError("Some tracks may be missing. Check the copy in Your playlists."); }
+    }
+    throw error;
+  }
+  return { playlist: { id, name, songs, createdAt: Date.now() }, total: detail.songCount };
 }
 
 export function dropPlaylistSong(key: string, songId: string): Promise<unknown> {
