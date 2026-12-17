@@ -9,8 +9,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@heroui/dropdown": "2.3.32",
     "@heroui/react": "^3.2.6",
     "@heroui/styles": "^3.2.6",
+    "@indic-transliteration/sanscript": "2.0.0",
     "@internationalized/date": "^3.12.4",
     "@lottiefiles/dotlottie-react": "^0.21.1",
     "@lottiefiles/dotlottie-web": "^0.82.1",

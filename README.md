@@ -38,3 +38,16 @@ should show `bom1` as the function region rather than `iad1`. This check is
 necessary because local tests cannot verify a deployed function's catalogue.
 
 Run search regressions with `node --test tests/search-regressions.test.mjs`.
+
+### YouTube link search
+
+Set `NEXT_PUBLIC_API_URL` to the account server with YouTube recognition installed.
+The default is `http://localhost:5000`. The link handler sends only the canonical
+video ID to `POST /api/music/recognize/youtube`. The server selects music using
+YAMNet and checks audio fingerprints. An optional server-side `AUDD_API_TOKEN`
+enables a second audio provider when no recording is identified.
+
+The link handler checks artist credits, title, version and album information
+against playable catalogue tracks. It returns one song or explains why it
+couldn't verify a recording. On request, `mode: "title"` suggests editable
+search text from upload metadata. This suggestion never counts as an audio match.

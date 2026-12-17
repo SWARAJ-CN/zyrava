@@ -474,7 +474,7 @@ test('shared links keep recording credits and musical variants', async () => {
     ['instagram', 'instagram.com/reels/Example123/?igsh=tracking', 'Deva Deva (Reprise) by Arijit Singh'],
     ['spotify', 'https://spotify.link/short', 'Halo by Beyoncé'],
   ]) {
-    const reply = await route.POST(new Request('https://app.test/', { method: 'POST', body: JSON.stringify({ source, url }) }));
+    const reply = await route.POST(new Request('https://app.test/', { method: 'POST', body: JSON.stringify({ source, url, mode: 'title' }) }));
     assert.equal(reply.status, 200);
     assert.equal((await reply.json()).query, query);
   }
@@ -503,7 +503,7 @@ test('a temporary provider error retries metadata lookup for the same link', asy
     : Response.json({ title: 'Time', author_name: 'Pink Floyd - Topic' })
   })('app/api/music/link-search/route.ts');
   const reply = await route.POST(new Request('https://app.test/', { method: 'POST',
-    body: JSON.stringify({ source: 'youtube', url: 'https://music.youtube.com/watch?v=abcdefghijk' }) }));
+    body: JSON.stringify({ source: 'youtube', mode: 'title', url: 'https://music.youtube.com/watch?v=abcdefghijk' }) }));
   assert.equal((await reply.json()).query, 'Time by Pink Floyd');
   assert.equal(attempts, 2);
 });
@@ -533,7 +533,7 @@ test('YouTube recovers from a non-JSON embed response using its canonical video 
     return Response.json({ title: 'Time', author_name: 'Pink Floyd - Topic' });
   } })('app/api/music/link-search/route.ts');
   const response = await POST(new Request('https://app.test/', { method: 'POST',
-    body: JSON.stringify({ source: 'youtube', url: 'https://youtu.be/abcdefghijk/?si=123' }) }));
+    body: JSON.stringify({ source: 'youtube', mode: 'title', url: 'https://youtu.be/abcdefghijk/?si=123' }) }));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).query, 'Time by Pink Floyd');
 });
@@ -561,7 +561,7 @@ test('cold Spotify lookups use an independent listing only when it identifies th
   }
 });
 
-test('YouTube displays the song name and uses artist credits only for catalogue matching', async () => {
+test('manual YouTube title suggestions separate the title from artist credits', async () => {
   const cases = [
     ['Illuminati 4K Video Song | Aavesham | Cast', 'Music Label', 'Illuminati'],
     ['4K Video Song | ആവേശം', 'Music Label', 'ആവേശം'],
@@ -576,7 +576,7 @@ test('YouTube displays the song name and uses artist credits only for catalogue 
   for (const [title, author_name, displayTitle, artist] of cases) {
     const { POST } = loader({ fetch: async () => Response.json({ title, author_name }) })('app/api/music/link-search/route.ts');
     const request = () => new Request('https://app.test/', { method: 'POST',
-      body: JSON.stringify({ source: 'youtube', url: 'https://youtu.be/abcdefghijk' }) });
+      body: JSON.stringify({ source: 'youtube', mode: 'title', url: 'https://youtu.be/abcdefghijk' }) });
     const response = await POST(request());
     if (!displayTitle) { assert.equal(response.status, 422); continue; }
     const data = await response.json();
@@ -1260,4 +1260,606 @@ test('Spotify row actions find the liked catalogue recording without mistaking a
     tracks: [spotifyEntry, { ...spotifyEntry, uri: '' }, { ...spotifyEntry, title: original.title + ' (Karaoke)' }] });
   const matches = spotifyLibraryMatches(songs, [remix, { ...original, artist: 'Other' }, original]);
   assert.deepEqual([...matches.entries()], [[songs[0].id, original]]);
+});
+
+test('image search groups wrapped tracks, artist credits and times without mixing adjacent versions', () => {
+  const { imageHints } = loader()('lib/media-recognition.ts');
+  const hints = imageHints([
+    [0, 5, 20, 'My Playlist'], [0, 42, 24, 'Shape of You'], [300, 43, 20, '3:53'], [0, 70, 18, 'Ed Sheeran'],
+    [0, 112, 20, 'Uduraajamukhi -'], [0, 135, 20, 'Version, 02'], [0, 158, 17, 'Ouseppachan, ... 4:32'],
+    [0, 197, 20, 'Tum Hi Ho'], [0, 221, 17, 'Arijit Singh'], [300, 198, 19, '4:22'],
+    [0, 270, 20, 'user@example.com'], [0, 300, 20, 'https://example.com/secret'],
+  ]);
+  assert.deepEqual(hints, [
+    { title: 'Shape of You', artist: 'Ed Sheeran', duration: 233 },
+    { title: 'Uduraajamukhi - Version, 02', artist: 'Ouseppachan,', duration: 272 },
+    { title: 'Tum Hi Ho', artist: 'Arijit Singh', duration: 262 },
+  ]);
+  assert.deepEqual(imageHints([[20, 40, 20, '1. First - Singer'], [20, 65, 20, '2. Second - Singer']])
+    .map(h => h.title), ['First', 'Second']);
+});
+
+test('recognition rejects wrong artists, variants, ambiguous runtimes and different vowel signs', () => {
+  const { verifiedRecording } = loader()('lib/media-recognition.ts');
+  const input = { title: original.title, artist: original.artist };
+  const cover = { ...original, artist: 'Another singer' };
+  assert.equal(verifiedRecording(input, [cover, remix, instrumental]), null);
+  assert.equal(verifiedRecording({ title: original.title }, [original, cover]), null);
+  assert.equal(verifiedRecording(input, [original, { ...original, duration: 360 }]), null);
+  assert.equal(verifiedRecording({ ...input, duration: 291 }, [original, { ...original, duration: 360 }]), original);
+  assert.equal(verifiedRecording({ title: 'मेरा', artist: 'गायक' }, [song('1', 'मरी', 'गायक')]), null);
+  const hindi = song('1', 'मेरा', 'गायक');
+  assert.equal(verifiedRecording({ title: 'मेरा', artist: 'गायक' }, [hindi]), hindi);
+  const track = song('2', 'Pampa Ganapathy', 'Vidyasagar, M.G. Sreekumar', 'Pattalam');
+  const credit = { title: 'Pambaganapathi', artist: 'Vidyasagar, M. G. Sreekumar', album: 'Pattalam' };
+  assert.equal(verifiedRecording(credit, [track]), track);
+  assert.equal(verifiedRecording({ ...credit, artist: 'Vidyasagar' }, [track]), null);
+  assert.equal(verifiedRecording({ ...credit, album: 'Different Film' }, [track]), null);
+});
+
+test('catalogue spellings require a matching language, recording and lead artist', () => {
+  const { verifiedRecording } = loader()('lib/media-recognition.ts');
+  const hint = { title: 'तुम ही हो', artist: 'अरिजीत सिंह' };
+  const track = { ...song('1', 'Tum Hi Ho', 'Mithoon, Arijit Singh'), language: 'hindi' };
+  const others = [
+    { ...track, artist: 'Another Singer' }, { ...track, language: 'tamil' },
+    { ...track, title: 'Tum Hi Ho (Remix)' }, { ...track, title: 'Tum Hi Hoon' },
+  ];
+  assert.equal(verifiedRecording(hint, others), null);
+  assert.equal(verifiedRecording(hint, [...others, track]), track);
+  assert.equal(verifiedRecording({ title: hint.title }, [track]), null);
+  assert.equal(verifiedRecording({ ...hint, duration: 240 }, [track]), null);
+  assert.equal(verifiedRecording(hint, [track, { ...track, duration: 240 }]), null);
+  const tamil = { ...song('2', 'Munbe Vaa', 'Naresh Iyer, Shreya Ghoshal'), language: 'tamil' };
+  assert.equal(verifiedRecording({ title: 'முன்பே வா', artist: 'ஸ்ரேயா கோஷல்' }, [tamil]), tamil);
+});
+
+test('JPEG search defaults to automatic detection and can find Latin catalogue credits in screenshot order', async () => {
+  const first = { ...song('1', 'Malare', 'Vijay Yesudas'), language: 'malayalam' };
+  const second = { ...song('2', 'Aaraadhike', 'Sooraj Santhosh'), language: 'malayalam' };
+  const requests = [];
+  const { POST } = loader({
+    fetch: async url => {
+      requests.push(new URL(url).searchParams.get('lang'));
+      return Response.json({ lines: [
+        [43, 52, 23, 'മലരേ'], [43, 97, 34, 'വിജയ്\u200c യേശുദാസ്\u200c'],
+        [43, 222, 41, 'ആരാധികേ'], [43, 279, 35, 'സൂരജ് സന്തോഷ്'],
+      ] });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async query => ({
+      songs: query.startsWith('മലരേ') ? [{ ...first, language: 'tamil' }, first] :
+        query.startsWith('aaraadhike') ? [second] : [],
+    }) } },
+  })('app/api/music/identify/route.ts');
+  const send = suffix => POST(new Request('https://example.org/api/music/identify?mode=image' + suffix,
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'sample' }));
+  assert.deepEqual(await (await send('')).json(), { songs: [first, second], partial: false });
+  assert.equal((await send('&lang=mal')).status, 200);
+  assert.deepEqual(requests, ['', 'mal']);
+});
+
+test('cover grids use both title and matching artwork, excluding ambiguous versions and unreadable tiles', async () => {
+  const title = 'Uyire';
+  const artwork = id => 'https://c.saavncdn.com/' + id + '-150x150.jpg';
+  const different = { ...song('a', title, 'Sid Sriram', 'Gauthamante Radham'), image: artwork('a') };
+  const recording = { ...song('b', title, 'Narayani Gopan, Mithun Jayaraj', 'Minnal Murali'), image: artwork('b') };
+  const excluded = { ...song('c', 'Uyire (Remix)'), image: artwork('c') };
+  const unsafe = { ...song('d', title), image: 'http://localhost/other' };
+  const requests = [];
+  let scores = [[0, 53]];
+  const { POST } = loader({
+    fetch: async (url, options) => {
+      requests.push(url);
+      if (url.endsWith('/image?lang=')) return Response.json({ lines: [], covers: [
+        { titles: [] }, { titles: [title], thumb: 'sample' },
+      ] });
+      if (url.endsWith('/artwork')) {
+        assert.deepEqual(JSON.parse(options.body), [['sample', 'YQ==', 'Yg==']]);
+        return Response.json(scores);
+      }
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.body, undefined);
+      return new Response(url === artwork('a') ? 'a' : 'b', { headers: { 'Content-Type': 'image/jpeg' } });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async q => {
+      assert.equal(q, title);
+      return { songs: [different, recording, excluded, unsafe] };
+    } } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'collage' }));
+  assert.deepEqual(await (await send()).json(), { songs: [recording], partial: true, coverCount: 2 });
+  assert.deepEqual(requests.slice(1, 3), [artwork('a'), artwork('b')]);
+  assert.equal(requests.length, 4);
+  for (scores of [[[30, 30]], [[10, 0]]]) {
+    assert.deepEqual((await (await send()).json()).songs, []);
+  }
+});
+
+test('a stacked poster title takes priority over the second word being interpreted as an artist', async () => {
+  const right = song('right', "Malayali Manka (From 'Saina Music Indie')", 'Zukaboi');
+  const sameTitle = song('wrong', 'Malayali Manka', 'Thudwiser, AYARKAY');
+  const queries = [];
+  const { POST } = loader({
+    fetch: async () => Response.json({
+      lines: [[342,44,109,'MALAYALI'],[360,131,117,'MANKA'],[834,940,32,'ZUKABOI']],
+      covers: [{ titles: ['MALAYALI MANKA','MALAYALT MANKA'], credits: ['ZUKABOI'], thumb: 'sample',
+        poster: { titles: ['MALAYALI MANKA','MANKA','MALAYALI'] } }],
+    }),
+    mocks: { '@/lib/saavn': { searchSongs: async query => {
+      queries.push(query);
+      return { songs: query === 'MALAYALI MANKA' ? [sameTitle, right] : [song('bad', 'Malayali','Manka')] };
+    } } },
+  })('app/api/music/identify/route.ts');
+  const response = await POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method:'POST', headers:{'Content-Type':'image/jpeg'}, body:'poster' }));
+  assert.deepEqual((await response.json()).songs, [right]);
+  assert.deepEqual(queries, ['MALAYALI MANKA']);
+});
+
+test('a decorative letter can be recovered via the artist only with corroborating single artwork', async () => {
+  const track = { ...song('recording','Summer Rain','Alex Jones','Summer Rain'), image:'https://c.saavncdn.com/cover.jpg' };
+  const wrong = { ...track, id:'other', title:'Summer Train', album:'Other Album' };
+  const queries = [];
+  let score = 0;
+  const { POST } = loader({
+    fetch: async (url, options) => {
+      if (url.endsWith('/image?lang=')) return Response.json({lines:[], covers:[
+        { titles:['SUMMER RALN'], credits:['ALEX JONES'], thumb:'uploaded' },
+      ]});
+      if (url.endsWith('/artwork')) {
+        assert.deepEqual(JSON.parse(options.body), [['uploaded', 'YXJ0']]);
+        return Response.json([[score]]);
+      }
+      return new Response('art', {headers:{'Content-Type':'image/jpeg'}});
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async query => {
+      queries.push(query);
+      return { songs: query === 'ALEX JONES' ? [wrong,track] : [] };
+    } } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method:'POST', headers:{'Content-Type':'image/jpeg'}, body:'poster' }));
+  assert.deepEqual((await (await send()).json()).songs, []);
+  assert.deepEqual(queries, ['SUMMER RALN','ALEX JONES']);
+  score = 67;
+  assert.deepEqual((await (await send()).json()).songs, [track]);
+});
+
+test('ambiguous poster readings share one artwork comparison and preserve version checks', async () => {
+  const tracks = ['One','Two'].map((name, index) => ({
+    ...song(String(index),'Summer Rain',name,'Summer Rain'), image:'https://c.saavncdn.com/' + name + '.jpg',
+  }));
+  let scores = [[80, 80]];
+  const { POST } = loader({
+    fetch: async (url, options) => {
+      if (url.endsWith('/image?lang=')) return Response.json({lines:[
+        [10, 10, 70, 'SUMMER'], [10, 72, 70, 'RAIN'], [10,327,17,'PUBLISHER'],
+      ], covers:[
+        { titles:['SUMMER RALN','SUMMER RAIN'], credits:[], thumb:'uploaded' },
+      ]});
+      if (url.endsWith('/artwork')) {
+        assert.equal(JSON.parse(options.body)[0].length,3);
+        return Response.json(scores);
+      }
+      return new Response('art', {headers:{'Content-Type':'image/jpeg'}});
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async query => ({ songs:[
+      ...(query === 'SUMMER by RAIN' ? [song('bad', 'Summer', 'Rain')] : []),
+      ...tracks, { ...tracks[0], id:'mix', title:'Summer Rain (Remix)', album:'Summer Rain (Remix)' },
+    ] }) } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method:'POST', headers:{'Content-Type':'image/jpeg'}, body:'poster' }));
+  assert.deepEqual((await (await send()).json()).songs, []);
+  scores = [[2, 96]];
+  assert.deepEqual((await (await send()).json()).songs, [tracks[1]]);
+});
+
+test('video thumbnails use the complete title and printed artists before comparing artwork', async () => {
+  const first = song('first', 'Gira Gira', 'Vasuki Vaibhav');
+  const other = song('other', 'Gira Gira', 'Ado');
+  const second = song('second', 'Jazbaati Hai Dil (From "Do Aur Do Pyaar")', 'Kunaal Vermaa, Armaan Malik, Ananya Birla');
+  const album = song('album', 'Jazbaati Hai Dil', 'Armaan Malik, Ananya Birla', 'Do Aur Do Pyaar');
+  const remix = song('remix', 'Jazbaati Hai Dil - Afro Mix', album.artist);
+  const queries = [];
+  let card;
+  const { POST } = loader({
+    fetch: async url => {
+      assert.ok(url.endsWith('/image?lang='));
+      return Response.json({ lines: [], covers: [card] });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async query => {
+      queries.push(query);
+      return { songs: query === 'GIRA GIRA' ? [other, first] : [remix, second, album] };
+    } } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'thumbnail' }));
+  card = { titles: ['GIRA GIRA'], credits: ['VASUKIVAIBHAV'], thumb: 'image' };
+  assert.deepEqual((await (await send()).json()).songs, [first]);
+  card = { titles: ['JAZBAATI HAI DIL'], credits: ['GNGERS ARMAAN MALIK ANANYA BIRLA', 'LYRIOSTKUNAALVERMAA'], thumb: 'image' };
+  assert.deepEqual((await (await send()).json()).songs, [second]);
+  assert.deepEqual(queries, ['GIRA GIRA', 'JAZBAATI HAI DIL']);
+});
+
+test('unreadable or ambiguous video credits still require a clear artwork match', async () => {
+  const tracks = ['Artist One', 'Artist Two'].map((artist, i) => ({
+    ...song(String(i), 'Same Title', artist), image: 'https://c.saavncdn.com/' + i + '.jpg',
+  }));
+  let credits = ['ARTIST ONE AND ARTIST TWO'];
+  let scores = [[26, 26]];
+  const { POST } = loader({
+    fetch: async url => {
+      if (url.endsWith('/image?lang=')) return Response.json({ lines: [], covers: [
+        { titles: ['SAME TITLE'], credits, thumb: 'video' },
+      ] });
+      if (url.endsWith('/artwork')) return Response.json(scores);
+      return new Response('public artwork', { headers: { 'Content-Type': 'image/jpeg' } });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async () => ({ songs: tracks }) } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'thumbnail' }));
+  assert.deepEqual((await (await send()).json()).songs, []);
+  credits = ['SMUDGED TEXT'];
+  scores = [[0, 48]];
+  assert.deepEqual((await (await send()).json()).songs, [tracks[1]]);
+});
+
+test('poster titles match the native script, film version and language', () => {
+  const { posterQuery, filmTitle } = loader()('lib/media-recognition.ts');
+  assert.equal(filmTitle('2018'), '2018');
+  assert.equal(filmTitle('Interstellar  [Expanded Edition]'), 'Interstellar');
+  assert.equal(filmTitle('Ghost'), 'Ghost');
+  assert.equal(filmTitle('Leo (Tamil) (Original Motion Picture Soundtrack)'), 'Leo');
+  assert.equal(posterQuery('തീവണ്ടി', '').query, 'theevandi');
+  for (const title of ['മിന്നൽ മുരളി', 'മിന്നല്\u200d മുരളി']) {
+    const query = posterQuery(title, '');
+    assert.equal(query.query, 'minnal murali');
+    assert.ok(query.matches({ title: 'Minnal Murali', language: 'malayalam' }));
+    assert.ok(!query.matches({ title: 'Minnal Murali', language: 'tamil' }));
+    assert.ok(!query.matches({ title: 'Minnal Murali (Epic Version)', language: 'malayalam' }));
+  }
+});
+
+test('movie cards return playable tracks from the specific film album in catalogue order', async () => {
+  const poster = { titles: ['Leo'], year: '2023', explicit: true };
+  const calls = [];
+  const tracks = (await directPayload([song('b', 'Second'), song('a', 'First'), song('other')]).json()).results;
+  for (const track of tracks) {
+    track.type = 'song';
+    track.more_info.album_id = track.id === 'other' ? '88' : '12';
+    track.more_info.album = 'Leo (Telugu)';
+    track.more_info.artistMap.artists = [{ role: 'starring', name: 'Actor' }];
+  }
+  const { POST } = loader({ fetch: async (url, options) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith('/image')) return Response.json({
+      lines: [[20, 10, 30, 'A film by']], covers: [{ titles: [], poster }],
+    });
+    assert.equal(options.body, undefined);
+    const method = u.searchParams.get('__call');
+    calls.push(method);
+    if (method === 'search.getAlbumResults') {
+      assert.equal(u.searchParams.get('q'), 'Leo');
+      const album = { type: 'album', year: '2023', more_info: { song_count: 2 } };
+      return Response.json({ results: [
+        { ...album, id: '10', title: 'Leo', language: 'tamil' },
+        { ...album, id: '11', title: 'Leo', language: 'telugu', year: '2001' },
+        { ...album, id: '12', title: 'Leo (Telugu)', language: 'telugu' },
+        { ...album, id: '13', title: 'Leo Remix', language: 'telugu' },
+      ] });
+    }
+    assert.equal(u.searchParams.get('albumid'), '12');
+    return Response.json({ id: '12', type: 'album', list: tracks });
+  } })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image&lang=tel',
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'poster' }));
+  const result = await (await send()).json();
+  assert.deepEqual(calls, ['search.getAlbumResults', 'content.getAlbumDetails']);
+  assert.deepEqual(result.songs.map(s => s.id), ['b', 'a']);
+  assert.deepEqual(result.soundtracks, [{ title: 'Leo', language: 'telugu', songIds: ['b', 'a'] }]);
+  assert.equal(result.partial, false);
+  for (const track of tracks) track.more_info.artistMap.artists = [];
+  assert.deepEqual((await (await send()).json()).songs, [], 'unrelated studio album with the same name');
+  poster.titles = [];
+  calls.length = 0;
+  assert.deepEqual((await (await send()).json()).songs, []);
+  assert.deepEqual(calls, [], 'a director credit alone cannot identify a song');
+});
+
+test('a song with artist credits wins over a film, and ambiguous films never become title-only song matches', async () => {
+  const recording = song('song', 'Gravity', 'Singer');
+  const lines = [[10, 20, 48, 'Gravity'], [10, 75, 24, 'Singer']];
+  const queries = [];
+  const { POST } = loader({
+    fetch: async () => Response.json({ lines, covers: [{ titles: [], poster: { titles: ['Gravity'] } }] }),
+    mocks: { '@/lib/saavn': {
+      searchSongs: async query => { queries.push(query); return { songs: [recording] }; },
+      searchAlbums: async query => {
+        queries.push(query);
+        return ['2010', '2013'].map(year => ({ id: year, title: query, language: 'english', year, count: 3 }));
+      },
+      getSoundtrack: async album => [song(album.id)],
+    } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'image' }));
+  assert.deepEqual((await (await send()).json()).songs, [recording]);
+  assert.deepEqual(queries, ['Gravity by Singer']);
+  lines.pop();
+  assert.deepEqual((await (await send()).json()).songs, []);
+  assert.deepEqual(queries, ['Gravity by Singer', 'Gravity']);
+});
+
+test('movie credits require matching artwork and cover counts stay independent of song counts', async () => {
+  const a = song('a'), b = song('b'), c = song('c');
+  let score = 42;
+  const { POST } = loader({
+    fetch: async url => {
+      if (url.endsWith('/image?lang=')) return Response.json({ lines: [], covers: [
+        { titles: [], poster: { titles: ['Movie One'], explicit: true } },
+        { titles: [], poster: { titles: [], music: 'JANEDOEANDROBINSMITH' }, thumb: 'tile' },
+        { titles: [] },
+      ] });
+      if (url.endsWith('/artwork')) return Response.json([[score]]);
+      return new Response('art', { headers: { 'Content-Type': 'image/jpeg' } });
+    },
+    mocks: { '@/lib/saavn': {
+      searchArtistNames: async query => query === 'JANEDOE' ? ['Jane Doe & Robin Smith'] : [],
+      searchAlbums: async query => query === 'Movie One' ? [{ id: '1', title: query, language: 'english' }]
+        : query === 'Jane Doe Robin Smith' ? [{ id: '2', title: 'Movie Two', language: 'english', count: 2,
+          image: 'https://c.saavncdn.com/movie-150x150.jpg' }] : [],
+      getSoundtrack: async album => album.id === '1' ? [a, b] : [b, c],
+    } },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'grid' }));
+  const data = await (await send()).json();
+  assert.equal(data.matchedCount, 2);
+  assert.equal(data.coverCount, 3);
+  assert.equal(data.partial, true);
+  assert.deepEqual(data.songs, [a, b, c]);
+  assert.deepEqual(data.soundtracks.map(film => film.songIds), [['a', 'b'], ['c']]);
+  score = 9;
+  assert.deepEqual((await (await send()).json()).songs, [a, b]);
+});
+
+test('desktop playlists keep 13 title/artist pairs in order without mixing in dates or album columns', async () => {
+  const lines = [];
+  for (let i = 0; i < 12; i++) {
+    const y = 26 + 56 * i;
+    lines.push([114, y, 21, i === 0 ? 'First - Classic' : 'Song ' + i],
+      [625, y + 12, 18, 'Album ' + i], [916, y + 9, 21, i < 2 ? '4 weeks ago' : 'Nov14,2026'],
+      [113, y + 20, 21, 'Artist ' + i]);
+  }
+  lines.push([115, 697, 19, 'Sundown', 'thumbnail']);
+  const queries = [];
+  const { POST } = loader({
+    fetch: async (url, options) => {
+      if (url.endsWith('/image?lang=')) return Response.json({ lines });
+      if (url.endsWith('/artwork')) {
+        assert.deepEqual(JSON.parse(options.body), [['thumbnail', 'YQ==', 'Yg==']]);
+        return Response.json([[0, 98]]);
+      }
+      return new Response(url.endsWith('a.jpg') ? 'a' : 'b', { headers: { 'Content-Type': 'image/jpeg' } });
+    },
+    mocks: { '@/lib/saavn': { searchSongs: async q => {
+      queries.push(q);
+      if (q === 'Sundown') return { songs: ['a', 'b'].map(id => ({
+        ...song(id, 'Sundown', 'Singer ' + id), image: 'https://c.saavncdn.com/' + id + '.jpg',
+      })) };
+      const [title, artist] = q.split(' by ');
+      return { songs: !artist || title === 'Song 5' ? [] : [song(title, title, artist)] };
+    } } },
+  })('app/api/music/identify/route.ts');
+  const result = await POST(new Request('http://localhost/api/music/identify?mode=image',
+    { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: 'list' }));
+  const data = await result.json();
+  assert.equal(data.rows.length, 13);
+  assert.equal(data.songs.length, 12);
+  assert.equal(data.rows[0].title, 'First - Classic');
+  assert.deepEqual(data.rows[5], { title: 'Song 5', artist: 'Artist 5' });
+  assert.equal(data.rows[12].songId, 'b');
+  assert.equal(data.songs.at(-1).artist, 'Singer b');
+  assert(!queries.some(q => /weeks|2026|Album/i.test(q)));
+});
+
+test('album credits resolve featured singers and close transliterations without accepting other versions', () => {
+  const { verifiedRecording } = loader()('lib/media-recognition.ts');
+  const album = 'Suzume (Motion Picture Soundtrack)';
+  const single = song('single', 'Suzume', 'Radwimps', 'Suzume');
+  const film = song('film', 'Suzume feat. Toaka', 'Radwimps', album);
+  assert.equal(verifiedRecording({ title: 'Suzume', artist: 'RADWIMPS, Toaka', album }, [single, film]), film);
+  const hint = { title: 'Chandra Chooda - Keerthanam', artist: 'Anoop Sankar', album: 'Karmayogi' };
+  const track = song('exact', 'Chandra Chooda (Keerthanam)', 'Anoop Shankar', 'Karmayogi');
+  assert.equal(verifiedRecording(hint, [track]), track);
+  assert.equal(verifiedRecording(hint, [{ ...track, album: 'Other film' }]), null);
+  assert.equal(verifiedRecording(hint, [{ ...track, title: track.title + ' Remix' }]), null);
+});
+
+test('a multi-track image retains source order and skips unverified matches and duplicate lookups', async () => {
+  const { identifyRecordings } = loader()('lib/media-recognition.ts');
+  const lookups = [];
+  const hints = ['First Song', 'Other Song', 'Last Song', 'First Song'].map(title => ({ title, artist: 'Singer' }));
+  const result = await identifyRecordings(hints, async q => {
+    lookups.push(q);
+    if (q.startsWith('First')) await new Promise(resolve => setTimeout(resolve, 10));
+    return [song(q, q.split(' by ')[0], q.startsWith('Other') ? 'Someone Else' : 'Singer')];
+  }, new AbortController().signal);
+  assert.deepEqual(result.songs.map(s => s.title), ['First Song', 'Last Song']);
+  assert.equal(lookups.length, 3);
+  assert.equal(result.partial, true);
+});
+
+test('media search rejects unsupported types or large bodies before requesting any model', async () => {
+  let calls = 0;
+  const { POST } = loader({ fetch: async () => { calls++; } })('app/api/music/identify/route.ts');
+  const send = (mode, type, body) => POST(new Request('https://example.org/api/music/identify?mode=' + mode,
+    { method: 'POST', headers: { 'Content-Type': type }, body }));
+  assert.equal((await send('image', 'text/html', 'bad')).status, 415);
+  assert.equal((await send('music', 'audio/webm', Buffer.alloc(1048577))).status, 413);
+  assert.equal((await send('image', 'image/png', Buffer.alloc(4194305))).status, 413);
+  assert.equal((await send('missing', 'image/png', 'test')).status, 400);
+  assert.equal(calls, 0);
+});
+
+test('when the full music clip misses, distinct audio windows must not disagree', async () => {
+  const wav = Buffer.alloc(44 + 12*32000);
+  wav.write('RIFF');
+  wav.writeUInt32LE(32000, 28);
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length-44, 40);
+  wav.fill(1, 44, 44 + 4*32000);
+  wav.fill(2, 44 + 4*32000);
+  let conflicting = false;
+  const windows = [];
+  class NoMatchesFoundError extends Error {}
+  class Shazam {
+    async recognize(bytes) {
+      if (bytes.length === wav.length) throw new NoMatchesFoundError();
+      assert.equal(bytes.readUInt32LE(4), bytes.length - 8);
+      assert.equal(bytes.readUInt32LE(40), 8*32000);
+      windows.push(bytes[44]);
+      if (bytes[44] === 1 && !conflicting) throw new NoMatchesFoundError();
+      return { matches: [{ id: 'hit' }], track: {
+        title: bytes[44] === 1 ? 'Other Track' : original.title, subtitle: original.artist,
+      } };
+    }
+  }
+  const { POST } = loader({
+    fetch: async () => new Response(wav),
+    mocks: {
+      'shazamio-api': { Shazam, NoMatchesFoundError, ShazamNetworkError: Error },
+      '@/lib/saavn': { searchSongs: async () => ({ songs: [original] }) },
+    },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('http://localhost/api/music/identify?mode=music',
+    { method: 'POST', headers: { 'Content-Type': 'audio/webm' }, body: 'music' }));
+  assert.deepEqual((await (await send()).json()).songs, [original]);
+  assert.deepEqual(windows, [1, 2]);
+  conflicting = true;
+  assert.deepEqual((await (await send()).json()).songs, []);
+});
+
+test('microphone search retries transient recognition failures but never guesses from an unmatched recording', async () => {
+  class ShazamNetworkError extends Error {}
+  class NoMatchesFoundError extends Error {}
+  let attempts = 0;
+  const track = { title: original.title, subtitle: original.artist };
+  let response = { matches: [{ id: '1' }], track };
+  class Shazam {
+    async recognize(bytes) {
+      assert.equal(bytes.toString(), 'RIFFtest');
+      if (++attempts === 1) throw new ShazamNetworkError();
+      return response;
+    }
+  }
+  const { POST } = loader({
+    fetch: async (url, options) => {
+      assert.match(url, /\/api\/music\/recognize\/music/);
+      assert.equal(options.body.toString(), 'sample');
+      return new Response('RIFFtest');
+    },
+    mocks: {
+      'shazamio-api': { Shazam, ShazamNetworkError, NoMatchesFoundError },
+      '@/lib/saavn': { searchSongs: async () => ({ songs: [remix, original] }) },
+    },
+  })('app/api/music/identify/route.ts');
+  const send = () => POST(new Request('https://example.org/api/music/identify?mode=music',
+    { method: 'POST', headers: { 'Content-Type': 'audio/webm' }, body: 'sample' }));
+  const found = await send();
+  assert.deepEqual((await found.json()).songs, [original]);
+  assert.match(found.headers.get('Cache-Control'), /no-store/);
+  assert.equal(attempts, 2);
+  response = { matches: [], track };
+  assert.deepEqual((await (await send()).json()).songs, []);
+  assert.equal(attempts, 3);
+});
+
+function youtubeRequest(url = 'https://youtu.be/abcdefghijk?si=tracking', mode) {
+  return new Request('https://app.test/', { method: 'POST', body: JSON.stringify({source:'youtube', url, mode}) });
+}
+
+test('YouTube uses the recording inside the video and returns one playable song, independent of upload title', async () => {
+  const hit = song('lionel', 'Hello', 'Lionel Richie', "Can't Slow Down");
+  const wrongArtist = song('adele', 'Hello', 'Adele', '25');
+  const wrongRecording = { ...hit, id:'different', album:'Hello', duration:hit.duration+24 };
+  let checked = 0;
+  const {POST} = loader({
+    env: {NEXT_PUBLIC_API_URL:'https://accounts.test/'},
+    fetch: async (url, options) => {
+      if (url.startsWith('https://www.youtube.com/oembed')) return Response.json({ title:'Hello', author_name:'Adele - Topic' });
+      assert.equal(url, 'https://accounts.test/api/music/recognize/youtube');
+      assert.equal(options.body, 'abcdefghijk');
+      assert.equal(options.redirect, 'error');
+      checked++;
+      return Response.json({title:'Hello', artist:'Lionel Richie', album:"Can't Slow Down", videoTitle:'Hello'});
+    },
+    mocks: {'@/lib/saavn': {searchSongs: async q => {
+      assert.equal(q,'Hello by Lionel Richie');
+      return {songs:[wrongArtist, wrongRecording, hit]};
+    }}},
+  })('app/api/music/link-search/route.ts');
+  assert.equal((await (await POST(youtubeRequest(undefined, 'title'))).json()).query, 'Hello by Adele');
+  for (const url of [undefined, 'https://music.youtube.com/watch?v=abcdefghijk&list=xx',
+    'https://www.youtube.com/shorts/abcdefghijk', 'https://youtube.com/embed/abcdefghijk']) {
+    const response = await POST(youtubeRequest(url));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      song: hit, query:'Hello by Lionel Richie', displayTitle:'Hello', sourceUrl:'https://www.youtube.com/watch?v=abcdefghijk',
+    });
+  }
+  assert.equal(checked,1);
+});
+
+test('YouTube refuses ambiguous, uncredited, conflicting and unavailable audio without guessing from the title', async () => {
+  for (const [reply, status] of [
+    [new Response(null, {status:204}),422], [new Response(null, {status:409}),422],
+    [new Response(null, {status:422}),422], [new Response(null, {status:503}),503],
+    [Response.json({title:'Hello'}),422],
+    [Response.json({title:'Hello',artist:'Adele',videoTitle:'Hello (Slowed + Reverb)'}),422],
+    [Response.json({title:'Hello',artist:'Adele',videoTitle:'Hello - acoustic cover'}),422],
+  ]) {
+    const calls = [];
+    const {POST} = loader({fetch:async url => {calls.push(url);return reply;},
+      mocks:{'@/lib/saavn':{searchSongs:async()=>{calls.push('catalogue');return {songs:[]};}}}
+    })('app/api/music/link-search/route.ts');
+    const result = await POST(youtubeRequest());
+    assert.equal(result.status, status);
+    const data = await result.json();
+    assert.equal(data.song, undefined);
+    if (reply.status === 422) assert.match(data.error, /access this video/);
+    assert.deepEqual(calls, ['http://localhost:5000/api/music/recognize/youtube']);
+  }
+});
+
+test('a recognized YouTube recording needs matching credits and version even if a popular namesake is playable', async () => {
+  for (const candidates of [
+    [song('wrong', 'Stay', 'Other Artist')],
+    [song('partial', 'Stay', 'Lead')],
+    [song('wrong-version', 'Stay (Remix)', 'Lead, Guest')],
+    [{...song('silent', 'Stay', 'Lead, Guest'),streamUrl:''}],
+    [song('a', 'Stay', 'Lead, Guest'),{...song('b','Stay','Lead, Guest'),duration:72}],
+  ]) {
+    const {POST} = loader({fetch:async()=>Response.json({title:'Stay',artist:'Lead & Guest'}),
+      mocks:{'@/lib/saavn':{searchSongs:async()=>({songs:candidates})}}})('app/api/music/link-search/route.ts');
+    const result = await POST(youtubeRequest());
+    assert.equal(result.status,422);
+    const data = await result.json();
+    assert.equal(data.song,undefined);
+    assert.match(data.error,/Lead & Guest/);
+  }
+});
+
+test('audio lookup keeps remaster years and can use the configured secondary audio service', async () => {
+  const hit = song('right', 'Song (Remastered 2022)', 'Artist');
+  const {POST}=loader({env:{AUDD_API_TOKEN:'sample'},fetch:async(url,init)=>{
+    if (url.endsWith('/recognize/youtube')) return new Response(null,{status:204});
+    assert.equal(url,'https://api.audd.io/');
+    assert.equal(init.body.get('url'),'https://www.youtube.com/watch?v=abcdefghijk');
+    return Response.json({result:{title:'Song (2022 Remaster)',artist:'Artist'}});
+  }, mocks:{'@/lib/saavn':{searchSongs:async()=>({songs:[song('old','Song (Remastered 1992)','Artist'), hit]})}}})('app/api/music/link-search/route.ts');
+  assert.deepEqual((await (await POST(youtubeRequest())).json()).song,hit);
 });

@@ -375,7 +375,7 @@ export async function getPlaylistDetail(id: string): Promise<PlaylistDetail | nu
 /** One `api.php` call, or null when the web API does not answer. */
 async function directApi<T>(
   params: Record<string, string>,
-  options: { languages?: string; timeoutMs?: number } = {},
+  options: { languages?: string; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<T | null> {
   const url = new URL("https://www.jiosaavn.com/api.php");
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
@@ -384,13 +384,14 @@ async function directApi<T>(
   url.searchParams.set("api_version", "4");
   url.searchParams.set("ctx", "web6dot0");
 
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 20_000);
   const response = await fetch(url, {
     headers: {
       Accept: "application/json", "User-Agent": JIOSAAVN_USER_AGENT,
       ...(options.languages ? { Cookie: "L=" + options.languages } : {}),
     },
     cache: "no-store",
-    signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   }).catch(() => null);
 
   if (!response?.ok) return null;
@@ -449,6 +450,52 @@ function toDirectSong(raw: Record<string, unknown>): Song | null {
     pageUrl: clean(raw.perma_url),
   };
   return song.id ? song : null;
+}
+
+export type AlbumMatch = {
+  id: string; title: string; year: string; language: string; image: string; music: string; count: number;
+};
+
+export async function searchAlbums(query: string, signal: AbortSignal): Promise<AlbumMatch[]> {
+  const data = await directApi<{ results?: CatalogueRow[] }>({
+    __call: "search.getAlbumResults", q: query, p: "1", n: "16",
+  }, { timeoutMs: 5000, signal });
+  return catalogueRows(data?.results).flatMap(row => {
+    const more = (row.more_info ?? {}) as CatalogueRow;
+    const id = clean(row.id);
+    const title = clean(row.title);
+    if (row.type !== "album" || !/^\d+$/.test(id) || !title) return [];
+    return [{
+      id, title, language: clean(row.language).toLowerCase(), year: releaseInfo(row).year,
+      image: imageUrl(row.image), music: clean(more.music) || clean(row.subtitle), count: Number(more.song_count) || 0,
+    }];
+  });
+}
+
+export async function searchArtistNames(query: string, signal: AbortSignal) {
+  const data = await directApi<{ results?: CatalogueRow[] }>({
+    __call: "search.getArtistResults", q: query, p: "1", n: "40",
+  }, { timeoutMs: 4000, signal });
+  return catalogueRows(data?.results).map(row => clean(row.name)).filter(Boolean);
+}
+
+/** Keep the soundtrack's order and exclude recommendations and unrelated tracks. */
+export async function getSoundtrack(album: AlbumMatch, signal: AbortSignal) {
+  const data = await directApi<CatalogueRow>({
+    __call: "content.getAlbumDetails", albumid: album.id,
+  }, { timeoutMs: 5500, signal });
+  if (data?.type !== "album" || String(data.id) !== album.id || !Array.isArray(data.list)) return null;
+  const tracks = catalogueRows(data.list).filter(row =>
+    row.type === "song" && String((row.more_info as CatalogueRow)?.album_id) === album.id);
+  // Plain album names are shared with singles, unrelated studio albums and
+  // fan compilations. Look for film evidence in the actual release.
+  const rights = clean((data.more_info as CatalogueRow)?.copyright_text);
+  const hasCast = tracks.some(row => {
+    const map = (row.more_info as CatalogueRow).artistMap as CatalogueRow;
+    return catalogueRows(map?.artists).some(artist => artist.role === "starring" && clean(artist.name));
+  });
+  if (!hasCast && !/\b(?:soundtrack|motion picture|film score|original score)\b/i.test(album.title + " " + rights)) return [];
+  return tracks.map(toDirectSong).filter((song): song is Song => song !== null);
 }
 
 const MIX_LANGUAGES = "hindi,english,tamil,telugu,punjabi,marathi,gujarati,bengali,kannada,bhojpuri,malayalam,sanskrit,haryanvi,rajasthani,odia,assamese";

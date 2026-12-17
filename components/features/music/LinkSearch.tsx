@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, AudioLines, Camera, Video } from "lucide-react";
+import { ArrowLeft, AudioLines, Camera, Ellipsis, Video } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import type { Song } from "@/lib/saavn";
 import { spotifyLink, spotifyTrackUrl } from "@/lib/spotify-track-link";
 import type { SpotifyProfile, SpotifySelection } from "@/lib/spotify-playlist";
 import { SpotifyPlaylistResult } from "./SpotifyPlaylistResult";
@@ -18,9 +19,9 @@ const platforms = [
 type Platform = typeof platforms[number];
 type SearchRecord = { url: string; outcome: "identified" | "no_match" | "unavailable"; query?: string };
 
-export type MatchedLink = { label: string; url: string; query: string; displayTitle?: string };
+export type MatchedLink = { label: string; url: string; query: string; displayTitle?: string; song?: Song };
 
-export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: MatchedLink) => void }) {
+export function LinkSearch({ onSearch, onMore }: { onSearch: (query: string, link?: MatchedLink) => void; onMore: () => void }) {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [value, setValue] = useState("");
   const [byTitle, setByTitle] = useState(false);
@@ -28,6 +29,7 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ playlist: SpotifySelection } | { profile: SpotifyProfile } | null>(null);
   const lookup = useRef<AbortController | null>(null);
+  const identifiedTitle = useRef("");
   const input = useRef<HTMLInputElement>(null);
   const focusInput = useCallback((node: HTMLInputElement | null) => {
     input.current = node;
@@ -52,6 +54,28 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
     setByTitle(false);
   }
 
+  async function editTitle() {
+    cancelLookup();
+    setValue(identifiedTitle.current);
+    setByTitle(true);
+    input.current?.focus();
+    if (platform?.id !== "youtube" || identifiedTitle.current) return;
+    // Only use upload metadata as an editable suggestion. Typing or closing
+    // immediately cancels the suggestion so it can't overwrite a manual edit.
+    const controller = new AbortController();
+    lookup.current = controller;
+    try {
+      const response = await fetch("/api/music/link-search", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: "youtube", url: value.trim(), mode: "title" }),
+        signal: controller.signal,
+      });
+      const data = response.ok && await response.json();
+      if (!controller.signal.aborted && typeof data?.query === "string") setValue(data.query);
+    } catch { /* Manual entry is still available. */ }
+    finally { if (lookup.current === controller) lookup.current = null; }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const text = value.trim();
@@ -61,6 +85,7 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
     lookup.current = controller;
     setBusy(true);
     setError("");
+    identifiedTitle.current = "";
     let record: SearchRecord | undefined;
     try {
       const response = await fetch("/api/music/link-search", {
@@ -84,13 +109,19 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
           return;
         }
       }
-      if (response?.ok && data?.query) {
+      if (response?.ok && data?.query && (platform.id !== "youtube" || data.song?.streamUrl)) {
         record = { url: data.sourceUrl, outcome: "identified", query: data.query };
-        onSearch(data.query, { label: platform.label, url: data.sourceUrl, query: data.query, displayTitle: data.displayTitle });
+        onSearch(data.query, { label: platform.label, url: data.sourceUrl, query: data.query,
+          displayTitle: data.displayTitle, song: platform.id === "youtube" ? data.song : undefined });
         return;
       }
       if (data?.sourceUrl) {
         record = { url: data.sourceUrl, outcome: response?.status === 422 ? "no_match" : "unavailable" };
+      }
+      if (platform.id === "youtube" && response?.status !== 400) {
+        if (typeof data?.query === "string") identifiedTitle.current = data.query;
+        setError(data?.error || "We couldn’t verify the audio. Try again or search by title.");
+        return;
       }
       // The listener's device can reach Spotify even when the app server cannot.
       const sourceUrl = platform.id === "spotify" && spotifyTrackUrl(text);
@@ -157,17 +188,19 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
                     <span id="link-search-hint" className="text-xs font-medium sm:text-sm">
                       {platform.id === "spotify" ? "Spotify track, album, playlist or profile link" : `Paste ${platform.label} link`}
                     </span>
-                    {platform.id !== "spotify" && <span className="text-xs leading-4">Some links may not produce a song match.</span>}
+                    {platform.id !== "spotify" && <span className="text-xs leading-4">
+                      {platform.id === "youtube" ? "Identify the song by its audio." : "Some links may not produce a song match."}
+                    </span>}
                   </span>
                 )}
               </div>
               <button type="submit" disabled={!value.trim() || busy}
                 className="h-11 shrink-0 rounded-xl bg-brand px-3 text-sm font-semibold text-brand-foreground disabled:opacity-60">
-                {busy ? "Searching…" : "Search"}
+                {busy ? platform.id === "youtube" ? "Listening…" : "Searching…" : "Search"}
               </button>
             </motion.form>
           ) : (
-            <motion.div key="options" {...slide} className="scrollbar-none flex overflow-x-auto overscroll-x-contain">
+            <motion.div key="options" {...slide} className="grid grid-cols-4">
               {platforms.map(item => (
                 <button key={item.id} type="button" aria-label={`Search by ${item.label} link`}
                   ref={node => {
@@ -177,19 +210,21 @@ export function LinkSearch({ onSearch }: { onSearch: (query: string, link?: Matc
                     }
                   }}
                   onClick={() => setPlatform(item)}
-                  className="flex min-h-12 flex-1 items-center justify-center gap-2 border-separator px-3 text-sm font-semibold hover:bg-surface-secondary [&+button]:border-s">
+                  className="flex min-h-12 flex-col items-center justify-center gap-1 border-separator py-2 text-[11px] font-semibold hover:bg-surface-secondary sm:flex-row sm:gap-2 sm:text-sm [&+button]:border-s">
                   <item.icon aria-hidden className="size-4 shrink-0 text-muted" />{item.label}
                 </button>
               ))}
+              <button type="button" onClick={onMore} aria-label="More search options" aria-controls="home-music-search"
+                className="flex min-h-12 flex-col items-center justify-center gap-1 border-s border-separator py-2 text-[11px] font-semibold hover:bg-surface-secondary sm:flex-row sm:gap-2 sm:text-sm">
+                <Ellipsis aria-hidden className="size-4 text-muted" />More
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
       {error && <div className="mt-2 flex flex-wrap items-baseline gap-x-2 text-sm">
         <span role="status" className="text-muted">{error}</span>
-        <button type="button" className="font-semibold text-brand underline" onClick={() => {
-          cancelLookup(); setValue(""); setByTitle(true); input.current?.focus();
-        }}>Search by title</button>
+        <button type="button" className="font-semibold text-brand underline" onClick={editTitle}>Search by title</button>
       </div>}
       {result && ("profile" in result
         ? <SpotifyProfileResult profile={result.profile} onClose={() => setResult(null)} />

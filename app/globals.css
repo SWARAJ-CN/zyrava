@@ -1261,6 +1261,12 @@ button[type="button"] {
   visibility: hidden;
 }
 .home-toolbar[data-search-open="true"] .music-search { visibility: visible; }
+/* The player can appear while someone is still browsing image results.
+   Leave space for it, the search toolbar (100%) and both panel margins. */
+.home-media-search {
+  max-height: min(74dvh, 36rem, 100dvh - var(--player-bar-height, 0px) - 100%
+    - env(safe-area-inset-top, 0px) - var(--home-top-gap) - 1rem);
+}
 .home-search-field {
   display: flex;
   height: 100%;

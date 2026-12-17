@@ -49,22 +49,39 @@ function fixture({ noMeter = false, fallback = false } = {}) {
   const api = {};
   vm.runInNewContext(recording, {
     exports: api, require: name => { assert.equal(name, './user-error'); return errors; }, File, Error,
-    navigator: { mediaDevices: { getUserMedia: () => permission } }, MediaRecorder: Recorder,
+    navigator: { mediaDevices: { getUserMedia: options => { state.options = options; return permission; } } }, MediaRecorder: Recorder,
     window: { AudioContext: noMeter ? undefined : AudioContext },
     performance: { now: () => state.now },
     setInterval: tick => { state.tick = tick; return 1; },
     clearInterval: () => { state.tick = null; },
   });
   state.api = api;
-  state.start = () => api.startVoiceRecording({
+  state.start = options => api.startVoiceRecording({
     onStart: value => { state.events.push('start'); state.meter = value; },
     onTime: seconds => state.events.push(seconds),
     onProcessing: () => state.events.push('processing'),
     onError: message => state.errors.push(message),
     onPreview: (file, duration) => state.previews.push({ file, duration }),
-  });
+  }, options);
   return state;
 }
+
+test('nearby music uses a short raw microphone capture and releases the stream on automatic stop', async () => {
+  const f = fixture();
+  f.start({ music: true, meter: false, maxSeconds: 12 });
+  f.grant();
+  await settle();
+  assert.equal(f.options.audio.noiseSuppression, false);
+  assert.equal(f.options.audio.echoCancellation, false);
+  assert.equal(f.meter, null);
+  f.encoder.emit('song');
+  f.now = 12000;
+  f.tick();
+  assert.equal(f.encoder.state, 'inactive');
+  f.encoder.finish();
+  assert.equal(f.stopped, 1);
+  assert.equal(f.previews[0].duration, 12);
+});
 
 test('waiting for permission does not count towards hold time or clip duration', async () => {
   const f = fixture();

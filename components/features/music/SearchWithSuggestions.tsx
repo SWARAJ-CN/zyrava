@@ -1,23 +1,33 @@
 "use client";
 
-import Image from "next/image";
-import { ListMusic } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Ellipsis, ListMusic, X } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/Feedback";
-import { formatSeconds } from "@/lib/lyrics";
+import { FeedCard } from "./FeedCard";
+import { HomeTrackCards, type ViewMode } from "./HomeTrackCards";
 import { SearchInput } from "@/components/ui/Controls";
 import { Icon } from "@/components/ui/icons";
 import type { Song } from "@/lib/saavn";
 import { PlaylistRow } from "./PlaylistTile";
 import type { PlaylistPreviewProps } from "./PlaylistStrip";
 
+const MediaSearch = dynamic(() => import("./MediaSearch").then(module => module.MediaSearch), {
+  loading: () => <Skeleton className="h-72 rounded-2xl" />,
+});
+
 interface SearchWithSuggestionsProps extends PlaylistPreviewProps {
   open: boolean;
+  more: boolean;
+  setMore: (more: boolean) => void;
   setOpen: (open: boolean) => void;
   trigger: RefObject<HTMLButtonElement | null>;
   value: string;
   onChange: (value: string) => void;
+  activeId: string | null;
+  view: ViewMode;
   onPick: (song: Song) => void;
+  onPickMatches: (songs: Song[], index: number) => void;
   /** Enter with a phrase: the page scrolls the list into view. */
   onCommit?: (value: string) => void;
 }
@@ -52,25 +62,32 @@ function PlaylistSuggestions({ playlists, onPickPlaylist, onShowPlaylists }: Pla
   );
 }
 
+// Feed actions open dialogs in a portal outside the search panel. Keep the
+// results mounted while using More, Share or the playlist picker.
+function outsideSearch(root: HTMLElement | null, target: Node) {
+  return !root?.contains(target) && !(target instanceof Element && target.closest(".modal__backdrop"));
+}
+
 export function SearchWithSuggestions({
-  open, setOpen, trigger,
+  open, setOpen, trigger, more, setMore,
   value,
   onChange,
-  onPick,
+  onPick, onPickMatches, activeId, view,
   playlists, onPickPlaylist, onShowPlaylists,
   onCommit,
 }: SearchWithSuggestionsProps) {
   const [result, setResult] = useState<{ query: string; songs: Song[]; failed?: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  // Keep dropdown portals inside search but outside the scrolling results panel.
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
-    if (open) rootRef.current?.querySelector("input")?.focus({ preventScroll: true });
+    if (open) root?.querySelector<HTMLElement>(more ? "[data-more]" : "input")?.focus({ preventScroll: true });
     else if (restoreFocus.current) {
       restoreFocus.current = false;
       trigger.current?.focus({ preventScroll: true });
     }
-  }, [open, trigger]);
+  }, [open, more, root, trigger]);
   const dismiss = () => {
     restoreFocus.current = true;
     setOpen(false);
@@ -83,7 +100,7 @@ export function SearchWithSuggestions({
   const showPlaylists = playlists?.length !== 0;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || more) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);
@@ -108,55 +125,72 @@ export function SearchWithSuggestions({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, query]);
+  }, [open, more, query]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      if (event.target instanceof Node && outsideSearch(root, event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [open, setOpen]);
+  }, [open, root, setOpen]);
 
   return (
     <div
-      ref={rootRef}
+      ref={setRoot}
       className="music-search" id="home-music-search" inert={!open}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
-      onKeyDownCapture={event => {
-        if (event.key !== "Escape" || !open) return;
-        event.preventDefault();
-        event.stopPropagation();
-        dismiss();
+      onBlur={event => {
+        // A native file picker or microphone prompt temporarily takes focus.
+        if (event.relatedTarget && outsideSearch(event.currentTarget, event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing && query.length >= 2) {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return;
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (more) setMore(false);
+          else dismiss();
+          return;
+        }
+        if (!more && event.key === "Enter" && event.target instanceof HTMLInputElement && query.length >= 2) {
           dismiss();
           onCommit?.(query);
         }
       }}
     >
-      <div className="home-search-field">
+      <div className="home-search-field" onFocus={event => {
+        if (event.target instanceof HTMLInputElement) setMore(false);
+      }}>
         <SearchInput
           value={value}
           onChange={(next) => {
-            if (!next) rootRef.current?.querySelector("input")?.focus({ preventScroll: true });
+            if (!next) root?.querySelector("input")?.focus({ preventScroll: true });
             onChange(next);
             setOpen(true);
           }}
-          placeholder="Songs, artists, playlists…"
+          placeholder={more ? "Search…" : "Songs, artists, playlists…"}
           className="min-w-0 flex-1"
         />
 
-        <button type="button" aria-label="Close search" onClick={dismiss} className="home-section-button text-sm font-medium">
-          Close
+        <button type="button" data-more aria-expanded={more} aria-controls="music-search-panel" onClick={() => setMore(!more)}
+          className="home-section-button gap-1 text-sm font-semibold" aria-current={more ? "true" : undefined}>
+          <Ellipsis aria-hidden className="size-4" />More
+        </button>
+        <button type="button" aria-label="Close search" onClick={dismiss} className="home-section-button">
+          <X aria-hidden className="size-4" />
         </button>
       </div>
-      {open ? (
-        <section aria-label="Search recommendations" className="home-search-panel @container absolute inset-x-0 top-full z-50 mt-2 flex max-h-[min(65dvh,31rem)] flex-col overflow-hidden rounded-[1.375rem] border border-separator bg-surface text-foreground shadow-pop">
+      {open && more ? (
+        <section id="music-search-panel" aria-label="More search options" className="home-search-panel home-media-search @container absolute inset-x-0 top-full z-50 mt-2 overflow-y-auto overscroll-contain rounded-[1.375rem] border border-separator bg-surface text-foreground shadow-pop">
+          <MediaSearch portalContainer={root ?? undefined} activeId={activeId} view={view}
+            onPick={onPickMatches} onDismiss={dismiss}
+            onSearch={query => { onChange(query); setMore(false); }} />
+        </section>
+      ) : open ? (
+        <section id="music-search-panel" aria-label="Search recommendations" className="home-search-panel @container absolute inset-x-0 top-full z-50 mt-2 flex max-h-[min(65dvh,31rem)] flex-col overflow-hidden rounded-[1.375rem] border border-separator bg-surface text-foreground shadow-pop">
           <div key={query} className={`grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-2 ${showPlaylists ? "@min-[42rem]:grid-cols-2" : ""}`}>
             <section aria-label="Song recommendations" className="min-w-0">
               <header className="flex min-h-11 items-center gap-2.5 px-2">
@@ -184,29 +218,10 @@ export function SearchWithSuggestions({
                   <p>{result?.failed ? "Song search is unavailable. Please try again." : searching ? "No matching songs. Try another song or artist." : "Nothing trending right now."}</p>
                 </div>
               ) : (
-                <ul className={showPlaylists ? "grid" : "grid gap-x-2 @2xl:grid-cols-2"}>
-                  {songs.map(song => (
-                    <li key={song.id} className="min-w-0">
-                      <button type="button" aria-label={`Play ${song.title} by ${song.artist}`}
-                        onClick={() => { onPick(song); dismiss(); }}
-                        className="group flex min-h-[60px] w-full items-center gap-3 rounded-xl px-2 py-2 text-start transition-colors hover:bg-surface-secondary focus-visible:bg-surface-secondary focus-visible:outline-offset-[-2px]">
-                        <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-accent-soft text-accent-soft-foreground">
-                          <Icon name="music" aria-hidden className="size-5" />
-                          {song.image && <Image key={song.image} src={song.image} alt="" width={88} height={88} sizes="44px"
-                            onError={event => { event.currentTarget.hidden = true; }} className="absolute inset-0 size-full object-cover" />}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold leading-5">{song.title}</span>
-                          <span className="block truncate text-xs leading-5 text-muted">{song.artist}</span>
-                        </span>
-                        {song.duration > 0 && <span className="shrink-0 text-xs tabular-nums text-muted">{formatSeconds(song.duration)}</span>}
-                        <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-secondary text-muted transition-colors group-hover:bg-accent-soft group-hover:text-accent-soft-foreground group-focus-visible:bg-accent-soft">
-                          <Icon name="play" className="ms-0.5 size-3 fill-current" />
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <FeedCard className="@container/results">
+                  <HomeTrackCards songs={songs} activeId={activeId} view={view}
+                    onPlay={index => { onPick(songs[index]); dismiss(); }} />
+                </FeedCard>
               )}
             </section>
             {showPlaylists && <PlaylistSuggestions playlists={playlists}

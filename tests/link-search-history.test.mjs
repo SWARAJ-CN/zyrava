@@ -19,7 +19,7 @@ const track = 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC';
 
 // Use the real form handlers with a selected platform and a filled input.
 function form({ url = youtube, source = 'youtube', byTitle = false, responses = [], failLog = false }) {
-  const writes = [], matches = [], requests = [];
+  const writes = [], matches = [], requests = [], links = [];
   const state = [{ id: source, label: source }, url, byTitle];
   const { LinkSearch } = load('components/features/music/LinkSearch.tsx', {
     'react/jsx-runtime': jsx,
@@ -34,28 +34,39 @@ function form({ url = youtube, source = 'youtube', byTitle = false, responses = 
       if (failLog) throw new Error('History unavailable');
     } },
   }, async path => { requests.push(path); return responses.shift(); });
-  const tree = LinkSearch({ onSearch: query => matches.push(query) });
+  const tree = LinkSearch({ onSearch: (query, link) => { matches.push(query); links.push(link); } });
   function find(node, type) {
     if (Array.isArray(node)) return node.map(child => find(child, type)).find(Boolean);
     if (node?.props) return node.type === type ? node.props : find(node.props.children, type);
   }
   const submit = () => find(tree, 'form').onSubmit({ preventDefault() {} });
   const cancel = () => find(tree, 'input').onChange({ target: { value: '' } });
-  return { submit, cancel, writes, matches, requests };
+  return { submit, cancel, writes, matches, requests, links };
 }
 
 test('explicit searches use the resolved link once per submission, even on a cache hit', async () => {
-  const result = { sourceUrl: youtube, query: 'Song by Artist' };
+  const result = { sourceUrl: youtube, query: 'Song by Artist', song:{id:'the-recording', streamUrl:'https://audio.example/matched'} };
   const f = form({ url: youtube + '&si=tracking', responses: [Response.json(result), Response.json(result)], failLog: true });
   await Promise.all([f.submit(), f.submit()]);
   assert.equal(f.writes.length, 1);
   await f.submit();
   assert.deepEqual(f.matches, [result.query, result.query]);
+  assert.deepEqual(f.links.map(link => link.song), [result.song, result.song]);
   assert.equal(f.writes.length, 2);
   assert.deepEqual(f.writes[0], {
     path: '/api/home-feed/link-searches', method: 'POST',
     body: { source: 'youtube', url: youtube, outcome: 'identified', query: result.query },
   });
+});
+
+test('YouTube never launches an automatic text search for an unverified or unavailable recording', async () => {
+  for (const status of [200, 422]) {
+    const f = form({ responses:[Response.json({sourceUrl:youtube,query:'Hello by Adele'}, {status})] });
+    await f.submit();
+    assert.deepEqual(f.matches, []);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].body.outcome, status === 422 ? 'no_match' : 'unavailable');
+  }
 });
 
 test('the Spotify device fallback replaces the failed result without duplicating the search', async () => {

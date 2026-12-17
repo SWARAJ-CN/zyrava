@@ -56,7 +56,7 @@ function microphoneError(error: unknown) {
 }
 
 /** One voice note owns its stream, optional level meter, timer and encoder. */
-export function startVoiceRecording(events: VoiceEvents) {
+export function startVoiceRecording(events: VoiceEvents, options: { music?: boolean; maxSeconds?: number; meter?: boolean } = {}) {
   let stream: MediaStream | null = null;
   let recorder: MediaRecorder | null = null;
   let context: AudioContext | null = null;
@@ -105,14 +105,16 @@ export function startVoiceRecording(events: VoiceEvents) {
     // Recording uses the original stream even if metering is unavailable.
     try {
       const Context = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (Context) {
+      if (Context && options.meter !== false) {
         context = new Context();
         void context.resume().catch(() => {});
       }
     } catch { /* Optional live meter. */ }
 
     const input = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true }, video: false,
+      audio: options.music
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        : { echoCancellation: true, noiseSuppression: true }, video: false,
     });
     if (finished) {
       input.getTracks().forEach(track => track.stop());
@@ -162,7 +164,7 @@ export function startVoiceRecording(events: VoiceEvents) {
     timer = setInterval(() => {
       const seconds = Math.floor(elapsed() / 1000);
       events.onTime(seconds);
-      if (seconds >= MAX_SECONDS) stop();
+      if (seconds >= (options.maxSeconds ?? MAX_SECONDS)) stop();
     }, 250);
   }
 

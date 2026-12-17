@@ -1,14 +1,19 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { Agent, fetch as providerFetch } from "undici";
-import { searchSongs } from "@/lib/saavn";
-import { normalizeSearch, searchRelevance } from "@/lib/search-relevance";
+import { searchSongs, type Song } from "@/lib/saavn";
+import { verifiedRecording } from "@/lib/media-recognition";
+import { normalizeSearch, recordingVersion, searchRelevance } from "@/lib/search-relevance";
 import { instagramMedia, reelAudioUrl } from "@/lib/instagram-reel";
 import { spotifyLink } from "@/lib/spotify-track-link";
 import { getSpotifyCollection, getSpotifyProfile } from "@/lib/spotify-playlist-server";
 
+export const maxDuration = 60;
+
 type Source = "youtube" | "instagram" | "spotify";
-type Recording = { title: string; artist?: string };
-type Link = { url: string; short?: boolean; clip?: boolean; collection?: { kind: "playlist" | "album"; id: string }; profileId?: string };
-const identified = new Map<string, { query: string; sourceUrl: string; displayTitle?: string; expires: number }>();
+type Recording = { title: string; artist?: string; album?: string };
+type Link = { url: string; short?: boolean; collection?: { kind: "playlist" | "album"; id: string }; profileId?: string };
+type Match = { query: string; sourceUrl: string; displayTitle?: string; song?: Song };
+const identified = new Map<string, { result: Match; expires: number }>();
 
 function parseLink(source: Source, input: string): Link | null {
   if (!input || input.length > 2048) return null;
@@ -33,7 +38,7 @@ function parseLink(source: Source, input: string): Link | null {
     if (["youtube.com", "m.youtube.com", "music.youtube.com"].includes(host)) {
       id = path === "/watch" ? url.searchParams.get("v") : /^\/(?:shorts|embed|live)\/([\w-]+)\/?$/.exec(path)?.[1];
     }
-    if (id && /^[\w-]{11}$/.test(id)) return { url: `https://www.youtube.com/watch?v=${id}`, clip: path.startsWith("/shorts/") };
+    if (id && /^[\w-]{11}$/.test(id)) return { url: `https://www.youtube.com/watch?v=${id}` };
   }
   if (source === "spotify") {
     if (["spotify.link", "spotify.app.link", "spoti.fi"].includes(host) && /^\/[\w-]+\/?$/.test(path))
@@ -193,6 +198,75 @@ class LookupError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
+async function youtubeAudio(url: string, signal: AbortSignal): Promise<Recording | null> {
+  const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(36000)]);
+  const listen = () => fetch(`${base}/api/music/recognize/youtube`, {
+    method: "POST", headers: { "Content-Type": "application/octet-stream" },
+    body: new URL(url).searchParams.get("v"), cache: "no-store", redirect: "error",
+    signal: deadline,
+  }).catch(() => null);
+  let response = await listen();
+  // The shared model worker may still be finishing a previous request. A
+  // rate-limit response carries Retry-After and should be left alone.
+  for (const wait of [2000, 4000, 4000]) {
+    if (response?.status !== 429 || response.headers.has("retry-after")) break;
+    await response.body?.cancel();
+    await delay(wait, undefined, { signal: deadline });
+    response = await listen();
+  }
+  signal.throwIfAborted();
+  if (response?.status === 409) {
+    throw new LookupError("We heard more than one song. Try a video with just one track.", 422);
+  }
+  if (response?.status === 200) {
+    const data = await response.json();
+    if (typeof data.title === "string" && data.title.trim() && typeof data.artist === "string" && data.artist.trim()) {
+      const title = data.title.trim();
+      const artist = data.artist.trim();
+      const album = typeof data.album === "string" ? data.album : "";
+      // A sample of the original can survive in a remix or a cover. An
+      // explicit version label may veto a hit, never supply a missing one.
+      if (typeof data.videoTitle === "string") {
+        const heard = recordingVersion({ title: title + " " + artist, album }).split(",");
+        const advertised = recordingVersion({ title: data.videoTitle, album: "" });
+        if (advertised && advertised.split(",").some(tag => !heard.includes(tag))) {
+          throw new LookupError("We couldn’t confirm this version of the song.", 422);
+        }
+      }
+      return { title, artist, album };
+    }
+  }
+  const fallback = await recognize(url, signal);
+  if (fallback?.artist?.trim()) return fallback;
+  if (response?.status === 422) {
+    throw new LookupError("We couldn’t access this video’s audio. Try another public upload of the song.", 422);
+  }
+  if (!response || response.status === 429 || response.status >= 500) {
+    throw new LookupError("Audio recognition is busy or unavailable. Try again in a moment.", 503);
+  }
+  return null;
+}
+
+async function youtubeSong(track: Recording, signal: AbortSignal) {
+  const lead = track.artist!.split(/[,;&•·]/)[0].trim();
+  const queries = [`${track.title} by ${lead}`];
+  if (track.album) queries.push(`${track.album} ${lead}`);
+  const candidates: Song[] = [];
+  let available = false;
+  for (const query of queries) {
+    signal.throwIfAborted();
+    const page = await searchSongs(query.slice(0, 200), 30).catch(() => null);
+    if (!page) continue;
+    available = true;
+    candidates.push(...page.songs);
+    const song = verifiedRecording(track, candidates, true);
+    if (song) return song;
+  }
+  if (!available) throw new LookupError("The music catalogue is unavailable. Try again in a moment.", 503);
+  return null;
+}
+
 async function matchReelAudio(url: string, signal: AbortSignal): Promise<Recording | null> {
   const limit = 2 * 1024 * 1024;
   const response = await read(url, signal, false, "audio/*");
@@ -313,9 +387,12 @@ export async function POST(request: Request) {
   const input = parseLink(source, body.url.trim());
   if (!input) return Response.json({ error: source === "spotify" ? "Paste a Spotify track, album, playlist or profile link."
     : "Paste a video or Reel link from the selected platform." }, { status: 400 });
-  const cacheKey = input.clip ? `short:${input.url}` : input.url;
+  // The editable title suggestion is only requested by the manual fallback.
+  // A title preview must never satisfy a later recording lookup.
+  const audio = source === "youtube" && body.mode !== "title";
+  const cacheKey = audio ? `audio:${input.url}` : input.url;
   const cached = identified.get(cacheKey);
-  if (cached && cached.expires > Date.now()) return Response.json({ query: cached.query, sourceUrl: cached.sourceUrl, displayTitle: cached.displayTitle });
+  if (cached && cached.expires > Date.now()) return Response.json(cached.result);
   const signal = request.signal;
   try {
     const link = await expand(source, input, signal);
@@ -344,20 +421,24 @@ export async function POST(request: Request) {
       }
       if (!track) track = await recognize(link.url, signal);
     }
-    if (link && source === "youtube") {
-      if (link.clip) track = await recognize(link.url, signal).catch(() => null);
-      if (!track) {
-        const data = await oembed("https://www.youtube.com/oembed", link.url, signal).catch(() => null)
-          ?? await oembed("https://noembed.com/embed", link.url, signal).catch(() => null);
-        if (data) track = await videoRecording(data.title, data.author);
-        if (!track && !link.clip) track = await recognize(link.url, signal);
-      }
+    if (link && audio) {
+      track = await youtubeAudio(link.url, signal);
+      if (!track) throw new LookupError("We couldn’t identify the audio. Try a public video with clear music.", 422);
+    } else if (link && source === "youtube") {
+      const data = await oembed("https://www.youtube.com/oembed", link.url, signal).catch(() => null)
+        ?? await oembed("https://noembed.com/embed", link.url, signal).catch(() => null);
+      if (data) track = await videoRecording(data.title, data.author);
     }
     if (link && track?.title.trim()) {
       const query = (track.artist ? `${track.title.trim()} by ${track.artist}` : track.title.trim()).slice(0, 200);
-      const result = { query, sourceUrl: link.url, displayTitle: source === "youtube" ? track.title.trim() : undefined };
+      const result: Match = { query, sourceUrl: link.url, displayTitle: source === "youtube" ? track.title.trim() : undefined };
+      if (audio) {
+        const song = await youtubeSong(track, signal);
+        if (!song) return Response.json({ ...result, error: `We heard “${track.title}” by ${track.artist}, but couldn’t find that recording in Zyrava.` }, { status: 422 });
+        result.song = song;
+      }
       identified.delete(cacheKey);
-      identified.set(cacheKey, { ...result, expires: Date.now() + 3_600_000 });
+      identified.set(cacheKey, { result, expires: Date.now() + (audio ? 120_000 : 3_600_000) });
       if (identified.size > 512) identified.delete(identified.keys().next().value!);
       return Response.json(result);
     }
