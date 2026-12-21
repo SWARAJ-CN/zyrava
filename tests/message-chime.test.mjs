@@ -35,17 +35,24 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/chat-stickers.ts','ut
 let handler;
 function visit(node){if(ts.isCallExpression(node)&&node.expression.getText(provider)==='onCommunityEvent'&&node.arguments[0]?.text==='message:new')handler=node.arguments[1].getText(provider);ts.forEachChild(node,visit);}visit(provider);assert.ok(handler);
 function notifications({open=false,active=null,hidden=false,enabled=true}={}){
- const events=[],descriptions=[];const ctx={
+ const events=[],descriptions=[],titles=[];const ctx={
   chatPreviewText:stickers.chatPreviewText,
   receivedIdsRef:{current:new Set()},seenIdsRef:{current:new Set()},setMessagesByConversation:()=>{},
   chatOpenRef:{current:open},activeIdRef:{current:active},document:{hidden,hasFocus:()=>true},
   conversationsRef:{current:[{id:'thread',user:{name:'Friend'}}]},setConversations:()=>{},
   setRemoteUnread:()=>events.push('badge'),messageSoundEnabledRef:{current:enabled},
-  messageChimeRef:{current:{play:()=>events.push('sound')}},toast:{toast:({description})=>{descriptions.push(description);events.push('toast');}},
+  messageChimeRef:{current:{play:()=>events.push('sound')}},toast:{toast:({title,description})=>{titles.push(title);descriptions.push(description);events.push('toast');}},
  };
  const receive=vm.runInNewContext(ts.transpile(`(${handler})`,{target:ts.ScriptTarget.ES2022}),ctx);
- return {events,descriptions,receive:(mine=false,text='Hello')=>receive({message:{id:'message',conversationId:'thread',text,mine}})};
+ return {events,descriptions,titles,deliver:receive,receive:(mine=false,text='Hello')=>receive({message:{id:'message',conversationId:'thread',text,mine}})};
 }
+test('a chat alert shows the sender and sent text, keeping view-once captions private',()=>{
+ const h=notifications();
+ h.deliver({senderName:'Anu',message:{id:'one',conversationId:'new',text:'Listen to this!'}});
+ h.deliver({senderName:'Anu',message:{id:'two',conversationId:'new',text:'Private caption',viewOnce:true}});
+ assert.deepEqual(h.titles,['Anu','Anu']);
+ assert.deepEqual(h.descriptions,['Listen to this!','View-once message']);
+});
 test('incoming sticker alerts show only the sticker label for both silent and sound packs',()=>{
  for(const audio of [false,true]){
   const h=notifications();

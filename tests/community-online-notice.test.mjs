@@ -6,6 +6,49 @@ import ts from 'typescript';
 const code=ts.transpileModule(fs.readFileSync('lib/community-online-notice.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function load(extra={}){const ctx={exports:{},...extra};vm.runInNewContext(code,ctx);return ctx.exports;}
 
+function communityEvents(selfId) {
+ const source = ts.createSourceFile('community.tsx', fs.readFileSync('components/providers/CommunityProvider.tsx', 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+ const notices = [], handlers = {};
+ const { createOnlineNoticeGate, ONLINE_NOTICE } = load();
+ const ctx = {
+   userIdRef: { current: selfId }, chatOpenRef: { current: false }, document: { hidden: false },
+   onlineNoticeRef: { current: createOnlineNoticeGate(selfId) }, ONLINE_NOTICE,
+   toast: { toast: ({title, description}) => notices.push([title, description]) },
+   setOnlineIds() {}, updatePresence() {}, setRequests() {}, setRemoteRequests() {},
+ };
+ function visit(node) {
+   if (ts.isCallExpression(node) && node.expression.getText(source) === 'onCommunityEvent') {
+     const name = node.arguments[0].text;
+     if (name.startsWith('presence:') || name.startsWith('request:')) {
+       const callback = ts.transpile('(' + node.arguments[1].getText(source) + ')', {target: ts.ScriptTarget.ES2022});
+       handlers[name] = vm.runInNewContext(callback, ctx);
+     }
+   }
+   ts.forEachChild(node, visit);
+ }
+ visit(source);
+ return { handlers, notices };
+}
+
+test('ordinary presence events stay silent and private announcements must match the current account', () => {
+ const { handlers, notices } = communityEvents('owner');
+ handlers['presence:init']({online: []});
+ handlers['presence:update']({userId: 'visitor', online: true});
+ handlers['presence:notice']({recipientId: 'different-account', userId: 'visitor'});
+ assert.deepEqual(notices, []);
+ handlers['presence:notice']({recipientId: 'owner', userId: 'visitor'});
+ assert.equal(notices.length, 1);
+ assert.equal(notices[0][0], load().ONLINE_NOTICE.title);
+});
+
+test('only new incoming requests produce a chat request alert', () => {
+ const { handlers, notices } = communityEvents('listener');
+ handlers['request:received']({request: {id: 'r', user: {name: 'Anu'}}});
+ handlers['request:resolved']({requestId: 's', status: 'accepted'});
+ handlers['request:resolved']({requestId: 't', status: 'declined'});
+ assert.deepEqual(notices, [['Anu', 'New chat request']]);
+});
+
 test('online alerts ignore self, snapshots, duplicates, offline events and active Community',()=>{
  const {createOnlineNoticeGate}=load();const gate=createOnlineNoticeGate('self');
  assert.equal(gate.update('a',true,false,0),false);
@@ -32,12 +75,12 @@ test('a push displays the admin message verbatim and opens Community only for co
  const handlers={},notices=[];
  const self={addEventListener:(name,fn)=>handlers[name]=fn,registration:{showNotification:async(title,options)=>notices.push({title,...options})}};
  vm.runInNewContext(fs.readFileSync('public/sw.js','utf8'),{self,importScripts(){ self.zyravaBuild = 'test'; }});
- for(const kind of ['admin','idle','online','message']){
+ for(const kind of ['admin','idle','online','message','request']){
    let pending;
    handlers.push({data:{json:()=>({kind,title:'ZYRAVA',body:'this is the test notification from zyrava team'})},waitUntil:promise=>{pending=promise}});
    await pending;
    assert.equal(notices.at(-1).body,'this is the test notification from zyrava team');
-   assert.equal(notices.at(-1).data.action,['message','online'].includes(kind)?'zyrava:open-community':'zyrava:open-app');
+   assert.equal(notices.at(-1).data.action,['message','online','request'].includes(kind)?'zyrava:open-community':'zyrava:open-app');
  }
 });
 test('tapping a tray alert focuses the existing player and opens Community without navigating it',async()=>{

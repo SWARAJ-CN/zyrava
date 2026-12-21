@@ -33,6 +33,7 @@ export type CommunityEvent =
   | "people:changed"
   | "presence:init"
   | "presence:update"
+  | "presence:notice"
   | "typing"
   | "library:changed"
   | "history:changed";

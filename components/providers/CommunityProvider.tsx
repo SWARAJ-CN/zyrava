@@ -446,13 +446,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           lastSeenAt: string | null;
         };
         if (userId === userIdRef.current) return;
-        if (onlineNoticeRef.current?.update(userId, online, chatOpenRef.current && !document.hidden)) {
-          toast.toast({
-            ...ONLINE_NOTICE,
-            variant: "info",
-            action: { label: "Open Community", onPress: () => openChatActionRef.current() },
-          });
-        }
+        if (!online) onlineNoticeRef.current?.update(userId, false, false);
         setOnlineIds((current) => {
           const next = new Set(current);
           if (online) next.add(userId);
@@ -460,6 +454,21 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           return next;
         });
         updatePresence(user => user.id === userId ? { ...user, online, lastSeenAt } : user);
+      })
+    );
+
+    // Public presence updates only refresh status. The server sends this
+    // separate event to the one account eligible for arrival notices.
+    off.push(
+      onCommunityEvent("presence:notice", (payload) => {
+        const { recipientId, userId } = payload as { recipientId: string; userId: string };
+        if (recipientId !== userIdRef.current) return;
+        if (!onlineNoticeRef.current?.update(userId, true, chatOpenRef.current && !document.hidden)) return;
+        toast.toast({
+          ...ONLINE_NOTICE,
+          variant: "info",
+          action: { label: "Open Community", onPress: () => openChatActionRef.current() },
+        });
       })
     );
 
@@ -488,9 +497,12 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
           if (!open || !viewing) {
             if (!open) setRemoteUnread((count) => count + 1);
             if (messageSoundEnabledRef.current) messageChimeRef.current?.play();
+            const preview = message.viewOnce ? "View-once message" : chatPreviewText(message.text).trim();
             toast.toast({
               title: senderName ?? thread?.user.name ?? "A listener",
-              description: chatPreviewText(message.text).slice(0, 120) || (message.attachment ? `Sent ${message.attachment.kind === "image" ? "a photo" : message.attachment.kind === "video" ? "a video" : "audio"}` : "New message"),
+              description: preview ? Array.from(preview).slice(0, 120).join("") : message.attachment
+                ? { image: "Sent a photo", video: "Sent a video", audio: "Sent audio" }[message.attachment.kind]
+                : "New message",
               variant: "info",
             });
           }
@@ -554,7 +566,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
             : { ...current, incoming: [request, ...current.incoming] }
         );
         setRemoteRequests((count) => count + 1);
-        if (!chatOpenRef.current) toast.success(`${request.user.name} wants to chat`, "Open Community to answer.");
+        if (!chatOpenRef.current) toast.toast({ title: request.user.name, description: "New chat request", variant: "info" });
       })
     );
 
@@ -565,12 +577,11 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
     }));
     off.push(
       onCommunityEvent("request:resolved", (payload) => {
-        const { requestId, status: next } = payload as { requestId: string; status: string };
+        const { requestId } = payload as { requestId: string };
         setRequests((current) => ({
           ...current,
           outgoing: current.outgoing.filter((item) => item.id !== requestId),
         }));
-        if (next === "accepted") toast.success("Request accepted", "You can message each other now.");
       })
     );
 
