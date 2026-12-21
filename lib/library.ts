@@ -52,6 +52,29 @@ export function dropLike(songId: string): Promise<void> {
   return apiFetch<void>("/api/library/unlike", { method: "POST", body: { songId } });
 }
 
+export interface LikeMove {
+  songId: string;
+  targetId: string;
+  position: "before" | "after";
+}
+
+// The table may show search matches only. Apply the move to the full library.
+export function moveLikedSong(liked: Song[], { songId, targetId, position }: LikeMove): Song[] {
+  const from = liked.findIndex(song => song.id === songId);
+  const target = liked.findIndex(song => song.id === targetId);
+  if (from < 0 || target < 0 || from === target) return liked;
+  const to = target + Number(position === "after") - Number(from < target);
+  if (from === to) return liked;
+  const next = liked.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+export function saveLikeMove(move: LikeMove): Promise<void> {
+  return apiFetch<void>("/api/library/likes/move", { method: "POST", body: move });
+}
+
 export function createServerPlaylist(key: string, name: string, signal?: AbortSignal): Promise<unknown> {
   return apiFetch("/api/library/playlist", { method: "POST", body: { key, name }, signal });
 }

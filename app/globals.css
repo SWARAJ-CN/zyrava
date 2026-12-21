@@ -2216,6 +2216,52 @@ html:has(#why-an-account) { scroll-padding-block-start: 0; }
   .auth-actions { grid-column: 2; grid-row: 2; }
 }
 
+.liked-collection .table__row:has([data-active-song]) {
+  background: var(--accent-soft);
+}
+
+.liked-collection [data-reordering] {
+  cursor: grabbing;
+}
+
+/* Avoid repainting the player's large blur layers on every drag frame. */
+body:has(.liked-collection [data-reordering]) aside[aria-label="Now playing"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+body:has(.liked-collection [data-reordering]) .beat-glow i {
+  filter: none;
+  animation-play-state: paused;
+}
+
+.liked-collection [role="presentation"]:has(> [data-moving], > .react-aria-DropIndicator[data-drop-target]) {
+  /* The virtualizer puts each row in its own stacking context. */
+  z-index: 2 !important;
+}
+
+.liked-collection .table__row[data-moving] {
+  will-change: transform;
+  outline: none;
+  background: var(--surface-secondary);
+  box-shadow: inset 3px 0 var(--accent), 0 5px 18px rgb(0 0 0 / 24%);
+}
+
+.liked-collection .table__row[data-moving] .table__cell {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liked-collection [data-reordering] .table__row:not([data-moving]) {
+    transition: transform 110ms ease-out;
+  }
+}
+
+.liked-collection .react-aria-DropIndicator[data-drop-target] {
+  height: 100%;
+  background: var(--accent);
+}
+
 @media (max-width: 640px) {
   .playlist-tracks .home-song-row {
     display: grid;

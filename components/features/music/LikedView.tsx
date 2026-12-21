@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { CollectionHero, OutlineAction, RoundPlay } from "@/components/features/music/CollectionHero";
-import { SongRows, SongTableHead } from "@/components/features/music/SongRows";
+import { LikedSongsTable } from "@/components/features/music/LikedSongsTable";
 import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
@@ -30,7 +30,7 @@ export function LikedView() {
   const [searchOpen, setSearchOpen] = useState(false);
   const searchId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLTableElement>(null);
   useEffect(() => {
     if (searchOpen) searchRef.current?.focus();
   }, [searchOpen]);
@@ -173,24 +173,13 @@ export function LikedView() {
       <div className="snow-card mt-4 rounded-xl border border-separator bg-surface p-2 sm:p-3">
         {query.trim() ? <p role="status" className="px-2 pb-3 pt-1 text-xs text-muted">{filtered.length} of {liked.length} liked songs</p> : null}
         {liked.length ? (
-          <>
-            <SongTableHead />
-            <div
-              ref={listRef}
-              role="region"
-              aria-label="Liked songs list"
-              tabIndex={0}
-              className="scrollbar-none max-h-[min(60dvh,36rem)] overflow-y-auto overscroll-y-contain rounded-lg focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              {filtered.length ? <SongRows songs={filtered} label="Liked songs" table /> : (
-                <div className="px-4 py-12 text-center">
-                  <p className="text-sm font-semibold text-foreground">No matching liked songs</p>
-                  <p className="mt-1 text-xs text-muted">Try another song, artist, or album.</p>
-                  <button type="button" onClick={() => { updateQuery(""); searchRef.current?.focus(); }} className="mt-3 rounded-full px-3 py-2 text-xs font-semibold text-brand hover:bg-accent-soft">Clear search</button>
-                </div>
-              )}
+          filtered.length ? <LikedSongsTable songs={filtered} listRef={listRef} /> : (
+            <div className="px-4 py-12 text-center">
+              <p className="text-sm font-semibold text-foreground">No matching liked songs</p>
+              <p className="mt-1 text-xs text-muted">Try another song, artist, or album.</p>
+              <button type="button" onClick={() => { updateQuery(""); searchRef.current?.focus(); }} className="mt-3 rounded-full px-3 py-2 text-xs font-semibold text-brand hover:bg-accent-soft">Clear search</button>
             </div>
-          </>
+          )
         ) : (
           <div className="grid place-items-center gap-3 px-6 py-16 text-center">
             <span className="grid size-12 place-items-center rounded-full bg-danger-soft text-danger-soft-foreground">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import Image from "next/image";
 import { ShareSongButton } from "@/components/features/music/ShareSongButton";
 import { Icon } from "@/components/ui/icons";
@@ -11,7 +12,7 @@ import { Waveform } from "@/components/features/music/Waveform";
 import { cn } from "@/lib/cn";
 import type { Song } from "@/lib/saavn";
 
-function formatSeconds(value: number): string {
+export function formatSeconds(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "0:00";
   const minutes = Math.floor(value / 60);
   const seconds = Math.round(value % 60);
@@ -112,6 +113,160 @@ export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: bool
   );
 }
 
+/** Keep the player and library controls identical in lists and the draggable table. */
+export function useSongCells(songs: Song[], label: string, table = true, device = false) {
+  const { startQueue, current, playing, togglePlay, visualizerReady, getAnalyser } =
+    useMusicPlayer();
+  const { isLiked, toggleLike, openPicker } = useLibrary();
+  const { exportCopy } = useOffline();
+
+  /** Live bars, with the CSS mimic when CORS keeps the analyser away. */
+  const renderWave = useCallback((className: string, tone: string) => (
+    <span className={cn("grid place-items-center", className)}>
+      {visualizerReady ? (
+        <Waveform
+          getAnalyser={getAnalyser}
+          active={playing}
+          className={cn("h-full w-full", tone)}
+        />
+      ) : (
+        <span className={cn("eq", tone)}>
+          <span />
+          <span />
+          <span />
+        </span>
+      )}
+    </span>
+  ), [getAnalyser, playing, visualizerReady]);
+
+  const activeId = current?.id;
+  return useCallback((song: Song, index: number) => {
+    const active = activeId === song.id;
+    const liked = !device && isLiked(song);
+    /** Rows of device audio: the copy is already here, so the button hands
+     *  it back out as a file instead of saving it again. */
+    const actions = device ? (
+      <button
+        type="button"
+        onClick={() => void exportCopy(song.id)}
+        aria-label={`Export a copy of ${song.title}`}
+        title="Export a copy"
+        className={ROW_ACTION}
+      >
+        <Icon name="download" className="size-4" />
+      </button>
+    ) : (
+      <>
+        <button
+          type="button"
+          onClick={() => toggleLike(song)}
+          aria-pressed={liked}
+          aria-label={
+            liked ? `Remove ${song.title} from Liked songs` : `Like ${song.title}`
+          }
+          title={liked ? "Liked" : "Like this song"}
+          className={ROW_ACTION}
+        >
+          <Icon
+            name="heart"
+            className={cn("size-4", liked && "fill-danger text-danger")}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => openPicker(song)}
+          aria-label={`Add ${song.title} to a playlist`}
+          title="Add to playlist"
+          className={ROW_ACTION}
+        >
+          <Icon name="plus" className="size-4" />
+        </button>
+        <ShareSongButton song={song} />
+        <SaveToDevice song={song} />
+      </>
+    );
+    const position = table ? (
+      <span className="grid w-6 flex-none place-items-center">
+        {active && playing ? (
+          <>
+            <span className="h-4 w-4 group-hover:hidden">
+              {renderWave("h-full w-full", "text-brand")}
+            </span>
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={`Pause ${song.title}`}
+              className="hidden place-items-center text-brand group-hover:grid"
+            >
+              <Icon name="pause" className="size-3.5 fill-current" />
+            </button>
+          </>
+        ) : (
+          <>
+            <span
+              className={cn(
+                "text-xs tabular-nums group-hover:hidden",
+                active ? "text-brand" : "text-muted"
+              )}
+            >
+              {index + 1}
+            </span>
+            <button
+              type="button"
+              onClick={() => (active ? togglePlay() : startQueue(songs, label, index))}
+              aria-label={active ? `Resume ${song.title}` : `Play ${song.title}`}
+              className="hidden place-items-center text-foreground group-hover:grid"
+            >
+              <Icon name="play" className="size-3.5 fill-current" />
+            </button>
+          </>
+        )}
+      </span>
+    ) : null;
+    const title = (
+      <button
+        type="button"
+        onClick={() => startQueue(songs, label, index)}
+        aria-label={`Play ${song.title} by ${song.artist}`}
+        className="flex min-w-0 flex-1 items-center gap-3 text-start"
+      >
+        <span className="relative size-11 flex-none overflow-hidden rounded-lg bg-surface-muted">
+          {song.image ? (
+            <Image
+              src={song.image}
+              alt=""
+              draggable={false}
+              width={88}
+              height={88}
+              sizes="44px"
+              className="size-full object-cover"
+            />
+          ) : (
+            <Icon name="music" className="m-auto size-4 text-faint-foreground" />
+          )}
+          {!table ? (
+            <span className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+              <Icon name="play" className="size-3.5 fill-white text-white" />
+            </span>
+          ) : null}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn(
+              "block truncate text-sm font-semibold",
+              active ? "text-brand" : "text-foreground"
+            )}
+          >
+            {song.title}
+          </span>
+          <span className="block truncate text-[11px] text-muted">{song.artist}</span>
+        </span>
+      </button>
+    );
+    return { active, position, title, actions };
+  }, [activeId, device, exportCopy, isLiked, label, openPicker, playing, renderWave, songs, startQueue, table, toggleLike, togglePlay]);
+}
+
 /**
  * Shared track row for the Liked and Playlist home tabs.
  *
@@ -142,77 +297,11 @@ export function SongRows({
   /** Keep in step with <SongTableHead album> or the columns drift apart. */
   album?: boolean;
 }) {
-  const { startQueue, current, playing, togglePlay, visualizerReady, getAnalyser } =
-    useMusicPlayer();
-  const { isLiked, toggleLike, openPicker } = useLibrary();
-  const { exportCopy } = useOffline();
-
-  /** Live bars, with the CSS mimic when CORS keeps the analyser away. */
-  const renderWave = (className: string, tone: string) => (
-    <span className={cn("grid place-items-center", className)}>
-      {visualizerReady ? (
-        <Waveform
-          getAnalyser={getAnalyser}
-          active={playing}
-          className={cn("h-full w-full", tone)}
-        />
-      ) : (
-        <span className={cn("eq", tone)}>
-          <span />
-          <span />
-          <span />
-        </span>
-      )}
-    </span>
-  );
-
+  const cells = useSongCells(songs, label, table, device);
   return (
     <div className={cn("flex flex-col", table ? "gap-0.5 pt-1" : "gap-0.5")}>
       {songs.map((song, index) => {
-        const active = current?.id === song.id;
-        /** Rows of device audio: the copy is already here, so the button hands
-         *  it back out as a file instead of saving it again. */
-        const actions = device ? (
-          <button
-            type="button"
-            onClick={() => void exportCopy(song.id)}
-            aria-label={`Export a copy of ${song.title}`}
-            title="Export a copy"
-            className={ROW_ACTION}
-          >
-            <Icon name="download" className="size-4" />
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => toggleLike(song)}
-              aria-pressed={isLiked(song)}
-              aria-label={
-                isLiked(song) ? `Remove ${song.title} from Liked songs` : `Like ${song.title}`
-              }
-              title={isLiked(song) ? "Liked" : "Like this song"}
-              className={ROW_ACTION}
-            >
-              <Icon
-                name="heart"
-                className={cn("size-4", isLiked(song) && "fill-danger text-danger")}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => openPicker(song)}
-              aria-label={`Add ${song.title} to a playlist`}
-              title="Add to playlist"
-              className={ROW_ACTION}
-            >
-              <Icon name="plus" className="size-4" />
-            </button>
-            <ShareSongButton song={song} />
-            <SaveToDevice song={song} />
-          </>
-        );
-
+        const { active, position, title, actions } = cells(song, index);
         return (
           <div
             key={song.id}
@@ -222,82 +311,8 @@ export function SongRows({
               table && active && "bg-accent-soft"
             )}
           >
-            {table ? (
-              <span className="grid w-6 flex-none place-items-center">
-                {active && playing ? (
-                  <>
-                    <span className="h-4 w-4 group-hover:hidden">
-                      {renderWave("h-full w-full", "text-brand")}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={togglePlay}
-                      aria-label={`Pause ${song.title}`}
-                      className="hidden place-items-center text-brand group-hover:grid"
-                    >
-                      <Icon name="pause" className="size-3.5 fill-current" />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span
-                      className={cn(
-                        "text-xs tabular-nums group-hover:hidden",
-                        active ? "text-brand" : "text-muted"
-                      )}
-                    >
-                      {index + 1}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => (active ? togglePlay() : startQueue(songs, label, index))}
-                      aria-label={active ? `Resume ${song.title}` : `Play ${song.title}`}
-                      className="hidden place-items-center text-foreground group-hover:grid"
-                    >
-                      <Icon name="play" className="size-3.5 fill-current" />
-                    </button>
-                  </>
-                )}
-              </span>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => startQueue(songs, label, index)}
-              aria-label={`Play ${song.title} by ${song.artist}`}
-              className="flex min-w-0 flex-1 items-center gap-3 text-start"
-            >
-              <span className="relative size-11 flex-none overflow-hidden rounded-lg bg-surface-muted">
-                {song.image ? (
-                  <Image
-                    src={song.image}
-                    alt=""
-                    width={88}
-                    height={88}
-                    sizes="44px"
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  <Icon name="music" className="m-auto size-4 text-faint-foreground" />
-                )}
-                {!table ? (
-                  <span className="absolute inset-0 grid place-items-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Icon name="play" className="size-3.5 fill-white text-white" />
-                  </span>
-                ) : null}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span
-                  className={cn(
-                    "block truncate text-sm font-semibold",
-                    active ? "text-brand" : "text-foreground"
-                  )}
-                >
-                  {song.title}
-                </span>
-                <span className="block truncate text-[11px] text-muted">{song.artist}</span>
-              </span>
-            </button>
+            {position}
+            {title}
 
             {table && album ? (
               <span className="hidden min-w-0 flex-1 truncate text-[11px] text-muted lg:block">

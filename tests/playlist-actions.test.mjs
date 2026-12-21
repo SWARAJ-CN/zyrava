@@ -69,6 +69,22 @@ function library(apiFetch, fetch) {
   return load('library', { '@/lib/api': { apiFetch }, '@/lib/user-error': errors }, fetch);
 }
 
+test('like moves use song IDs even when search hides other rows, and leave the playing queue intact', async () => {
+  const writes = [];
+  const { moveLikedSong, saveLikeMove } = library(async (path, init) => writes.push({ path, ...init }));
+  const [a, b, c, d] = songs;
+  const original = Object.freeze([a, b, c, d]);
+  const move = { songId: a.id, targetId: c.id, position: 'after' };
+  const moved = moveLikedSong(original, move);
+  assert.deepEqual(moved, [b, c, a, d]);
+  assert.deepEqual(moveLikedSong(moved, { songId: a.id, targetId: b.id, position: 'before' }), original);
+  assert.equal(moveLikedSong(moved, move), moved);
+  assert.equal(moveLikedSong(original, { ...move, targetId: a.id }), original);
+  assert.equal(moveLikedSong(original, { ...move, targetId: 'removed' }), original);
+  await saveLikeMove(move);
+  assert.deepEqual(writes, [{ path: '/api/library/likes/move', method: 'POST', body: move }]);
+});
+
 test('saving a catalogue playlist preserves order and identity across the account API batches', async () => {
   const writes = [];
   const api = library(async (url, { body }) => writes.push({ url, ...body }), async url => {

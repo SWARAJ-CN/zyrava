@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -29,9 +30,12 @@ import {
   dropLike,
   dropPlaylistSong,
   fetchLibrary,
+  moveLikedSong,
   saveCatalogueCopy,
+  saveLikeMove,
   saveLikes,
   savePlaylistSongs,
+  type LikeMove,
   type ServerLibrary,
 } from "@/lib/library";
 import type { PlaylistDetail, PlaylistSummary, Song } from "@/lib/saavn";
@@ -48,11 +52,17 @@ interface LibraryState {
   playlists: Playlist[];
 }
 
+interface LikeChange {
+  apply: (liked: Song[]) => Song[];
+  save: () => Promise<void>;
+}
+
 interface LibraryContextValue {
   liked: Song[];
   playlists: Playlist[];
   isLiked: (song: Song) => boolean;
   toggleLike: (song: Song) => void;
+  moveLike: (move: LikeMove) => void;
   createPlaylist: (name: string) => string | null;
   saveCataloguePlaylist: (playlist: PlaylistSummary | PlaylistDetail) => Promise<void>;
   savingPlaylistIds: ReadonlySet<string>;
@@ -140,6 +150,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [nameError, setNameError] = useState<string | null>(null);
   const loadedFor = useRef<string | null>(null);
   const latest = useRef(state);
+  const likeWrites = useRef<LikeChange[]>([]);
+  const likeVersion = useRef(0);
   const imports = useRef(new Map<string, AbortController>());
   const [savingPlaylistIds, setSavingPlaylistIds] = useState<ReadonlySet<string>>(new Set());
 
@@ -196,6 +208,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
       loadedFor.current = null;
+      likeWrites.current = [];
       for (const controller of pending.values()) controller.abort();
       pending.clear();
     };
@@ -227,9 +240,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         // A playlist import sends several writes. Wait for the complete copy.
-        if (imports.current.size) return schedule();
+        if (imports.current.size || likeWrites.current.length) return schedule();
+        const version = likeVersion.current;
         void fetchLibrary()
           .then((server) => {
+            if (alive && version !== likeVersion.current) return schedule();
             if (alive && server && !imports.current.size && loadedFor.current === userId) {
               setState(fromServer(server));
             }
@@ -245,10 +260,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id]);
 
-  /**
-   * Changes the library at once, then writes it to the account; a write that
-   * fails leaves the library exactly as it was and says so.
-   */
+  /** A failed playlist edit must leave any intervening like moves intact. */
   const commit = useCallback(
     (updater: (previous: LibraryState) => LibraryState, save: () => Promise<unknown>) => {
       /* Nobody's library to change: a trial visitor is stopped here rather than
@@ -257,7 +269,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const before = latest.current;
       setState((previous) => updater(previous));
       void save().catch((error: unknown) => {
-        setState(before);
+        if (loadedFor.current !== user.id) return;
+        setState(previous => ({ ...previous, playlists: before.playlists }));
         toast({
           title: userMessage(error, "Could not reach your account."),
           description: "The change was not saved.",
@@ -268,32 +281,64 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [toast, user]
   );
 
-  const isLiked = useCallback(
-    (song: Song) => state.liked.some((entry) => entry.id === song.id),
-    [state.liked]
-  );
+  const likedIds = useMemo(() => new Set(state.liked.map(song => song.id)), [state.liked]);
+  const isLiked = useCallback((song: Song) => likedIds.has(song.id), [likedIds]);
+
+  // Serialize likes and moves so a quick second drag cannot overtake the first.
+  // On failure, replay only the remaining changes over the last saved order.
+  const changeLikes = useCallback(async (change: LikeChange) => {
+    if (!user || loadedFor.current !== user.id) return;
+    const queue = likeWrites.current;
+    likeVersion.current++;
+    queue.push(change);
+    setState(previous => ({ ...previous, liked: change.apply(previous.liked) }));
+    if (queue.length > 1) return;
+    let confirmed = latest.current.liked;
+    while (queue.length && queue === likeWrites.current) {
+      const current = queue[0];
+      try {
+        await current.save();
+        confirmed = current.apply(confirmed);
+        queue.shift();
+      } catch (error) {
+        if (queue !== likeWrites.current) return;
+        queue.shift();
+        const liked = queue.reduce((songs, next) => next.apply(songs), confirmed);
+        setState(previous => ({ ...previous, liked }));
+        toast({ title: userMessage(error, "Couldn’t save your liked songs."), description: "The change was not saved.", variant: "error" });
+      }
+    }
+  }, [toast, user]);
+
+  const moveLike = useCallback((move: LikeMove) => {
+    const liked = latest.current.liked;
+    if (moveLikedSong(liked, move) === liked) return;
+    void changeLikes({
+      apply: liked => moveLikedSong(liked, move),
+      save: () => saveLikeMove(move),
+    });
+  }, [changeLikes]);
 
   const toggleLike = useCallback(
     (song: Song) => {
       if (!requireAuth("like")) return;
-      const nowLiked = !state.liked.some((entry) => entry.id === song.id);
+      if (!user || loadedFor.current !== user.id) {
+        toast({ title: "Your library is still loading. Try again in a moment." });
+        return;
+      }
+      const nowLiked = !isLiked(song);
       record(nowLiked ? "like" : "unlike", song);
-      commit(
-        (previous) => {
-          const exists = previous.liked.some((entry) => entry.id === song.id);
-          return {
-            ...previous,
-            liked: exists
-              ? previous.liked.filter((entry) => entry.id !== song.id)
-              : [song, ...previous.liked],
-          };
+      void changeLikes({
+        apply: liked => {
+          const rest = liked.filter(entry => entry.id !== song.id);
+          return nowLiked ? [song, ...rest] : rest;
         },
-        () => (nowLiked ? saveLikes([song]) : dropLike(song.id))
-      );
+        save: () => (nowLiked ? saveLikes([song]) : dropLike(song.id)),
+      });
       if (nowLiked) success("Added to Liked songs", song.title);
       else toast({ title: "Removed from Liked songs", description: song.title });
     },
-    [commit, record, requireAuth, state.liked, success, toast]
+    [changeLikes, isLiked, record, requireAuth, success, toast, user]
   );
 
   const createPlaylist = useCallback(
@@ -492,6 +537,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         playlists: state.playlists,
         isLiked,
         toggleLike,
+        moveLike,
         createPlaylist,
         saveCataloguePlaylist,
         savingPlaylistIds,
