@@ -8,11 +8,13 @@ import { useLibrary } from "@/components/providers/LibraryProvider";
 import { Icon } from "@/components/ui/icons";
 import { moveLikedSong, type LikeMove } from "@/lib/library";
 import type { Song } from "@/lib/saavn";
+import { TrackActions } from "./HomeTrackCards";
 import { formatSeconds, useSongCells } from "./SongRows";
 
 type TableProps = { songs: Song[]; listRef: RefObject<HTMLTableElement | null> };
 type Move = (change: LikeMove) => void;
 const HEADER_HEIGHT = 36;
+const TABLE_LAYOUT = { rowHeight: 57, headingHeight: HEADER_HEIGHT };
 const SCROLL_EDGE = 36;
 
 // Keep pointer movement off the React render path. HeroUI handles keyboard
@@ -25,6 +27,7 @@ function usePointerReorder(listRef: TableProps["listRef"], songs: Song[], indice
 
     const start = (event: PointerEvent) => {
       if (!event.isPrimary || event.button !== 0 || cancel || !(event.target instanceof Element)) return;
+      if (event.target.closest("[data-song-actions]")) return;
       // Swiping outside the grip must still scroll the list on touch screens.
       if (event.pointerType !== "mouse" && !event.target.closest("[data-grip]")) return;
       const row = event.target.closest<HTMLElement>("[data-song-id]");
@@ -154,13 +157,12 @@ function usePointerReorder(listRef: TableProps["listRef"], songs: Song[], indice
 type SongCells = ReturnType<typeof useSongCells>;
 const SongCellsContext = createContext<((song: Song) => ReturnType<SongCells>) | null>(null);
 
-function LikedSongCell({ song, column }: { song: Song; column: "position" | "title" | "actions" }) {
+function LikedSongCell({ song, column }: { song: Song; column: "position" | "title" }) {
   const render = useContext(SongCellsContext);
   if (!render) return null;
-  const { active, position, title, actions } = render(song);
+  const { active, position, title } = render(song);
   if (column === "position") return <div className="grid place-items-center">{position}</div>;
-  if (column === "title") return <div data-active-song={active || undefined} className="flex min-w-0 [&>button]:gap-2">{title}</div>;
-  return <div className="grid grid-cols-2 justify-items-center @[24rem]:grid-cols-4">{actions}</div>;
+  return <div data-active-song={active || undefined} className="flex min-w-0 [&>button]:gap-2">{title}</div>;
 }
 
 export function LikedSongsTable({ songs, listRef }: TableProps) {
@@ -186,8 +188,6 @@ const LikedTable = memo(function LikedTable({ songs, listRef, moveLike }: TableP
     observer.observe(list);
     return () => observer.disconnect();
   }, [listRef]);
-  const compact = width < 384;
-  const layoutOptions = useMemo(() => ({ rowHeight: compact ? 77 : 57, headingHeight: HEADER_HEIGHT }), [compact]);
   const showPosition = width >= 520;
   const showAlbum = width >= 680;
   const showDuration = width >= 304;
@@ -207,9 +207,9 @@ const LikedTable = memo(function LikedTable({ songs, listRef, moveLike }: TableP
   const { dragAndDropHooks } = useDragAndDrop(options);
 
   return (
-    <Table variant="secondary" className="@container">
+    <Table variant="secondary">
       <Table.ResizableContainer className="overflow-hidden">
-        <Virtualizer layout={TableLayout} layoutOptions={layoutOptions} shouldObserveItemSize={false}>
+        <Virtualizer layout={TableLayout} layoutOptions={TABLE_LAYOUT} shouldObserveItemSize={false}>
           <Table.Content ref={listRef} aria-label="Liked songs list" dragAndDropHooks={dragAndDropHooks}
             className="scrollbar-none max-h-[min(60dvh,36rem)] overflow-y-auto overscroll-y-contain rounded-lg">
             <Table.Header className="[&_[role=columnheader]]:h-full [&_[role=columnheader]]:px-1 [&_[role=columnheader]]:text-[10px] [&_[role=columnheader]]:font-semibold [&_[role=columnheader]]:uppercase [&_[role=columnheader]]:tracking-wider [&_[role=columnheader]]:after:hidden">
@@ -220,7 +220,7 @@ const LikedTable = memo(function LikedTable({ songs, listRef, moveLike }: TableP
               {showDuration && <Table.Column id="duration" width={48} minWidth={48} className="text-center">
                 <Icon name="clock" className="inline-block size-3.5" /><span className="sr-only">Duration</span>
               </Table.Column>}
-              <Table.Column id="actions" width={compact ? 72 : 144} minWidth={72} className="text-center">Actions</Table.Column>
+              <Table.Column id="actions" width={width < 384 ? 80 : 96} minWidth={80} className="text-center">Actions</Table.Column>
             </Table.Header>
             <Table.Body items={songs} dependencies={[canMove, showPosition, showAlbum, showDuration]}>
               {song => (
@@ -237,7 +237,9 @@ const LikedTable = memo(function LikedTable({ songs, listRef, moveLike }: TableP
                   <Table.Cell><LikedSongCell song={song} column="title" /></Table.Cell>
                   {showAlbum && <Table.Cell className="text-xs text-muted"><span className="truncate">{song.album || "—"}</span></Table.Cell>}
                   {showDuration && <Table.Cell className="text-center text-xs tabular-nums text-muted">{formatSeconds(song.duration)}</Table.Cell>}
-                  <Table.Cell><LikedSongCell song={song} column="actions" /></Table.Cell>
+                  <Table.Cell data-song-actions>
+                    <TrackActions song={song} compact className="grid-cols-2" />
+                  </Table.Cell>
                 </Table.Row>
               )}
             </Table.Body>

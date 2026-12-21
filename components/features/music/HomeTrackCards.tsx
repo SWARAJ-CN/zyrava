@@ -103,7 +103,9 @@ export function TrackActions({ song, className, compact, resolveSong, row }: {
         <ShareSongButton song={song} />
         <SaveToDevice song={song} />
       </div>}
-      {menu && <Modal open onClose={() => setMenu(null)} size="sm" title={menu.title} description={menu.artist}>
+      {menu && <Modal open onClose={() => setMenu(null)} size="sm"
+        title={<span className="block truncate pe-7" title={menu.title}>{menu.title}</span>}
+        description={menu.artist && <span className="block truncate" title={menu.artist}>{menu.artist}</span>}>
         <div className="grid gap-2">
           <button type="button" onClick={() => { setMenu(null); openPicker(menu); }}
             className="flex min-h-12 items-center gap-3 rounded-xl px-4 text-sm font-semibold hover:bg-surface-secondary">
