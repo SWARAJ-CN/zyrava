@@ -465,7 +465,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
 
     off.push(
       onCommunityEvent("message:new", (payload) => {
-        const { message } = payload as { message: MessageItem };
+        const { message, senderName } = payload as { message: MessageItem; senderName?: string };
         const duplicate = receivedIdsRef.current.has(message.id);
         receivedIdsRef.current.add(message.id);
         if (receivedIdsRef.current.size > 256) receivedIdsRef.current.delete(receivedIdsRef.current.values().next().value!);
@@ -489,7 +489,7 @@ export function CommunityProvider({ children }: { children: ReactNode }) {
             if (!open) setRemoteUnread((count) => count + 1);
             if (messageSoundEnabledRef.current) messageChimeRef.current?.play();
             toast.toast({
-              title: thread?.user.name ?? "A listener",
+              title: senderName ?? thread?.user.name ?? "A listener",
               description: chatPreviewText(message.text).slice(0, 120) || (message.attachment ? `Sent ${message.attachment.kind === "image" ? "a photo" : message.attachment.kind === "video" ? "a video" : "audio"}` : "New message"),
               variant: "info",
             });

@@ -16,12 +16,13 @@ const relevance = load("lib/search-relevance.ts");
 const discovery = load("lib/discovery-feed.ts");
 const filters = load("components/features/music/filters.ts");
 const mix = load("lib/feed-mix.ts");
-function endpoint(searchSongs, fetch, chart = [], getMixHighlights = async () => ({ trending: [], releases: [] })) {
+function endpoint(searchSongs, fetch, chart = [], getMixHighlights = async () => ({ trending: [], releases: [] }), after = () => {}) {
   const trending = load("lib/trending-mix.ts", {
     "@/components/features/music/filters": filters, "./feed-mix": mix,
     "@/lib/saavn": { dedupeSongs: songs => songs, getMixHighlights, getPlaylistDetail: async () => ({ songs: chart }) },
   });
   const { GET } = load("app/api/music/regional/route.ts", {
+    "next/server": { after },
     "@/lib/regional-catalogues": catalogues, "@/lib/search-relevance": relevance,
     "@/lib/discovery-feed": discovery, "@/lib/trending-mix": trending,
     "@/components/features/music/filters": filters, "@/lib/feed-mix": mix,
@@ -29,6 +30,25 @@ function endpoint(searchSongs, fetch, chart = [], getMixHighlights = async () =>
   }, fetch);
   return query => GET(new Request("https://example.invalid/api/music/regional?" + query));
 }
+test("only the first regional page counts and the counter receives just the catalogue code", async () => {
+  const pending = [], requests = [];
+  const get = endpoint(async () => ({ songs: [], total: 0 }), async (url, options) => {
+    if (options.method !== "POST") return new Response(null, { status: 404 });
+    requests.push({ url, options });
+    throw new Error("Analytics unavailable");
+  }, [], undefined, task => pending.push(task));
+  assert.equal((await get("country=IN&state=IN-KL&lat=10&user=id")).status, 200);
+  assert.equal((await get("country=IN&state=IN-KL&page=2")).status, 200);
+  assert.equal((await get("country=BR")).status, 200);
+  assert.equal((await get("country=US&state=IN-KL")).status, 400);
+  assert.equal(requests.length, 0);
+  await Promise.all(pending.map(task => task()));
+  assert.deepEqual(requests.map(({ options }) => JSON.parse(options.body)), [{ code: "IN-KL" }, { code: "BR" }]);
+  for (const { url, options } of requests) {
+    assert.equal(new URL(url).pathname, "/api/visits/regional-mix");
+    assert.deepEqual(options.headers, { "Content-Type": "application/json" });
+  }
+});
 test("coordinates resolve to state catalogues or country charts without a geocoder request", async () => {
   const { locateMusicArea } = load("lib/locate-music-area.ts", {
     "@rapideditor/country-coder": await import("@rapideditor/country-coder"),

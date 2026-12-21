@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { selectDiscoveryTracks } from "@/lib/discovery-feed";
 import { getRegionalTrending, rankTrendingMix } from "@/lib/trending-mix";
 import { rankMixDiscovery } from "@/lib/feed-mix";
@@ -83,6 +84,16 @@ export async function GET(request: Request) {
   }
   try {
     const data = state ? await statePage(stateLanguages[state], page) : await countryPage(country, page);
+    if (page === 1) {
+      // Only the catalogue code goes into the daily total. Never forward request headers or cookies.
+      after(async () => {
+        const api = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+        await fetch(api + "/api/visits/regional-mix", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: state ?? country }), signal: AbortSignal.timeout(3000),
+        }).catch(() => { /* Analytics must not interrupt playback. */ });
+      });
+    }
     return Response.json(data, { headers: { "Cache-Control": "public, s-maxage=300" } });
   } catch {
     return Response.json({ error: "Regional tracks are temporarily unavailable. Try again." }, { status: 502 });
