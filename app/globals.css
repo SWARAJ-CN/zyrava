@@ -63,13 +63,10 @@
 }
 
 :root {
-  /* Inter everywhere. Declared unlayered so it outranks the theme
-     layer's system stack; `--font-mono` points at the same family so the
-     console's numeric readouts share the typeface too. */
-  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI",
+  /* Use the same typeface for the UI and the console's numeric readouts. */
+  --font-sans: var(--font-anek-latin), system-ui, -apple-system, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: var(--font-inter), ui-monospace, SFMono-Regular, Menlo,
-    Monaco, Consolas, monospace;
+  --font-mono: var(--font-sans);
 
   /* Slightly softer corners than HeroUI's default */
   --radius: 0.625rem;
@@ -995,7 +992,7 @@ button[type="button"] {
 .customize-color { display:grid; gap:0.4rem; font-size:0.6875rem; color:var(--muted); }
 .customize-color > div { display:flex; gap:0.4rem; }
 .customize-color input[type="color"] { width:2.5rem; height:2.5rem; flex:none; padding:0.2rem; background:var(--surface); border:1px solid var(--separator); border-radius:0.6rem; cursor:pointer; }
-.customize-color input:not([type="color"]) { padding:0.5rem; font-size:0.6875rem; font-family:monospace; }
+.customize-color input:not([type="color"]) { padding:0.5rem; font-size:0.6875rem; }
 .customize-slot-tabs { display:flex; gap:0.25rem; margin-bottom:0.75rem; overflow-x:auto; }
 .customize-slot-tabs button { padding:0.5rem 0.65rem; font-size:0.6875rem; }
 .customize-animation-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0.5rem; }

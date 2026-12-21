@@ -1,7 +1,8 @@
+import { ZYRAVA_ICON_URL } from "@/lib/branding";
 import { accentColours } from "@/lib/listener-accents";
 import { SHARE_SITE_URL } from "@/lib/song-share";
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { anekLatin } from "./fonts";
 import "./globals.css";
 import "./christmas.css";
 import { InlineScript } from "@/components/InlineScript";
@@ -25,15 +26,6 @@ import { I18nProvider } from "@/components/providers/I18nProvider";
 import { MusicPlayerProvider } from "@/components/providers/MusicPlayerProvider";
 import { localeInfo } from "@/lib/i18n/locales";
 import { readRequestLocale } from "@/lib/i18n/server";
-
-/* Inter is the whole app's typeface — one family for headings, body
-   copy and the console's numeric readouts. Self-hosted by next/font, so no
-   request ever leaves for Google at runtime. */
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  display: "swap",
-});
 
 /* Device pixels, the CSS size that media query matches them, and the scale. */
 const APPLE_SPLASH: Array<[readonly [number, number], readonly [number, number], number]> = [
@@ -75,7 +67,7 @@ export const metadata: Metadata = {
   icons: {
     // app/icon.png is served, but the manual <head> below stops Next from
     // linking it on its own, so the href is declared here.
-    icon: "/icon.png?v=2",
+    icon: ZYRAVA_ICON_URL,
     apple: "/icons/apple-icon.png",
   },
   // iOS has no beforeinstallprompt: this is what turns Add to Home Screen into
@@ -146,7 +138,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       dir={info.dir}
       data-theme="dark"
       suppressHydrationWarning
-      className={`${inter.variable} h-full antialiased`}
+      className={`${anekLatin.variable} h-full antialiased`}
     >
       <head>
         <InlineScript html={themeScript} />

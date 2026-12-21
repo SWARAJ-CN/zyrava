@@ -6,8 +6,8 @@ import Link from "next/link";
 import { SettingsLink, openSettingsTab } from "@/components/features/settings/SettingsView";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { ZYRAVA_ICON_URL } from "@/lib/branding";
 import { cn } from "@/lib/cn";
-import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
 import { InstagramLink } from "@/components/ui/InstagramLink";
 import { AnimatePresence, motion } from "framer-motion";
@@ -100,7 +100,7 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
     setMobileNavOpen,
   } = useMusicPlayer();
   const { resolved, setMode } = useTheme();
-  const { user, status: authStatus, personalExperience, personalThemeEnabled, showXmasUi } = useAuth();
+  const { user, status: authStatus, personalExperience, personalThemeEnabled } = useAuth();
   const { requireAuth } = useGuestLock();
   const { canInstall, installed, installing, installViaSheet, install } = usePwa();
   const accountName = user?.name ?? user?.email ?? user?.phone ?? "Account";
@@ -112,6 +112,15 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
     wide ? "px-2" : "min-w-0 flex-1"
   );
   const closeDock = mobile ? () => setMobileNavOpen(false) : () => setSidebarWide(false);
+  const logo = (
+    <Image
+      src={ZYRAVA_ICON_URL}
+      alt=""
+      width={40}
+      height={40}
+      className={cn("max-w-none flex-none object-contain", wide ? "size-10" : "size-9")}
+    />
+  );
 
   return (
     <>
@@ -124,9 +133,7 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
       >
         {wide ? (
           <>
-            <span className="grid size-10 flex-none place-items-center rounded-2xl bg-accent text-accent-foreground shadow-sm">
-              {showXmasUi ? <ChristmasIcon motif="santa" className="size-7" /> : <Icon name="music" className="size-4" strokeWidth={2.2} />}
-            </span>
+            {logo}
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-extrabold leading-none tracking-[0.14em] text-foreground">
                 ZYRAVA
@@ -145,9 +152,9 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
             onClick={() => setSidebarWide(true)}
             title="Expand dock (M)"
             aria-label="Expand dock (M)"
-            className="grid size-9 place-items-center rounded-[0.6rem] bg-accent text-accent-foreground transition-transform active:scale-95"
+            className="grid size-9 place-items-center rounded-[0.6rem] transition-transform active:scale-95"
           >
-            {showXmasUi ? <ChristmasIcon motif="santa" className="size-7" /> : <Icon name="music" className="size-4" strokeWidth={2.2} />}
+            {logo}
           </button>
         )}
       </div>

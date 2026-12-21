@@ -3,13 +3,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { anekLatin } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = { title: "404 · Page not found · Zyrava" };
 
 export default function GlobalNotFound() {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className={anekLatin.variable} suppressHydrationWarning>
       <body className="bg-background text-foreground antialiased">
         <ThemeProvider>
           <main className="mx-auto grid min-h-svh w-full max-w-6xl content-center items-center gap-4 px-6 py-8 sm:px-10 md:grid-cols-[1.15fr_1fr] md:gap-12">
