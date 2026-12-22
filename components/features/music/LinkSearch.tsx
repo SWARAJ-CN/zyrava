@@ -7,8 +7,6 @@ import { apiFetch } from "@/lib/api";
 import type { Song } from "@/lib/saavn";
 import { spotifyLink, spotifyTrackUrl } from "@/lib/spotify-track-link";
 import type { SpotifyProfile, SpotifySelection } from "@/lib/spotify-playlist";
-import { SpotifyPlaylistResult } from "./SpotifyPlaylistResult";
-import { SpotifyProfileResult } from "./SpotifyProfileResult";
 
 const platforms = [
   { id: "youtube", label: "YouTube", icon: Video },
@@ -21,13 +19,17 @@ type SearchRecord = { url: string; outcome: "identified" | "no_match" | "unavail
 
 export type MatchedLink = { label: string; url: string; query: string; displayTitle?: string; song?: Song };
 
-export function LinkSearch({ onSearch, onMore }: { onSearch: (query: string, link?: MatchedLink) => void; onMore: () => void }) {
+export function LinkSearch({ onSearch, onMore, onPlaylist, onProfile }: {
+  onSearch: (query: string, link?: MatchedLink) => void;
+  onMore: () => void;
+  onPlaylist: (playlist: SpotifySelection) => void;
+  onProfile: (profile: SpotifyProfile) => void;
+}) {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [value, setValue] = useState("");
   const [byTitle, setByTitle] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ playlist: SpotifySelection } | { profile: SpotifyProfile } | null>(null);
   const lookup = useRef<AbortController | null>(null);
   const identifiedTitle = useRef("");
   const input = useRef<HTMLInputElement>(null);
@@ -99,12 +101,12 @@ export function LinkSearch({ onSearch, onMore }: { onSearch: (query: string, lin
         if (link?.kind === "playlist" || link?.kind === "album") {
           const { kind, id } = link;
           const collection = response?.ok && data?.kind === kind ? data[kind] : null;
-          setResult({ playlist: collection?.id === id && Array.isArray(collection.tracks)
-            ? { ...collection, kind } : { id, kind } });
+          onPlaylist(collection?.id === id && Array.isArray(collection.tracks)
+            ? { ...collection, kind } : { id, kind });
           return;
         }
         if (data?.kind === "profile") {
-          if (response?.ok && data.profile) setResult({ profile: data.profile });
+          if (response?.ok && data.profile) onProfile(data.profile);
           else setError(data.error || "Couldn’t open this Spotify profile. Try a public playlist.");
           return;
         }
@@ -226,9 +228,6 @@ export function LinkSearch({ onSearch, onMore }: { onSearch: (query: string, lin
         <span role="status" className="text-muted">{error}</span>
         <button type="button" className="font-semibold text-brand underline" onClick={editTitle}>Search by title</button>
       </div>}
-      {result && ("profile" in result
-        ? <SpotifyProfileResult profile={result.profile} onClose={() => setResult(null)} />
-        : <SpotifyPlaylistResult playlist={result.playlist} onClose={() => setResult(null)} />)}
     </section>
   );
 }

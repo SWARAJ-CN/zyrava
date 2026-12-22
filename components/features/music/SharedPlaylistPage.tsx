@@ -38,7 +38,7 @@ export function SharedPlaylistPage({ playlist }: { playlist: PlaylistDetail | nu
             <p className="mt-2 text-sm text-muted"><PlaylistMeta playlist={playlist} /></p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
               {!!playlist.songs.length && <Button onClick={() => {
-                if (requireAuth("tab")) startQueue(playlist.songs, playlist.title, 0);
+                if (requireAuth("tab")) startQueue(playlist.songs, playlist.title, 0, { playlist: { detail: playlist } });
               }}>
                 <Icon name="play" aria-hidden className="size-4 fill-current" />{isGuest ? "Sign in to play" : "Play playlist"}
               </Button>}
@@ -48,7 +48,7 @@ export function SharedPlaylistPage({ playlist }: { playlist: PlaylistDetail | nu
         </header>
         {!playlist.songs.length ? <p role="status">This playlist has no playable tracks.</p> : !isGuest && <>
           {playlist.songs.length < playlist.songCount && <p className="mb-3 text-sm text-muted">{playlist.songs.length} of {playlist.songCount} tracks available</p>}
-          <div className="playlist-tracks"><SongTableHead /><SongRows table songs={playlist.songs} label={playlist.title} /></div>
+          <div className="playlist-tracks"><SongTableHead /><SongRows table songs={playlist.songs} label={playlist.title} playlist={{ detail: playlist }} /></div>
         </>}
       </> : <section className="py-20 text-center">
         <h1 className="text-2xl font-bold">This playlist couldn’t be loaded</h1>

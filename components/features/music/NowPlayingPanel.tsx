@@ -1,12 +1,17 @@
 "use client";
 
 import Image from "next/image";
+import { useRef } from "react";
+import { useMediaQuery } from "@heroui/react";
+import { useExitAnimation } from "@react-aria/utils";
 import { ShareSongButton } from "@/components/features/music/ShareSongButton";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/ui/icons";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { NowPlayingTabs, useNowPlayingTab } from "@/components/features/music/NowPlayingTabs";
 import { BeatGlow, songHueSeed } from "@/components/features/music/BeatGlow";
+import { PlaylistPosition } from "./PlaylistPosition";
+import { playlistRow } from "@/lib/playlist-playback";
 
 /**
  * The Spotify-style "Now playing" preview — a fixed glass card docked to the
@@ -14,12 +19,19 @@ import { BeatGlow, songHueSeed } from "@/components/features/music/BeatGlow";
  * song card and quick playback, mirroring the desktop client's side panel.
  */
 export function NowPlayingPanel() {
+  // Leaving the desktop layout can cancel a running exit transition.
+  const desktop = useMediaQuery("(min-width: 80rem)", { initializeWithValue: false });
+  return desktop ? <DesktopNowPlayingPanel /> : null;
+}
+
+function DesktopNowPlayingPanel() {
   const {
     queue,
     index,
     current,
     playing,
     queueLabel,
+    queuePlaylist,
     nowPlayingOpen,
     setNowPlayingOpen,
     togglePlay,
@@ -28,15 +40,18 @@ export function NowPlayingPanel() {
     getAnalyser,
   } = useMusicPlayer();
 
-  /* Read before the early return below: a hook cannot sit behind a guard. */
   const [tab, chooseTab] = useNowPlayingTab();
+  const panel = useRef<HTMLElement>(null);
+  const exiting = useExitAnimation(panel, nowPlayingOpen && !!current);
 
-  if (!nowPlayingOpen || !current) return null;
+  if (!current || (!nowPlayingOpen && !exiting)) return null;
 
   return (
     <aside
+      ref={panel}
+      inert={exiting}
       aria-label="Now playing"
-      className="fixed end-0 top-[calc(env(safe-area-inset-top,0px)+var(--home-top-gap))] bottom-[var(--player-bar-height,0px)] z-30 hidden w-[var(--now-playing-width)] flex-none flex-col overflow-x-hidden overflow-y-auto rounded-t-xl border border-separator bg-surface-secondary/85 shadow-pop backdrop-blur-xl xl:flex"
+      className="now-playing-panel fixed end-0 top-[calc(env(safe-area-inset-top,0px)+var(--home-top-gap))] bottom-[var(--player-bar-height,0px)] z-30 flex w-[var(--now-playing-width)] flex-none flex-col overflow-x-hidden overflow-y-auto rounded-t-xl border border-separator bg-surface-secondary/85 shadow-pop backdrop-blur-xl"
     >
       {/* Beat-driven RGB lights behind the card's surface. */}
       <BeatGlow getAnalyser={getAnalyser} playing={playing} hueSeed={songHueSeed(current.id)} />
@@ -107,9 +122,10 @@ export function NowPlayingPanel() {
         </p>
 
         <div className="mt-4 flex items-center gap-2">
+          {queuePlaylist && playlistRow(queuePlaylist, index) >= 0 ? <PlaylistPosition /> :
           <span className="rounded-full border border-separator px-2.5 py-1 text-[11px] font-semibold text-muted">
             {index + 1} of {queue.length}
-          </span>
+          </span>}
           <span className="text-[11px] tabular-nums text-faint-foreground">
             {playing ? `${Math.floor(progress)}s elapsed` : "Paused"}
           </span>

@@ -13,14 +13,14 @@ import {
 import { FeedCard } from "./FeedCard";
 import { SavePlaylistControl } from "./PlaylistActions";
 import { PlaylistCover } from "./PlaylistCover";
-import { SpotifyPlaylistResult } from "./SpotifyPlaylistResult";
 
 type Card = SpotifyProfile["playlists"][number];
 
-export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyProfile; onClose: () => void }) {
+export function SpotifyProfileResult({ profile, onClose, onOpen }: {
+  profile: SpotifyProfile; onClose: () => void; onOpen: (playlist: SpotifySelection) => void;
+}) {
   const { requireAuth } = useGuestLock();
   const { playlists, savingPlaylistIds, saveCataloguePlaylist } = useLibrary();
-  const [playlist, setPlaylist] = useState<SpotifySelection | null>(null);
   const [pending, setPending] = useState<Record<string, "open" | "save">>({});
   const lookups = useRef(new Map<string, AbortController>());
   const cache = useRef(new Map<string, SpotifyCollection>());
@@ -43,7 +43,7 @@ export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyPro
       if (action === "save" && detail?.tracks.length && detail.tracks.length === detail.total && detail.total <= SPOTIFY_SAVE_LIMIT) {
         await saveCataloguePlaylist(spotifySnapshot(detail));
       } else {
-        setPlaylist(detail ?? list);
+        onOpen(detail ?? list);
       }
     } finally {
       lookups.current.delete(id);
@@ -54,8 +54,6 @@ export function SpotifyProfileResult({ profile, onClose }: { profile: SpotifyPro
       });
     }
   }
-
-  if (playlist) return <SpotifyPlaylistResult playlist={playlist} onClose={onClose} onBack={() => setPlaylist(null)} />;
 
   const count = profile.playlists.length;
   const partial = profile.total !== null && count < profile.total;

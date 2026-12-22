@@ -79,7 +79,7 @@ export function RadioView({ selected, onSelect, items, songs, loading, error, re
   function playTrack(index: number) {
     if (!selected || !songs[index]) return;
     if (index === currentIndex) togglePlay();
-    else startQueue(songs, selected.title, index, selected);
+    else startQueue(songs, selected.title, index, { station: selected });
   }
 
   const filter = query.trim().toLowerCase();

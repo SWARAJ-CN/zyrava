@@ -105,6 +105,19 @@ export function catalogueSource(key: string) {
   return /^saved-[\w-]{8}-([\w-]+)$/.exec(key)?.[1];
 }
 
+export function libraryPlaylist({ id, name, songs }: { id: string; name: string; songs: Song[] }) {
+  const source = catalogueSource(id);
+  const album = source?.startsWith("spotify-album-");
+  return {
+    libraryId: id,
+    detail: {
+      id: source ?? id, title: album ? songs[0]?.album || name : name,
+      image: songs[0]?.imageLarge || songs[0]?.image || "", songCount: songs.length,
+      language: "", pageUrl: "", songs,
+    },
+  };
+}
+
 export async function libraryShareId(key: string) {
   const source = catalogueSource(key);
   if (source) return source;

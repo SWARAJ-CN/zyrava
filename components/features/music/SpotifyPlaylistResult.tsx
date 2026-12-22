@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Play, Search, Trash2, X } from "lucide-react";
+import { Play, Search, Trash2, X } from "lucide-react";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { Button } from "@/components/ui/Button";
-import { Modal } from "@/components/ui/Modal";
-import { catalogueSource } from "@/lib/library";
+import { playlistKey, playlistRow } from "@/lib/playlist-playback";
+import { catalogueSource, libraryPlaylist } from "@/lib/library";
 import { cn } from "@/lib/cn";
 import { toSong } from "@/lib/offline";
-import { canMatchSpotifySong, findRecordings, matchSpotifySongs, spotifyLibraryMatches, spotifyMatch } from "@/lib/spotify-playback";
+import { canMatchSpotifySong, findRecordings, matchSpotifySongs, spotifyLibraryMatches } from "@/lib/spotify-playback";
 import { loadSpotifyCollection, SPOTIFY_SAVE_LIMIT, spotifySnapshot, spotifySource, type SpotifySelection } from "@/lib/spotify-playlist";
 import type { PlaylistDetail, Song } from "@/lib/saavn";
 import { FeedCard } from "./FeedCard";
@@ -23,15 +23,14 @@ import { PlaylistResultCard } from "./PlaylistResultCard";
 
 const trackCount = (n: number) => n + (n === 1 ? " track" : " tracks");
 
-export function SpotifyPlaylistResult({ playlist, onClose, onBack }: {
-  playlist: SpotifySelection; onClose: () => void; onBack?: () => void;
-}) {
+export function SpotifyPlaylistResult({ playlist }: { playlist: SpotifySelection }) {
   const { playlists } = useLibrary();
   const [selection, setSelection] = useState(playlist);
   const [loading, setLoading] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const kind = selection.kind ?? "playlist";
+  const detail = useMemo(() => selection.tracks ? spotifySnapshot(selection) : null, [selection]);
   const saved = !selection.tracks && playlists.find(p => {
     const source = spotifySource(catalogueSource(p.id));
     return source?.kind === kind && source.id === selection.id;
@@ -48,28 +47,21 @@ export function SpotifyPlaylistResult({ playlist, onClose, onBack }: {
     setLoading(false);
   }
 
-  return <Modal open onClose={onClose} size="lg" className="max-sm:px-3" title={`Spotify ${kind}`}>
-    {onBack && <button type="button" onClick={onBack}
-      className="mb-2 inline-flex min-h-9 items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
-      <ArrowLeft aria-hidden className="size-4" />Back to profile
-    </button>}
-    {selection.tracks ? <SpotifyPlaylistContent detail={spotifySnapshot(selection)} owner={selection.owner} unknownTotal={selection.total === null} />
-      : saved ? <SpotifyPlaylistContent detail={{
-        id: catalogueSource(saved.id)!, title: kind === "album" ? saved.songs[0]?.album || saved.name : saved.name,
-        image: saved.songs[0]?.imageLarge || saved.songs[0]?.image || "", language: "",
-        pageUrl: "", songs: saved.songs, songCount: saved.songs.length,
-      }} owner="Saved copy" />
+  return <>
+    {detail && selection.tracks ? <SpotifyPlaylistContent detail={detail} owner={selection.owner} unknownTotal={selection.total === null} />
+      : saved ? <SpotifyPlaylistContent {...libraryPlaylist(saved)} owner="Saved copy" />
       : <div className="flex flex-col items-center gap-3 py-6 text-center">
         <PlaylistCover images={selection.image ? [selection.image] : []} sizes="96px" className="size-24 rounded-xl" />
         <h3 className="text-base font-semibold text-foreground">{selection.title || `Spotify ${kind}`}</h3>
         <p className="text-sm text-muted">Only public {kind}s can be imported.</p>
         <Button size="sm" loading={loading} onClick={() => void retry()}>Reload {kind}</Button>
       </div>}
-  </Modal>;
+  </>;
 }
 
-export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }: {
+export function SpotifyPlaylistContent({ detail, libraryId, owner, unknownTotal, onRemove }: {
   detail: PlaylistDetail;
+  libraryId?: string;
   owner?: string;
   unknownTotal?: boolean;
   onRemove?: (song: Song) => void;
@@ -80,7 +72,7 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
   const [finding, setFinding] = useState("");
   const [choices, setChoices] = useState(new Map<string, Song>());
   const { requireAuth } = useGuestLock();
-  const { startQueue, appendQueue, current, playing, togglePlay, index: queueIndex, queueLabel } = useMusicPlayer();
+  const { startQueue, appendQueue, current, playing, togglePlay, index: queueIndex, queuePlaylist } = useMusicPlayer();
   const { liked } = useLibrary();
   const lookup = useRef<AbortController | null>(null);
   const started = useRef(false);
@@ -95,22 +87,14 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
   const savedPartial = onRemove && source?.partial;
   const toSave = songs.length > SPOTIFY_SAVE_LIMIT ? { ...detail, songs: songs.slice(0, SPOTIFY_SAVE_LIMIT) } : detail;
   const saveLabel = songs.length > SPOTIFY_SAVE_LIMIT ? `Save first ${SPOTIFY_SAVE_LIMIT} tracks` : partial ? "Save " + trackCount(songs.length) : `Save ${kind}`;
-  const visible = useMemo(() => songs.slice(0, limit), [songs, limit]);
+  const origin = { detail, libraryId };
+  const activeRow = queuePlaylist && playlistKey(queuePlaylist) === playlistKey(origin)
+    ? playlistRow(queuePlaylist, queueIndex, songs) : -1;
+  const visibleCount = Math.max(limit, activeRow + 1);
+  const visible = useMemo(() => songs.slice(0, visibleCount), [songs, visibleCount]);
   const likedMatches = useMemo(() => spotifyLibraryMatches(visible, liked), [liked, visible]);
-  const activeId = useMemo(() => {
-    if (!current) return;
-    const resolved = visible.filter(song => choices.has(song.id) || matches.get(song.id));
-    const inQueue = queueLabel === title && resolved[queueIndex];
-    const isCurrent = (song: Song) => {
-      const recording = choices.get(song.id) ?? matches.get(song.id);
-      if (recording) return recording.id === current.id;
-      return song.id === current.id || (canMatchSpotifySong(song) && !!spotifyMatch(song, [current]));
-    };
-    return inQueue && isCurrent(inQueue) ? inQueue.id : visible.find(isCurrent)?.id;
-  }, [current, visible, choices, matches, queueLabel, queueIndex, title]);
   useEffect(() => () => {
-    // Once playback starts the player owns the remaining lookups, so closing
-    // the modal doesn't cut off the rest of the playlist.
+    // Once playback starts the player owns the lookups, even after switching tabs.
     if (!started.current) lookup.current?.abort();
   }, []);
 
@@ -134,14 +118,16 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
     return recordings[0] ?? null;
   }
 
-  async function play(single?: Song) {
+  async function play(row?: number) {
     if (!requireAuth("tab")) return;
     cancel();
+    const single = row === undefined ? undefined : songs[row];
+    const playlist = { ...origin, rows: row === undefined ? [] : [row] };
     const cached = single && (choices.get(single.id) ?? matches.get(single.id));
     if (cached) {
       setFinding("");
       setNotice("");
-      startQueue([cached], title, 0);
+      startQueue([cached], title, 0, { playlist });
       return;
     }
     const controller = new AbortController();
@@ -154,15 +140,15 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
       const queue = await matchSpotifySongs(requested, controller.signal, (source, match) => {
         setChecking(progress => progress && { ...progress, done: progress.done + 1 });
         remember(source, match);
-      }, library, choices, single ? undefined : batch => {
-        if (started.current) appendQueue(batch, controller);
+      }, library, choices, single ? undefined : (batch, rows) => {
+        if (started.current) appendQueue(batch, controller, rows);
         else {
           started.current = true;
-          startQueue(batch, title, 0, undefined, controller);
+          startQueue(batch, title, 0, { loading: controller, playlist: { ...origin, rows } });
         }
       });
       if (controller.signal.aborted) return;
-      if (single && queue.length) startQueue(queue, title, 0);
+      if (single && queue.length) startQueue(queue, title, 0, { playlist });
       if (!queue.length && single) setFinding(single.id);
       else if (!queue.length) setNotice("Choose Find song beside a track to search the catalogue.");
       else if (queue.length < requested.length) setNotice(`Playing ${queue.length} of ${requested.length} tracks.`);
@@ -203,8 +189,8 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
         {visible.map((song, index) => {
           const playable = canMatchSpotifySong(song);
           const choice = choices.get(song.id);
-          const match = choice ?? matches.get(song.id);
-          const active = activeId === song.id;
+          const active = activeRow === index;
+          const match = choice ?? matches.get(song.id) ?? (active ? current : null);
           const recording = match?.streamUrl ? match : song.streamUrl ? song : likedMatches.get(song.id);
           const status = !playable ? (song.id.includes("-episode-") ? "Podcast episode" : "Unavailable") :
             choice ? `Plays ${choice.title} · ${choice.artist}` : "";
@@ -213,7 +199,7 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
             <div className={cn("home-song-row grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-lg", active && "bg-accent-soft")}>
               <FeedTrackButton song={song} position={index + 1} artwork={artwork} active={active} playing={playing}
                 loading={checking?.id === song.id} disabled={!playable} status={status}
-                onPlay={() => active ? togglePlay() : void play(song)} />
+                onPlay={() => active ? togglePlay() : void play(index)} />
               <div className={cn("flex items-center", onRemove && "@max-[19rem]:col-span-2 @max-[19rem]:justify-end")}>
                 {playable && <TrackActions song={recording ?? song} compact
                   resolveSong={recording ? undefined : signal => resolveAction(song, signal)}
@@ -235,13 +221,13 @@ export function SpotifyPlaylistContent({ detail, owner, unknownTotal, onRemove }
               setChoices(prev => new Map(prev).set(song.id, track));
               setFinding("");
               setNotice("");
-              startQueue([track], title, 0);
+              startQueue([track], title, 0, { playlist: { ...origin, rows: [index] } });
             }} />}
           </li>;
         })}
       </ol>
     </FeedCard>}
-    {songs.length > limit && <Button variant="secondary" className="mt-3 w-full" onClick={() => setLimit(n => n + 100)}>Show more tracks</Button>}
+    {songs.length > visibleCount && <Button variant="secondary" className="mt-3 w-full" onClick={() => setLimit(visibleCount + 100)}>Show more tracks</Button>}
   </>;
 }
 

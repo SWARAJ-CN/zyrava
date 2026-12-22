@@ -1,6 +1,6 @@
 "use client";
 
-import { Switch } from "@heroui/react";
+import { Popover, Switch } from "@heroui/react";
 import Image from "next/image";
 import Link from "next/link";
 import { SettingsLink, openSettingsTab } from "@/components/features/settings/SettingsView";
@@ -8,7 +8,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ZYRAVA_ICON_URL } from "@/lib/branding";
 import { cn } from "@/lib/cn";
-import { Icon } from "@/components/ui/icons";
+import { Icon, type IconName } from "@/components/ui/icons";
 import { InstagramLink } from "@/components/ui/InstagramLink";
 import { AnimatePresence, motion } from "framer-motion";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -19,20 +19,21 @@ import { useCommunity } from "@/components/providers/CommunityProvider";
 import { usePwa } from "@/components/providers/PwaProvider";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
+import styles from "./SideBar.module.css";
 
 type DockEntry = "browse" | "liked" | "console" | "chat" | "settings";
 
 const TABS: Array<{
   value: DockEntry;
   label: string;
-  icon: "music" | "heart" | "sliders" | "message";
+  icon: IconName;
   group: "Music" | "Studio" | "For you";
 }> = [
   { value: "browse", label: "Discover", icon: "music", group: "Music" },
   { value: "liked", label: "Liked songs", icon: "heart", group: "Music" },
   { value: "chat", label: "Community", icon: "message", group: "Music" },
   { value: "console", label: "Console", icon: "sliders", group: "Studio" },
-  { value: "settings", label: "Settings", icon: "sliders", group: "For you" },
+  { value: "settings", label: "Settings", icon: "settings", group: "For you" },
 ];
 
 /** Rows share one rhythm so every list in the dock reads as a single column. */
@@ -76,12 +77,15 @@ function DockIcon({
  * The mobile drawer renders the same column at full width, which keeps both
  * presentations from drifting apart.
  */
-function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
+type DockProps = {
   wide: boolean;
   mobile: boolean;
   onSignOut: () => void;
   closeDrawer: () => void;
-}) {
+};
+
+function DockBody(props: DockProps) {
+  const { wide, mobile, closeDrawer } = props;
   const requestedTab = useSearchParams().get("tab");
   const pathname = usePathname();
   const router = useRouter();
@@ -91,26 +95,14 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
   const accountPageOpen = paymentsOpen || settingsOpen;
   const { chatOpen, badge: chatBadge, openChat } = useCommunity();
   const {
-    playing,
-    current,
     nowPlayingOpen,
     setNowPlayingOpen,
     setSidebarWide,
     setMixerOpen,
     setMobileNavOpen,
   } = useMusicPlayer();
-  const { resolved, setMode } = useTheme();
-  const { user, status: authStatus, personalExperience, personalThemeEnabled } = useAuth();
+  const { personalExperience, personalThemeEnabled } = useAuth();
   const { requireAuth } = useGuestLock();
-  const { canInstall, installed, installing, installViaSheet, install } = usePwa();
-  const accountName = user?.name ?? user?.email ?? user?.phone ?? "Account";
-  const accountInitial = accountName.slice(0, 1).toUpperCase();
-
-  const showInstall = !installed && canInstall;
-  const socialLinkClass = cn(
-    "flex min-h-9 items-center justify-center gap-2 rounded-lg text-xs font-medium text-muted transition-colors hover:bg-dock-hover hover:text-brand focus-visible:outline-2 focus-visible:outline-accent",
-    wide ? "px-2" : "min-w-0 flex-1"
-  );
   const closeDock = mobile ? () => setMobileNavOpen(false) : () => setSidebarWide(false);
   const logo = (
     <Image
@@ -127,8 +119,8 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
       {/* Brand head — the dock's own switch lives up here. */}
       <div
         className={cn(
-          "sidebar-brand flex min-h-20 flex-none items-center",
-          wide ? "gap-3 px-5" : "justify-center px-0"
+          "flex flex-none items-center",
+          wide ? "sidebar-brand min-h-20 gap-3 px-5" : "justify-center"
         )}
       >
         {wide ? (
@@ -152,30 +144,26 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
             onClick={() => setSidebarWide(true)}
             title="Expand dock (M)"
             aria-label="Expand dock (M)"
-            className="grid size-9 place-items-center rounded-[0.6rem] transition-transform active:scale-95"
+            className={cn("sidebar-surface", styles.logo)}
           >
             {logo}
           </button>
         )}
       </div>
 
-      <div className="dock-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+      <div className={wide ? "dock-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4" : "contents"}>
       {/* Sections */}
       <nav
         aria-label="Dock sections"
-        className={cn(
-          "flex flex-none flex-col",
-          wide ? "gap-1 px-3 pb-4 pt-1" : "items-center gap-1 px-2 py-3"
-        )}
+        className={wide ? "flex flex-none flex-col gap-1 px-3 pb-4 pt-1" : cn("sidebar-surface", styles.group)}
       >
         {TABS.filter((entry) => !personalExperience || entry.value === "browse" || entry.value === "liked" || entry.value === "settings").map((entry, entryIndex, entries) => {
           const active = entry.value === "settings" ? settingsOpen : entry.value === "chat" ? chatOpen : !chatOpen && !accountPageOpen && (likedOpen ? entry.value === "liked" : entry.value === "browse");
           const badge = entry.value === "chat" ? chatBadge : 0;
           return (
             <Fragment key={entry.value}>
-            {entryIndex === 0 || entries[entryIndex - 1].group !== entry.group ? (
-              wide ? <p className={cn("px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.13em] text-muted", entryIndex ? "pt-5" : "pt-2")}>{entry.group}</p>
-                : entryIndex ? <span aria-hidden className="my-2 h-px w-6 bg-dock-line" /> : null
+            {wide && (entryIndex === 0 || entries[entryIndex - 1].group !== entry.group) ? (
+              <p className={cn("px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.13em] text-muted", entryIndex ? "pt-5" : "pt-2")}>{entry.group}</p>
             ) : null}
             <button
               type="button"
@@ -223,12 +211,7 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
                         ? "sidebar-nav-active bg-accent-soft font-semibold text-brand"
                         : "font-medium text-muted hover:bg-dock-hover hover:text-foreground"
                     )
-                  : cn(
-                      "size-11 justify-center rounded-xl",
-                      active
-                        ? "sidebar-nav-active bg-accent-soft text-brand"
-                        : "text-muted hover:bg-dock-hover hover:text-foreground"
-                    )
+                  : styles.control
               )}
             >
               <Icon
@@ -293,206 +276,214 @@ function DockBody({ wide, mobile, onSignOut, closeDrawer }: {
           ) : null}
 
         </div>
-      ) : (
-        <div />
-      )}
+      ) : null}
       </div>
 
-      {/* Footer — what is playing, plus the theme switch. */}
-      <div
-        className={cn(
-          "flex-none border-t border-dock-line",
-          wide ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 py-2" : "flex flex-col items-center gap-1 px-2 py-2"
-        )}
-      >
-        {wide ? (
-          <>
-            {mobile && current ? <button
-              type="button"
-              onClick={() => { setNowPlayingOpen(!nowPlayingOpen); setMobileNavOpen(false); }}
-              aria-pressed={nowPlayingOpen}
-              title={`Now playing: ${current.title}`}
-              className="group col-span-full flex w-full items-center gap-2.5 rounded-lg p-1.5 text-start transition-colors hover:bg-dock-hover"
-            >
-              <span className="relative grid size-8 flex-none place-items-center overflow-clip rounded-md bg-surface">
-                <Icon name="music" className="size-3.5 text-faint-foreground" aria-hidden />
-                {current?.image ? (
-                  <Image
-                    src={current.image}
-                    alt=""
-                    width={64}
-                    height={64}
-                    sizes="32px"
-                    className="absolute inset-0 size-full object-cover"
-                  />
-                ) : null}
-                {playing ? (
-                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
-                ) : null}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12px] font-semibold leading-tight text-foreground">
-                  {current ? current.title : "Nothing queued"}
-                </span>
-                <span className="mt-1 block truncate text-[10px] font-medium leading-none text-faint-foreground">
-                  {current
-                    ? `${playing ? "Playing" : "Paused"} · ${current.artist}`
-                    : "Pick a track to begin"}
-                </span>
-              </span>
-              {current && playing ? (
-                <span aria-hidden className="eq flex-none text-brand">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-              ) : null}
-            </button> : null}
-
-            <div className="flex min-w-0 items-center">
-              {authStatus === "loading" ? (
-                <span aria-hidden className="h-9" />
-              ) : authStatus === "authenticated" && user ? (
-                <div className="flex min-w-0 flex-1 items-center">
-                  <SettingsLink
-                    onOpen={mobile ? closeDrawer : undefined}
-                    aria-label="Open profile settings"
-                    className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 transition-colors hover:bg-dock-hover focus-visible:outline-2 focus-visible:outline-accent"
-                  >
-                    <span
-                      aria-hidden
-                      className="grid size-7 flex-none place-items-center rounded-full bg-accent-soft text-[10px] font-bold uppercase text-brand"
-                    >
-                      {user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={72} height={72} className="size-full rounded-full object-cover" /> : accountInitial}
-                    </span>
-                    <span
-                      className="min-w-0 truncate text-xs font-semibold text-foreground"
-                      title={accountName}
-                    >
-                      {accountName}
-                    </span>
-                  </SettingsLink>
-                  <DockIcon label="Sign out" onClick={onSignOut}>
-                    <Icon name="log-out" className="size-4" strokeWidth={1.9} />
-                  </DockIcon>
-                </div>
-              ) : (
-                <Link
-                  href="/login"
-                  className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-dock-hover hover:text-foreground"
-                >
-                  <Icon name="user" className="size-4" strokeWidth={1.9} />
-                  Sign in
-                </Link>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            {current?.image ? (
-              <button
-                type="button"
-                onClick={() => setNowPlayingOpen(!nowPlayingOpen)}
-                aria-pressed={nowPlayingOpen}
-                title={current.title}
-                aria-label="Now playing panel"
-                className="relative size-9 overflow-clip rounded-lg bg-surface active:scale-95"
-              >
-                <Image
-                  src={current.image}
-                  alt=""
-                  width={72}
-                  height={72}
-                  sizes="36px"
-                  className="size-full object-cover"
-                />
-                {playing ? (
-                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
-                ) : null}
-              </button>
-            ) : null}
-            {authStatus === "authenticated" && user ? (
-              <div className="flex flex-col items-center gap-1">
-                <SettingsLink
-                  aria-label="Open profile settings"
-                  title="Open profile settings"
-                  className="grid size-9 place-items-center rounded-full bg-accent-soft text-[11px] font-bold uppercase text-brand focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  {user.avatarUrl ? <Image src={user.avatarUrl} alt="" width={72} height={72} className="size-full rounded-full object-cover" /> : accountInitial}
-                </SettingsLink>
-                <DockIcon label="Sign out" onClick={onSignOut}>
-                  <Icon name="log-out" className="size-4" strokeWidth={1.9} />
-                </DockIcon>
-              </div>
-            ) : authStatus === "anonymous" ? (
-              <Link
-                href="/login"
-                title="Sign in"
-                aria-label="Sign in"
-                className="grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-dock-hover hover:text-foreground"
-              >
-                <Icon name="user" className="size-4" strokeWidth={1.9} />
-              </Link>
-            ) : null}
-          </>
-        )}
-        {(showInstall || !personalExperience) && (
-          <div className={cn("flex items-center gap-3", !wide && "flex-col")}>
-            {showInstall && (
-              <button
-                type="button"
-                aria-label="Install app"
-                title="Install app"
-                disabled={installing}
-                aria-busy={installing}
-                onClick={event => {
-                  if (mobile && installViaSheet) {
-                    event.currentTarget.closest("dialog")?.close();
-                    setMobileNavOpen(false);
-                  }
-                  void install();
-                }}
-                className={cn("inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-accent-soft text-xs font-semibold text-brand transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60",
-                  wide ? "min-h-8 gap-1 whitespace-nowrap px-2 text-[11px]" : "size-10")}
-              >
-                <Icon name="download" className="size-4" aria-hidden />
-                {wide && (installing ? "Installing…" : "Install app")}
-              </button>
-            )}
-            {!personalExperience && (
-              <Switch aria-label="Dark mode" isSelected={resolved === "dark"}
-                onChange={dark => setMode(dark ? "dark" : "light")} className="shrink-0">
-                <Switch.Content className="min-h-10">
-                  <Switch.Control title={resolved === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
-                    <Switch.Thumb>
-                      <span aria-hidden><Icon name={resolved === "dark" ? "moon" : "sun"} className="size-3" /></span>
-                    </Switch.Thumb>
-                  </Switch.Control>
-                </Switch.Content>
-              </Switch>
-            )}
-          </div>
-        )}
-        <div className="col-span-full mt-1 flex w-full items-center gap-1 border-t border-dock-line pt-1">
-          <InstagramLink className={socialLinkClass}>
-            {wide && <span>@zyrav_a</span>}
-          </InstagramLink>
-          <a
-            href="https://www.threads.com/@zyrav_a?xmt=AQG0qoTSH9a48-HPMuBOVlDQBAR36EYFGJWHlod7Pw-W0ls"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="@zyrav_a on Threads (opens in a new tab)"
-            title="@zyrav_a on Threads"
-            className={socialLinkClass}
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="size-4 shrink-0">
-              <path d="M19.5 7.4C18.3 3.9 15.8 2.5 12 2.5c-5.3 0-8.2 3.6-8.2 9.5s2.8 9.5 8.4 9.5c4.1 0 7.7-2.2 7.7-5.8 0-3.2-3.5-5.3-7.6-4.9-2.5.2-4.1 1.4-4 3.2.1 1.7 1.5 2.6 3.3 2.5 2.9-.1 4-2.6 4-5.8 0-2.9-1.2-4.7-3.7-4.7-1.4 0-2.6.6-3.3 1.6" />
-            </svg>
-            {wide && <span>Threads</span>}
-          </a>
-        </div>
-      </div>
+      <DockFooter {...props} />
     </>
+  );
+}
+
+function DockFooter({ wide, mobile, onSignOut, closeDrawer }: DockProps) {
+  const { playing, current, nowPlayingOpen, setNowPlayingOpen, setMobileNavOpen } = useMusicPlayer();
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const { resolved, setMode } = useTheme();
+  const { user, status: authStatus, personalExperience } = useAuth();
+  const { canInstall, installed, installing, installViaSheet, install } = usePwa();
+  const accountName = user?.name ?? user?.email ?? user?.phone ?? "Account";
+  const accountInitial = accountName.slice(0, 1).toUpperCase();
+  const avatar = user?.avatarUrl
+    ? <Image src={user.avatarUrl} alt="" width={72} height={72} className="size-full rounded-full object-cover" />
+    : accountInitial;
+
+  // The popover lives outside the rail, so hiding the rail alone leaves it open.
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    const close = () => setOptionsOpen(false);
+    desktop.addEventListener("change", close);
+    return () => desktop.removeEventListener("change", close);
+  }, [optionsOpen]);
+
+  const showInstall = !installed && canInstall;
+  const socialLinkClass = cn(
+    "flex min-h-9 items-center justify-center gap-2 rounded-lg text-xs font-medium text-muted transition-colors hover:bg-dock-hover hover:text-brand focus-visible:outline-2 focus-visible:outline-accent",
+    "px-2", !wide && "flex-1"
+  );
+
+  const options = (
+    <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 border-t border-dock-line px-2 py-2">
+      {(mobile || !wide) && current ? <button
+        type="button"
+        onClick={() => {
+          setNowPlayingOpen(!nowPlayingOpen);
+          if (mobile) setMobileNavOpen(false);
+          else setOptionsOpen(false);
+        }}
+        aria-pressed={nowPlayingOpen}
+        aria-label={wide ? undefined : "Now playing panel"}
+        title={`Now playing: ${current.title}`}
+        className="group col-span-full flex w-full items-center gap-2.5 rounded-lg p-1.5 text-start transition-colors hover:bg-dock-hover"
+      >
+        <span className="relative grid size-8 flex-none place-items-center overflow-clip rounded-md bg-surface">
+          <Icon name="music" className="size-3.5 text-faint-foreground" aria-hidden />
+          {current.image ? (
+            <Image
+              src={current.image}
+              alt=""
+              width={64}
+              height={64}
+              sizes="32px"
+              className="absolute inset-0 size-full object-cover"
+            />
+          ) : null}
+          {playing ? (
+            <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
+          ) : null}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[12px] font-semibold leading-tight text-foreground">
+            {current.title}
+          </span>
+          <span className="mt-1 block truncate text-[10px] font-medium leading-none text-faint-foreground">
+            {playing ? "Playing" : "Paused"} · {current.artist}
+          </span>
+        </span>
+        {playing ? (
+          <span aria-hidden className="eq flex-none text-brand">
+            <span />
+            <span />
+            <span />
+          </span>
+        ) : null}
+      </button> : null}
+
+      <div className="flex min-w-0 items-center">
+        {authStatus === "loading" ? (
+          <span aria-hidden className="h-9" />
+        ) : authStatus === "authenticated" && user ? (
+          <div className="flex min-w-0 flex-1 items-center">
+            <SettingsLink
+              onOpen={mobile ? closeDrawer : () => setOptionsOpen(false)}
+              aria-label="Open profile settings"
+              className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 transition-colors hover:bg-dock-hover focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <span
+                aria-hidden
+                className="grid size-7 flex-none place-items-center rounded-full bg-accent-soft text-[10px] font-bold uppercase text-brand"
+              >
+                {avatar}
+              </span>
+              <span
+                className="min-w-0 truncate text-xs font-semibold text-foreground"
+                title={accountName}
+              >
+                {accountName}
+              </span>
+            </SettingsLink>
+            {wide && <DockIcon label="Sign out" onClick={onSignOut}>
+              <Icon name="log-out" className="size-4" strokeWidth={1.9} />
+            </DockIcon>}
+          </div>
+        ) : wide ? (
+          <Link
+            href="/login"
+            className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[12px] font-medium text-muted transition-colors hover:bg-dock-hover hover:text-foreground"
+          >
+            <Icon name="user" className="size-4" strokeWidth={1.9} />
+            Sign in
+          </Link>
+        ) : null}
+      </div>
+      {(showInstall || !personalExperience) && (
+        <div className="flex items-center gap-3">
+          {showInstall && (
+            <button
+              type="button"
+              aria-label="Install app"
+              title="Install app"
+              disabled={installing}
+              aria-busy={installing}
+              onClick={event => {
+                if (mobile && installViaSheet) {
+                  event.currentTarget.closest("dialog")?.close();
+                  setMobileNavOpen(false);
+                }
+                void install();
+              }}
+              className="inline-flex min-h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-accent-soft px-2 text-[11px] font-semibold text-brand transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+            >
+              <Icon name="download" className="size-4" aria-hidden />
+              {installing ? "Installing…" : "Install app"}
+            </button>
+          )}
+          {!personalExperience && (
+            <Switch aria-label="Dark mode" isSelected={resolved === "dark"}
+              onChange={dark => setMode(dark ? "dark" : "light")} className="shrink-0">
+              <Switch.Content className="min-h-10">
+                <Switch.Control title={resolved === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
+                  <Switch.Thumb>
+                    <span aria-hidden><Icon name={resolved === "dark" ? "moon" : "sun"} className="size-3" /></span>
+                  </Switch.Thumb>
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          )}
+        </div>
+      )}
+      <div className="col-span-full mt-1 flex w-full items-center gap-1 border-t border-dock-line pt-1">
+        <InstagramLink className={socialLinkClass}>
+          <span>@zyrav_a</span>
+        </InstagramLink>
+        <a
+          href="https://www.threads.com/@zyrav_a?xmt=AQG0qoTSH9a48-HPMuBOVlDQBAR36EYFGJWHlod7Pw-W0ls"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="@zyrav_a on Threads (opens in a new tab)"
+          title="@zyrav_a on Threads"
+          className={socialLinkClass}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="size-4 shrink-0">
+            <path d="M19.5 7.4C18.3 3.9 15.8 2.5 12 2.5c-5.3 0-8.2 3.6-8.2 9.5s2.8 9.5 8.4 9.5c4.1 0 7.7-2.2 7.7-5.8 0-3.2-3.5-5.3-7.6-4.9-2.5.2-4.1 1.4-4 3.2.1 1.7 1.5 2.6 3.3 2.5 2.9-.1 4-2.6 4-5.8 0-2.9-1.2-4.7-3.7-4.7-1.4 0-2.6.6-3.3 1.6" />
+          </svg>
+          <span>Threads</span>
+        </a>
+      </div>
+    </div>
+  );
+
+  if (wide) return options;
+
+  return (
+    <div className={cn("sidebar-surface", styles.group, "mt-auto")}>
+      <Popover isOpen={optionsOpen} onOpenChange={setOptionsOpen}>
+        <Popover.Trigger aria-label="Help and options" title="Help and options" className={styles.control}>
+          {user ? (
+            <span aria-hidden className="grid size-9 place-items-center rounded-full bg-accent-soft text-[11px] font-bold uppercase text-brand">
+              {avatar}
+            </span>
+          ) : <Icon name="info" className="size-5" strokeWidth={1.9} />}
+        </Popover.Trigger>
+        <Popover.Content placement="end bottom" offset={10} className="w-72 rounded-2xl border border-separator bg-surface text-foreground shadow-pop">
+          <Popover.Dialog aria-label="Help and options" className="p-1">
+            <div className="flex items-center justify-between px-3 py-2 text-xs text-muted">
+              Expand or collapse the dock
+              <kbd className="rounded-md border border-separator px-1.5 py-0.5">M</kbd>
+            </div>
+            {options}
+          </Popover.Dialog>
+        </Popover.Content>
+      </Popover>
+      {authStatus === "authenticated" ? (
+        <button type="button" className={styles.control} aria-label="Sign out" title="Sign out" onClick={onSignOut}>
+          <Icon name="log-out" className="size-4" strokeWidth={1.9} />
+        </button>
+      ) : authStatus === "anonymous" ? (
+        <Link href="/login" className={styles.control} aria-label="Sign in" title="Sign in">
+          <Icon name="user" className="size-4" strokeWidth={1.9} />
+        </Link>
+      ) : null}
+    </div>
   );
 }
 
@@ -575,12 +566,11 @@ export function SideBar() {
         data-wide={sidebarWide || undefined}
         style={{ bottom: "var(--player-bar-height, 0px)" }}
         className={cn(
-          "sidebar-shell fixed top-0 start-0 z-30 hidden flex-col overflow-clip border-e border-dock-line bg-dock md:flex",
-          "dock-width",
-          sidebarWide ? "w-[var(--dock-wide)]" : "w-[var(--dock-rail)]"
+          "dock-width fixed top-0 start-0 z-30 hidden flex-col md:flex",
+          sidebarWide ? "sidebar-shell w-[var(--dock-wide)] overflow-clip border-e border-dock-line bg-dock" : styles.rail
         )}
       >
-        <div className="winter-sky" aria-hidden="true" />
+        {sidebarWide && <div className="winter-sky" aria-hidden="true" />}
         {/* The body cross-fades over the width spring (class re-triggered by
             the effect below), so the rail reads as one body easing wide. */}
         <div ref={morphRef} className="dock-morph">

@@ -6,6 +6,8 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { Waveform } from "./Waveform";
+import { PlaylistPosition } from "./PlaylistPosition";
+import { playlistRow } from "@/lib/playlist-playback";
 import {
   EQ_BANDS,
   EQ_PRESETS,
@@ -36,6 +38,7 @@ export function StickyPlayerBar() {
   const {
     queue,
     queueLabel,
+    queuePlaylist,
     index,
     current,
     playing,
@@ -98,6 +101,7 @@ export function StickyPlayerBar() {
   }, [current?.id]);
 
   if (!current) return null;
+  const inPlaylist = queuePlaylist && playlistRow(queuePlaylist, index) >= 0;
 
   /** Live bars with a CSS mimic fallback when CORS blocks the analyser. */
   const renderWave = (className: string, tone: string) => (
@@ -123,7 +127,7 @@ export function StickyPlayerBar() {
     const keySize = size === "lg" ? "size-9" : "size-8";
     const icon = size === "lg" ? "size-4" : "size-4 sm:size-[17px]";
     return (
-      <div className="flex items-center justify-center gap-0.5 sm:gap-1">
+      <div className={cn("flex items-center justify-center gap-0.5 sm:gap-1", inPlaylist && size === "sm" && "max-[440px]:basis-full max-[440px]:justify-evenly")}>
         <button
           type="button"
           title="Shuffle queue"
@@ -382,7 +386,7 @@ export function StickyPlayerBar() {
             )}
           >
             {/* ── Phone: row 1 = cover · title · play ───────────────── */}
-            <div className="flex items-center gap-2.5 sm:hidden">
+            <div className={cn("flex items-center gap-2.5 sm:hidden", inPlaylist && "max-[440px]:flex-wrap max-[440px]:gap-y-1")}>
               <button
                 type="button"
                 aria-label="Open fullscreen lyrics"
@@ -413,16 +417,18 @@ export function StickyPlayerBar() {
                     {current.artist}
                   </p>
                   {/* Queue position stays visible on phones too. */}
-                  <p className="text-[10px] font-medium tabular-nums text-faint-foreground">
+                  {!inPlaylist && <p className="text-[10px] font-medium tabular-nums text-faint-foreground">
                     {index + 1} / {queue.length}
                     {playerError ? " · stream retry needed" : ""}
-                  </p>
+                  </p>}
                 </div>
               </button>
+              <PlaylistPosition className="min-[440px]:hidden" onNavigate={() => setEqOpen(false)} />
               {transport("sm")}
             </div>
             {/* ── Phone: row 2 = seek + EQ ─────────────────────────── */}
-            <div className="mt-2 flex items-center gap-2 sm:hidden">
+            <div className={cn("mt-2 flex items-center sm:hidden", inPlaylist ? "gap-1 max-[440px]:mt-0" : "gap-2")}>
+              <PlaylistPosition className="max-[440px]:hidden" onNavigate={() => setEqOpen(false)} />
               {mobileSeekRow}
               <button type="button" aria-label={isLiked(current) ? "Remove from Liked songs" : "Like this song"}
                 aria-pressed={isLiked(current)} onClick={() => toggleLike(current)}
@@ -450,7 +456,8 @@ export function StickyPlayerBar() {
               <p className="mt-1 truncate text-[11px] text-danger sm:hidden">{playerError}</p>
             ) : null}
 
-            <div className="desktop-player-controls hidden items-center gap-4 pt-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(240px,1fr)_minmax(0,1fr)] lg:gap-6">
+            <div className={cn("desktop-player-controls hidden items-center gap-4 pt-2 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(240px,1fr)_minmax(0,1fr)] lg:gap-6",
+              inPlaylist && "sm:max-[800px]:grid-cols-[minmax(0,1fr)_auto] sm:max-[800px]:gap-y-1")}>
               {/* Zone 1 — track details, right-aligned content edge */}
               <button
                 type="button"
@@ -494,7 +501,7 @@ export function StickyPlayerBar() {
               </button>
 
               {/* Zone 2 — transport, always visually centred */}
-              <div className="flex justify-center">{transport("lg")}</div>
+              <div className={cn("flex justify-center", inPlaylist && "sm:max-[800px]:col-span-2 sm:max-[800px]:row-start-2")}>{transport("lg")}</div>
 
               {/* Zone 3 — EQ, queue position, volume, song page */}
               <div className="flex min-w-0 items-center justify-end gap-1 lg:gap-1.5">
@@ -522,13 +529,13 @@ export function StickyPlayerBar() {
                 >
                   <Icon name="plus" className="size-4" />
                 </button>
-                <span
+                {inPlaylist ? <PlaylistPosition onNavigate={() => setEqOpen(false)} /> : <span
                   className="hidden items-center gap-1.5 px-1 text-[11px] font-medium tabular-nums text-muted xl:flex"
                   title="Position in the queued list"
                 >
                   <Icon name="list" className="size-3.5" />
                   {index + 1}/{queue.length}
-                </span>
+                </span>}
                 <button
                   type="button"
                   title="Now playing panel"

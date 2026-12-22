@@ -109,7 +109,7 @@ async function resolve(song: Song, signal: AbortSignal, library: Song[]) {
 export async function matchSpotifySongs(
   songs: Song[], signal: AbortSignal, update: (source: Song, match: Song | null) => void,
   library: Song[] = [], choices: ReadonlyMap<string, Song> = new Map(),
-  onBatch?: (songs: Song[]) => void,
+  onBatch?: (songs: Song[], rows: number[]) => void,
 ) {
   const requests = new Map<string, Promise<Song | null>>();
   const matches: (Song | null)[] = [];
@@ -133,11 +133,16 @@ export async function matchSpotifySongs(
       // A fast search for track 3 must not put it ahead of tracks 1 and 2.
       if (onBatch && index === next) {
         const ready: Song[] = [];
+        const rows: number[] = [];
         while (next in matches) {
-          const resolved = matches[next++];
-          if (resolved) ready.push(resolved);
+          const resolved = matches[next];
+          if (resolved) {
+            ready.push(resolved);
+            rows.push(next);
+          }
+          next++;
         }
-        if (ready.length) onBatch(ready);
+        if (ready.length) onBatch(ready, rows);
       }
     }
   }

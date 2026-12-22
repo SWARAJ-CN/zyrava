@@ -9,6 +9,7 @@ import type { Region } from "./regions";
 interface RegionCarouselProps {
   covers: Record<string, string>;
   nowPlaying: string;
+  trackProgress: number;
   onPlay: (label: string) => void;
   onSelect: (label: string) => void;
 }
@@ -22,13 +23,14 @@ const slide = {
   exit: (direction: number) => ({ x: direction > 0 ? "-100%" : "100%" }),
 };
 
-function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, reduceMotion }: RegionCarouselProps & {
+function MixSlide({ region, direction, covers, nowPlaying, trackProgress, onPlay, onSelect, reduceMotion }: RegionCarouselProps & {
   region: Region;
   direction: number;
   reduceMotion: boolean;
 }) {
   const present = useIsPresent();
   const mixed = region.label === "Mix";
+  const playing = nowPlaying === region.label;
   const cover = covers[region.label];
 
   return (
@@ -38,17 +40,19 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
       transition={{ duration: reduceMotion ? 0 : 0.65, ease: [0.45, 0, 0.2, 1] }}>
       <div className="winter-sky" aria-hidden="true" />
       <div className="featured-mix-art" aria-hidden="true">
-        <div className="featured-record">
+        <div className="featured-record" data-playing={playing}>
           <div className="featured-record-face">
             <span className="featured-record-label">
               {cover && <Image src={cover} alt="" fill sizes="(min-width: 768px) 180px, 96px" className="object-cover" />}
             </span>
           </div>
+          <div className="featured-tonearm"
+            style={{ "--track-progress": playing && !reduceMotion ? trackProgress : 0 } as CSSProperties} />
         </div>
       </div>
       <div className="featured-mix-content">
         <div className="flex items-center gap-2 text-xs font-semibold"><Icon name="music" className="size-4" />Featured mix</div>
-        <h2 data-sizer={mixTitle} className="featured-slide-line mt-3 text-[clamp(2.25rem,5vw,4.75rem)] font-bold leading-none tracking-[-0.055em]">
+        <h2 data-sizer={mixTitle} className="featured-slide-line mt-3 font-bold leading-none tracking-[-0.055em]">
           <span>{mixed ? mixTitle : region.label}</span>
         </h2>
         <p data-sizer={mixDescription} className="featured-slide-line mt-2 text-sm font-medium opacity-85">
@@ -57,7 +61,7 @@ function MixSlide({ region, direction, covers, nowPlaying, onPlay, onSelect, red
         <div className="featured-mix-actions mt-5 flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => onPlay(region.label)} aria-label={mixed ? "Play the worldwide mix" : `Play ${region.label} mix`}
             className="inline-flex min-h-11 items-center gap-2 rounded-full bg-neutral-950 px-5 text-sm font-semibold text-white hover:bg-neutral-800">
-            <Icon name="play" className="size-4 fill-current" />{nowPlaying === region.label ? "Play again" : "Play mix"}
+            <Icon name="play" className="size-4 fill-current" />{playing ? "Play again" : "Play mix"}
           </button>
           <button type="button" onClick={() => onSelect(region.label)}
             className="min-h-11 rounded-full border border-black/35 px-4 text-sm font-semibold hover:bg-white/25">View tracks</button>
@@ -72,16 +76,17 @@ export function RegionCarousel({ regions, ...props }: RegionCarouselProps & { re
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const reduceMotion = useReducedMotion();
+  const playingHere = props.nowPlaying === regions[index].label;
 
   const browse = useCallback((step: number) => {
     setSlide(([current]) => [(current + step + regions.length) % regions.length, step]);
   }, [regions.length]);
 
   useEffect(() => {
-    if (hovered || focused || reduceMotion) return;
+    if (hovered || focused || reduceMotion || playingHere) return;
     const timer = window.setInterval(() => { if (!document.hidden) browse(1); }, 8000);
     return () => window.clearInterval(timer);
-  }, [hovered, focused, reduceMotion, browse]);
+  }, [hovered, focused, reduceMotion, playingHere, browse]);
 
   return (
     <section aria-label="Featured mixes" aria-roledescription="carousel" className="featured-mix"

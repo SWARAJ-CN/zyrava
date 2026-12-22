@@ -24,7 +24,9 @@ import { selectHomeTab } from "@/components/features/music/home-tab";
 import { HomeHeader } from "@/components/features/music/HomeHeader";
 import { SearchWithSuggestions } from "@/components/features/music/SearchWithSuggestions";
 import { DiscoveryView } from "@/components/features/music/DiscoveryView";
-import { PlaylistDetails, PlaylistsView } from "@/components/features/music/PlaylistsView";
+import { PlaylistsView } from "@/components/features/music/PlaylistsView";
+import { SpotifyProfileResult } from "@/components/features/music/SpotifyProfileResult";
+import { spotifySource, type SpotifyProfile, type SpotifySelection } from "@/lib/spotify-playlist";
 import { LikedView } from "@/components/features/music/LikedView";
 import { DownloadsView, OfflineView } from "@/components/features/music/DeviceViews";
 import { ImportSongsModal } from "@/components/features/music/ImportSongsModal";
@@ -93,7 +95,8 @@ export default function MusicPage() {
 
 function HomeFromUrl() {
   const params = useSearchParams();
-  return <HomeContent requestedTab={params.get("tab") ?? "songs"} />;
+  return <HomeContent requestedTab={params.get("tab") ?? "songs"}
+    playlistId={params.get("playlist") ?? undefined} focusPlaying={params.get("focus") === "playing"} />;
 }
 
 function revealHomeTab(rail: HTMLElement, selected: HTMLElement) {
@@ -110,7 +113,9 @@ function revealHomeTab(rail: HTMLElement, selected: HTMLElement) {
   rail.scrollBy({ left: left || right, behavior: smooth ? "smooth" : "instant" });
 }
 
-function HomeContent({ requestedTab }: { requestedTab: string }) {
+function HomeContent({ requestedTab, playlistId, focusPlaying }: {
+  requestedTab: string; playlistId?: string; focusPlaying?: boolean;
+}) {
   const [regions, setRegions] = useState(REGIONS);
   useEffect(() => {
     const controller = new AbortController();
@@ -135,7 +140,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
   );
   const mixQueries = useMemo(() => mixFeedPools([regions[0].queries]), [regions]);
   const { isGuest, requireAuth } = useGuestLock();
-  const homeTab = isGuest ? "songs" : HOME_TABS.find(entry => entry.value === requestedTab)?.value ?? "songs";
+  const publicPreview = requestedTab === "playlists" && spotifySource(playlistId);
+  const homeTab = isGuest && !publicPreview ? "songs" : HOME_TABS.find(entry => entry.value === requestedTab)?.value ?? "songs";
   const regional = useRegionalFeed(homeTab === "songs" || homeTab === "playlists");
   const showMixPrompt = homeTab === "songs" && regional.choosing;
   const [mixPromptOnArrival] = useState(showMixPrompt);
@@ -216,6 +222,8 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     queue,
     index,
     playing,
+    progress,
+    duration,
     queueLabel,
     startQueue,
     appendQueue,
@@ -304,10 +312,27 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     : homeTab === "songs" && freeText && !linkedSong ? freeText : browseTopic;
   const playlists = usePlaylistPreview(previewQuery, !searchQuery && previewQuery === playlistTopic);
   const [previewPlaylist, setPreviewPlaylist] = useState<PlaylistSummary | null>(null);
+  const [spotifyProfile, setSpotifyProfile] = useState<SpotifyProfile | null>(null);
+  const [spotifyPreview, setSpotifyPreview] = useState<{ playlist: SpotifySelection; profile: SpotifyProfile | null } | null>(null);
   function openPreviewPlaylist(playlist: PlaylistSummary) {
-    if (requireAuth("tab")) setPreviewPlaylist(playlist);
+    if (!requireAuth("tab")) return;
+    setPreviewPlaylist(playlist);
+    selectHomeTab("playlists", true, playlist.id);
+  }
+  function openSpotifyPlaylist(playlist: SpotifySelection) {
+    setSpotifyPreview({ playlist, profile: spotifyProfile });
+    setSpotifyProfile(null);
+    selectHomeTab("playlists", true, (playlist.kind === "album" ? "spotify-album-" : "spotify-") + playlist.id);
   }
   const showCatalogue = useRef(false);
+  const focusPlaylistSearch = useRef(false);
+  useEffect(() => {
+    if (playlistId || homeTab !== "playlists" || !focusPlaylistSearch.current) return;
+    focusPlaylistSearch.current = false;
+    const input = document.getElementById("playlist-search");
+    input?.focus({ preventScroll: true });
+    input?.closest("section")?.scrollIntoView({ block: "start" });
+  }, [homeTab, playlistId]);
   function openPlaylistCatalogue() {
     if (!requireAuth("tab")) return;
     showCatalogue.current = true;
@@ -414,17 +439,18 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
     });
   };
   /** A carousel pick also pins the language chips to the same catalogue. */
-  const openRegion = (label: string, play = true) => {
+  const openRegion = (label: string, action: "play" | "play-here" | "view" = "play") => {
     if (label === "Mix") regional.showWorldwide();
     else regional.turnOff();
     setBrowseBatch(0);
-    pendingRegion.current = play ? label : null;
+    pendingRegion.current = action === "view" ? null : label;
     setInput("");
     setTerm(label);
     if (label !== "Mix") setFeedOffset(0);
     setSelectedLangs([label]);
     setSelectedVibes([]);
     setAttempt((value) => value + 1);
+    if (action === "play-here") return;
     document
       .getElementById("library-list")
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -860,7 +886,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
           onPickPlaylist: openPreviewPlaylist, onShowPlaylists: openPlaylistCatalogue,
         } : undefined}
         nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} />
-      <LinkSearch onMore={() => {
+      <LinkSearch onPlaylist={openSpotifyPlaylist} onProfile={setSpotifyProfile} onMore={() => {
         setMoreSearch(true);
         setSearchOpen(true);
         document.getElementById("home-music-search")?.scrollIntoView({ block: "start" });
@@ -927,7 +953,11 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
                   title={homeTab === "playlists" ? "Search playlists" : "Search music"}
                   aria-expanded={homeTab === "playlists" ? undefined : searchOpen} aria-controls={homeTab === "playlists" ? "playlist-search" : "home-music-search"}
                   onClick={() => {
-                    if (homeTab === "playlists") document.getElementById("playlist-search")?.focus();
+                    if (homeTab === "playlists" && playlistId) {
+                      if (isGuest) return openTab("playlists");
+                      focusPlaylistSearch.current = true;
+                      selectHomeTab("playlists");
+                    } else if (homeTab === "playlists") document.getElementById("playlist-search")?.focus();
                     else { setMoreSearch(false); setSearchOpen(true); }
                   }}
                   className="home-section-button snow-tab">
@@ -959,7 +989,14 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
           transition={{ duration: 0.18, ease: "easeOut" }}
         >
       {!freeText && <div className="mt-4 sm:mt-5">
-        <RegionCarousel regions={regions} covers={covers} nowPlaying={playing ? queueLabel : ""} onPlay={openRegion} onSelect={label => openRegion(label, false)} />
+        <RegionCarousel
+          regions={regions}
+          covers={covers}
+          nowPlaying={playing ? queueLabel : ""}
+          trackProgress={duration > 0 ? Math.min(1, Math.max(0, progress / duration)) : 0}
+          onPlay={label => openRegion(label, "play-here")}
+          onSelect={label => openRegion(label, "view")}
+        />
       </div>}
       {!freeText && quickAccess}
 
@@ -1149,7 +1186,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
         <motion.div
           key="playlists"
           ref={node => {
-            if (!node || !showCatalogue.current) return;
+            if (!node || playlistId || !showCatalogue.current) return;
             const heading = node.querySelector<HTMLElement>("#catalogue-playlists");
             heading?.focus({ preventScroll: true });
             heading?.closest("section")?.scrollIntoView({ block: "start" });
@@ -1161,6 +1198,13 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
           transition={{ duration: 0.18, ease: "easeOut" }}
         >
           <PlaylistsView query={searchQuery} area={area} locating={regional.locating}
+            playlistId={playlistId} focusPlaying={focusPlaying} onOpen={openPreviewPlaylist}
+            preview={previewPlaylist?.id === playlistId ? previewPlaylist : null}
+            spotify={publicPreview && spotifyPreview?.playlist.id === publicPreview.id ? spotifyPreview.playlist : undefined}
+            onBackToProfile={spotifyPreview?.profile ? () => {
+              selectHomeTab("songs");
+              setSpotifyProfile(spotifyPreview.profile);
+            } : undefined}
             languages={activeRegions.map(region => region.label).filter(label => label !== "Mix")}
             vibes={activeVibes.map(vibe => vibe.label)} />
         </motion.div>
@@ -1199,7 +1243,7 @@ function HomeContent({ requestedTab }: { requestedTab: string }) {
       ) : null}
       </AnimatePresence>
 
-      {previewPlaylist && <PlaylistDetails catalogue={previewPlaylist} onClose={() => setPreviewPlaylist(null)} />}
+      {spotifyProfile && <SpotifyProfileResult profile={spotifyProfile} onClose={() => setSpotifyProfile(null)} onOpen={openSpotifyPlaylist} />}
       <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
     </main>
   );

@@ -2,7 +2,6 @@ import { ZYRAVA_ICON_URL } from "@/lib/branding";
 import { accentColours } from "@/lib/listener-accents";
 import { SHARE_SITE_URL } from "@/lib/song-share";
 import type { Metadata, Viewport } from "next";
-import { anekLatin } from "./fonts";
 import "./globals.css";
 import "./christmas.css";
 import { InlineScript } from "@/components/InlineScript";
@@ -138,7 +137,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       dir={info.dir}
       data-theme="dark"
       suppressHydrationWarning
-      className={`${anekLatin.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <head>
         <InlineScript html={themeScript} />

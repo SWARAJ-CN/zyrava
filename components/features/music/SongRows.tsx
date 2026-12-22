@@ -10,6 +10,7 @@ import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { useOffline } from "@/components/providers/OfflineProvider";
 import { Waveform } from "@/components/features/music/Waveform";
 import { cn } from "@/lib/cn";
+import { playlistKey, playlistRow, type PlaylistPlayback } from "@/lib/playlist-playback";
 import type { Song } from "@/lib/saavn";
 
 export function formatSeconds(value: number): string {
@@ -114,8 +115,8 @@ export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: bool
 }
 
 /** Keep the player and library controls identical in lists and the draggable table. */
-export function useSongCells(songs: Song[], label: string, table = true, device = false) {
-  const { startQueue, current, playing, togglePlay, visualizerReady, getAnalyser } =
+export function useSongCells(songs: Song[], label: string, table = true, device = false, playlist?: PlaylistPlayback) {
+  const { startQueue, current, playing, togglePlay, visualizerReady, getAnalyser, queuePlaylist, index: queueIndex } =
     useMusicPlayer();
   const { isLiked, toggleLike, openPicker } = useLibrary();
   const { exportCopy } = useOffline();
@@ -140,8 +141,11 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
   ), [getAnalyser, playing, visualizerReady]);
 
   const activeId = current?.id;
+  const activeRow = playlist && queuePlaylist && playlistKey(playlist) === playlistKey(queuePlaylist)
+    ? playlistRow(queuePlaylist, queueIndex, songs) : -1;
   return useCallback((song: Song, index: number) => {
-    const active = activeId === song.id;
+    const active = playlist ? activeRow === index : activeId === song.id;
+    const play = () => startQueue(songs, label, index, { playlist });
     const liked = !device && isLiked(song);
     /** Rows of device audio: the copy is already here, so the button hands
      *  it back out as a file instead of saving it again. */
@@ -213,7 +217,7 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
             </span>
             <button
               type="button"
-              onClick={() => (active ? togglePlay() : startQueue(songs, label, index))}
+              onClick={active ? togglePlay : play}
               aria-label={active ? `Resume ${song.title}` : `Play ${song.title}`}
               className="hidden place-items-center text-foreground group-hover:grid"
             >
@@ -226,7 +230,8 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
     const title = (
       <button
         type="button"
-        onClick={() => startQueue(songs, label, index)}
+        onClick={play}
+        aria-current={playlist && active ? "true" : undefined}
         aria-label={`Play ${song.title} by ${song.artist}`}
         className="flex min-w-0 flex-1 items-center gap-3 text-start"
       >
@@ -264,7 +269,7 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
       </button>
     );
     return { active, position, title, actions };
-  }, [activeId, device, exportCopy, isLiked, label, openPicker, playing, renderWave, songs, startQueue, table, toggleLike, togglePlay]);
+  }, [activeId, activeRow, device, exportCopy, isLiked, label, openPicker, playing, playlist, renderWave, songs, startQueue, table, toggleLike, togglePlay]);
 }
 
 /**
@@ -284,6 +289,7 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
 export function SongRows({
   songs,
   label,
+  playlist,
   onRemove,
   table = false,
   device = false,
@@ -291,20 +297,21 @@ export function SongRows({
 }: {
   songs: Song[];
   label: string;
+  playlist?: PlaylistPlayback;
   onRemove?: (song: Song) => void;
   table?: boolean;
   device?: boolean;
   /** Keep in step with <SongTableHead album> or the columns drift apart. */
   album?: boolean;
 }) {
-  const cells = useSongCells(songs, label, table, device);
+  const cells = useSongCells(songs, label, table, device, playlist);
   return (
     <div className={cn("flex flex-col", table ? "gap-0.5 pt-1" : "gap-0.5")}>
       {songs.map((song, index) => {
         const { active, position, title, actions } = cells(song, index);
         return (
           <div
-            key={song.id}
+            key={playlist ? `${index}:${song.id}` : song.id}
             className={cn(
               "home-song-row group flex items-center transition-colors hover:bg-surface-secondary",
               table ? "gap-1 sm:gap-3 rounded-lg px-2 py-1.5" : "gap-1 rounded-lg px-2 py-1.5",

@@ -1016,10 +1016,34 @@ test('a full browser snapshot replaces a limited Spotify preview only when the I
   }
 });
 
+test('playlist jumps distinguish saved copies, repeated rows, edits and appended recommendations', () => {
+  const { playlistKey, playlistRow, samePlaylistRow } = loader()('lib/playlist-playback.ts');
+  const detail = { id: 'catalogue', title: 'Same title', songs: [original, remix, original] };
+  const first = { detail, libraryId: 'first' };
+  const second = { detail, libraryId: 'second' };
+  assert.notEqual(playlistKey(first), playlistKey({ detail }));
+  assert.equal(samePlaylistRow(first, 0, second, 0), false);
+  assert.equal(samePlaylistRow(first, 0, first, 2), false);
+  assert.equal(playlistRow(first, 2), 2);
+  assert.equal(playlistRow(first, 1, [remix, original]), 0);
+  assert.equal(playlistRow(first, 1, [original]), -1);
+  assert.equal(playlistRow(first, 3), -1);
+});
+
+test('a single matched Spotify song points back to its original row beyond the first 100 tracks', () => {
+  const { playlistKey, playlistRow } = loader()('lib/playlist-playback.ts');
+  const key = 'spotify-' + spotifyPlaylistId;
+  const detail = { id: key + '-p106-u', songs: Array.from({ length: 106 }, (_, id) => song(String(id))) };
+  const source = { detail, rows: [103] };
+  assert.equal(playlistKey(source), key);
+  assert.equal(playlistRow(source, 0), 103);
+  assert.equal(playlistRow(source, 1), -1);
+});
+
 test('playback restores order and only accepts matching artists, titles, versions and runtimes', async () => {
   const { spotifySnapshot } = loader()('lib/spotify-playlist.ts');
   const other = { ...spotifyEntry, uri: 'spotify:track:' + spotifyPlaylistId, title: 'Second' };
-  const { songs } = spotifySnapshot({ id: spotifyPlaylistId, tracks: [spotifyEntry, other, spotifyEntry, { ...spotifyEntry, uri: '' }], total: 4 });
+  const { songs } = spotifySnapshot({ id: spotifyPlaylistId, tracks: [spotifyEntry, { ...spotifyEntry, uri: '' }, other, spotifyEntry], total: 4 });
   const calls = [];
   const { matchSpotifySongs, spotifyMatch } = loader({ fetch: async url => {
     calls.push(url);
@@ -1029,12 +1053,16 @@ test('playback restores order and only accepts matching artists, titles, version
   } })('lib/spotify-playback.ts');
   assert.equal(spotifyMatch(songs[0], [instrumental, remix, { ...original, duration: 400 },
     { ...original, artist: 'Soundalike' }, { ...original, album: 'Live' }]), null);
-  const batches = [];
+  const batches = [], rows = [];
   const result = await matchSpotifySongs(songs, new AbortController().signal, () => {}, [], new Map(),
-    batch => batches.push(...batch.map(item => item.id)));
+    (batch, positions) => {
+      batches.push(...batch.map(item => item.id));
+      rows.push(...positions);
+    });
   assert.equal(calls.length, 2);
   assert.deepEqual(result.map(item => item.id), ['original', 'two', 'original']);
   assert.deepEqual(batches, ['original', 'two', 'original']);
+  assert.deepEqual(rows, [0, 2, 3]);
 });
 
 const profileId = 'test12profile34public5678';

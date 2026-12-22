@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import type { DiscoveryItem, Song } from "@/lib/saavn";
+import { samePlaylistRow, type PlaylistPlayback } from "@/lib/playlist-playback";
 import { appIcon, brandedCover, mediaArtwork, syncPosition } from "@/lib/media-session";
 import { LAST_PLAYED_KEY, readLastPlayed, serializeLastPlayed } from "@/lib/player-memory";
 import { searchSongs } from "@/lib/saavn";
@@ -215,9 +216,16 @@ const FX_SILENCE: FxLevels = {
   stutter: 0,
 };
 
+interface QueueOptions {
+  station?: DiscoveryItem;
+  playlist?: PlaylistPlayback;
+  loading?: AbortController;
+}
+
 interface MusicPlayerValue {
   queue: Song[];
   queueLabel: string;
+  queuePlaylist: PlaylistPlayback | null;
   radioStation: DiscoveryItem | null;
   index: number;
   current: Song | null;
@@ -237,9 +245,9 @@ interface MusicPlayerValue {
   eqGains: number[];
   spatialMode: SpatialMode;
   getAnalyser: () => AnalyserNode | null;
-  startQueue: (list: Song[], label: string, position: number, station?: DiscoveryItem, loading?: AbortController) => void;
+  startQueue: (list: Song[], label: string, position: number, options?: QueueOptions) => void;
   /** Ordered playlist batches share a controller. Discovery pages dedupe by track ID. */
-  appendQueue: (list: Song[], loading?: AbortController) => void;
+  appendQueue: (list: Song[], loading?: AbortController, rows?: number[]) => void;
   /** Registers the handler asked for more tracks when a queue runs out. */
   setQueueEnd: (handler: (() => boolean) | null) => void;
   togglePlay: () => void;
@@ -420,6 +428,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const { isGuest, requestLogin } = useGuestLock();
   const [queue, setQueue] = useState<Song[]>([]);
   const [queueLabel, setQueueLabel] = useState("");
+  const [queuePlaylist, setQueuePlaylist] = useState<PlaylistPlayback | null>(null);
   const [radioStation, setRadioStation] = useState<DiscoveryItem | null>(null);
   const [index, setIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
@@ -2240,7 +2249,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const loadingPlaylist = useRef<AbortController | null>(null);
   useEffect(() => () => loadingPlaylist.current?.abort(), []);
   const startQueue = useCallback(
-    (list: Song[], label: string, position: number, station?: DiscoveryItem, loading?: AbortController) => {
+    (list: Song[], label: string, position: number, { station, loading, playlist }: QueueOptions = {}) => {
       /* A trial run is ten tracks long no matter which surface started it — a
          catalogue playlist or a related-songs rail would otherwise hand over
          its whole length in one go. A press past the tenth lands on the last
@@ -2250,7 +2259,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       if (!track || loading?.signal.aborted) return;
       // Pressing the tile that is already active toggles playback.
       const sameTrack = queue[index]?.id === track.id;
-      if (!loading && sameTrack && (!station || station.id === radioStation?.id)) {
+      if (!loading && sameTrack && (!station || station.id === radioStation?.id)
+          && (!playlist || samePlaylistRow(queuePlaylist, index, playlist, position))) {
         togglePlay();
         return;
       }
@@ -2261,6 +2271,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       shouldPlayRef.current = true;
       setQueue(run);
       setQueueLabel(label);
+      setQueuePlaylist(playlist ?? null);
       setRadioStation(station ?? null);
       setIndex(Math.min(position, run.length - 1));
       if (sameTrack && audioRef.current?.paused) playPlayback();
@@ -2272,7 +2283,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         setNowPlayingOpenState(true);
       }
     },
-    [queue, index, togglePlay, isGuest, radioStation, playPlayback]
+    [queue, queuePlaylist, index, togglePlay, isGuest, radioStation, playPlayback]
   );
 
   const setNowPlayingOpen = useCallback((open: boolean) => {
@@ -2281,7 +2292,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
 
   /** Only the active import may add its next songs. Playlist repeats are intentional. */
   const appendQueue = useCallback(
-    (list: Song[], loading?: AbortController) => {
+    (list: Song[], loading?: AbortController, rows?: number[]) => {
       /* Every grower goes through here — a paged list walking into its next
          page and the auto-feed padding the taste queue — so the trial's ten
          are refused at one door rather than at each. */
@@ -2289,6 +2300,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       if (loading) {
         if (loadingPlaylist.current === loading && !loading.signal.aborted) {
           setQueue(previous => [...previous, ...list]);
+          if (rows) setQueuePlaylist(previous => previous?.rows
+            ? { ...previous, rows: [...previous.rows, ...rows] } : previous);
         }
         return;
       }
@@ -2423,6 +2436,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     shouldPlayRef.current = false;
     setQueue([]);
     setQueueLabel("");
+    setQueuePlaylist(null);
     setRadioStation(null);
     setIndex(-1);
     setDuration(0);
@@ -2829,6 +2843,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     () => ({
       queue,
       queueLabel,
+      queuePlaylist,
       radioStation,
       index,
       current,
@@ -2906,6 +2921,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     [
       queue,
       queueLabel,
+      queuePlaylist,
       radioStation,
       index,
       current,

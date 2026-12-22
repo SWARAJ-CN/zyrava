@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Maximize2 } from "lucide-react";
+import { CloudOff, Maximize2 } from "lucide-react";
 import { Icon } from "@/components/ui/icons";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import {
@@ -550,21 +551,79 @@ export function LyricsPanel({
     setAttempt((value) => value + 1);
   };
 
-  const subtitle = loading
-    ? "Looking up the words"
-    : state?.kind === "none"
-      ? "Nothing found for this track"
-      : state?.kind === "instrumental"
-        ? "No vocals on this one"
-        : state?.kind === "error"
-          ? "The lyrics service didn’t answer"
-          : result?.drift
-            ? "Sync comes from a longer version — lines may drift"
-            : result?.body.kind === "plain"
-              ? "Timing unavailable for this version"
-              : `Matched ${result?.matched.artistName || song.artist} · ${formatSeconds(result?.matched.duration || 0)}`;
+  const fullscreen = (
+    <button
+      type="button"
+      onClick={() => setLyricsFullscreenOpen(true)}
+      aria-label="Open fullscreen lyrics"
+      title="Fullscreen lyrics"
+      className="grid size-9 flex-none place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      <Maximize2 size={16} aria-hidden="true" />
+    </button>
+  );
 
-  const failed = state?.kind === "none" || state?.kind === "error";
+  if (state && state.kind !== "ready") {
+    const message = {
+      none: "No lyrics available",
+      instrumental: "Instrumental track",
+      error: "Couldn’t load lyrics",
+    }[state.kind];
+
+    return (
+      <div className="relative min-h-0 flex-1 [container-type:size]">
+        <div className={cn(
+          "flex h-full flex-col items-center justify-center text-center [@container(height<9rem)]:flex-row [@container(height<9rem)]:gap-3",
+          immersive ? "gap-3 text-white" : "gap-1 text-foreground",
+        )}>
+          {state.kind === "error" ? (
+            <CloudOff aria-hidden className={cn("opacity-60", immersive ? "size-12" : "size-8")} />
+          ) : (
+            <Image
+              src="/missing-cassette.webp"
+              alt=""
+              width={1024}
+              height={1024}
+              draggable={false}
+              className={cn(
+                "min-h-0 select-none object-contain",
+                immersive ? "size-[min(60cqh,13rem)]" : "size-[min(65cqh,5rem)]",
+              )}
+            />
+          )}
+          <div className={cn("flex shrink-0 flex-col items-center", immersive ? "gap-3" : "gap-1")}>
+            <p role="status" className={cn("font-semibold tracking-tight", immersive ? "text-xl sm:text-2xl" : "text-sm")}>
+              {message}
+            </p>
+            {(!immersive || state.kind !== "instrumental") && (
+              <button
+                type="button"
+                onClick={retry}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1.5 rounded-full font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-accent",
+                  immersive
+                    ? "min-h-11 bg-white/10 px-5 text-sm hover:bg-white/20"
+                    : "min-h-8 px-3 text-xs text-muted hover:bg-surface-secondary hover:text-foreground",
+                )}
+              >
+                <Icon name="refresh" size={14} />
+                {state.kind === "instrumental" ? "Check again" : "Try again"}
+              </button>
+            )}
+          </div>
+        </div>
+        {!immersive && <div className="absolute end-0 top-2">{fullscreen}</div>}
+      </div>
+    );
+  }
+
+  const subtitle = !result
+    ? "Looking up the words"
+    : result.drift
+      ? "Sync comes from a longer version — lines may drift"
+      : body?.kind === "plain"
+        ? "Timing unavailable for this version"
+        : `Matched ${result.matched.artistName || song.artist} · ${formatSeconds(result.matched.duration)}`;
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", !immersive && "mt-5")}>
@@ -591,19 +650,11 @@ export function LyricsPanel({
           >
             <Icon name="refresh" className="size-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => setLyricsFullscreenOpen(true)}
-            aria-label="Open fullscreen lyrics"
-            title="Fullscreen lyrics"
-            className="grid size-9 flex-none place-items-center rounded-full text-muted transition-colors hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <Maximize2 size={16} aria-hidden="true" />
-          </button>
+          {fullscreen}
         </div>
       ) : null}
 
-      {loading ? (
+      {!body ? (
         <div className="mt-3 flex flex-col gap-2.5">
           {[80, 60, 72, 55, 66].map((width, index) => (
             <div
@@ -616,7 +667,7 @@ export function LyricsPanel({
             />
           ))}
         </div>
-      ) : body ? (
+      ) : (
         <LyricsRows
           key={song.id}
           body={body}
@@ -624,60 +675,6 @@ export function LyricsPanel({
           onSeek={onSeek}
           immersive={immersive}
         />
-      ) : (
-        <div
-          className={cn(
-            "mt-3 flex flex-col items-start gap-2 px-3 py-3",
-            immersive
-              ? "my-auto text-white"
-              : "rounded-lg border border-separator bg-surface",
-          )}
-        >
-          <span
-            className={cn(
-              "flex items-center gap-2 font-semibold",
-              immersive ? "text-xl text-white" : "text-[13px] text-foreground",
-            )}
-          >
-            <Icon
-              name={state?.kind === "instrumental" ? "music" : "mic"}
-              className={cn(
-                "size-4",
-                immersive ? "text-white/60" : "text-muted",
-              )}
-            />
-            {state?.kind === "instrumental"
-              ? "This one’s instrumental."
-              : state?.kind === "error"
-                ? "Couldn’t reach the lyrics service."
-                : "No lyrics for this one yet."}
-          </span>
-          {state?.kind === "instrumental" ? null : (
-            <>
-              <p
-                className={cn(
-                  "leading-relaxed",
-                  immersive
-                    ? "text-sm text-white/60"
-                    : "text-[11px] text-faint-foreground",
-                )}
-              >
-                {state?.kind === "error"
-                  ? "It usually answers in a moment — nothing was cached, so trying again is safe."
-                  : "The lyrics database hasn’t got this track. Instrumental and regional releases are often missing."}
-              </p>
-              {failed ? (
-                <button
-                  type="button"
-                  onClick={retry}
-                  className="rounded-full bg-accent px-3 py-1 text-[11px] font-semibold text-accent-foreground transition-transform duration-150 hover:scale-[1.02] active:scale-95"
-                >
-                  Retry
-                </button>
-              ) : null}
-            </>
-          )}
-        </div>
       )}
     </div>
   );

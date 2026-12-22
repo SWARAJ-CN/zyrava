@@ -25,6 +25,7 @@ import { cn } from "@/lib/cn";
 import { onCommunityEvent } from "@/lib/socket";
 import {
   catalogueSource,
+  libraryPlaylist,
   createServerPlaylist,
   deleteServerPlaylist,
   dropLike,
@@ -476,7 +477,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         toast({ title: "This playlist is empty", description: "Add a song with the + button." });
         return;
       }
-      startQueue(playlist.songs, playlist.name, 0);
+      startQueue(playlist.songs, playlist.name, 0, { playlist: libraryPlaylist(playlist) });
     },
     [requireAuth, state.playlists, startQueue, toast]
   );

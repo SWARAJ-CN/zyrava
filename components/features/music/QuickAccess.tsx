@@ -1,7 +1,6 @@
 "use client";
 
 import { type Ref, useRef, useState } from "react";
-import { ChristmasIcon } from "@/components/ui/ChristmasIcon";
 import { Icon } from "@/components/ui/icons";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useTaste } from "@/components/providers/TasteProvider";
@@ -14,9 +13,9 @@ import { LanguagePicker } from "./LanguagePicker";
 import styles from "./QuickAccess.module.css";
 
 const shortcuts = [
-  { id: "for-you", label: "Made for you", motif: "gift", icon: "sparkles" },
-  { id: "on-repeat", label: "On repeat", motif: "wreath", icon: "repeat" },
-  { id: "region-library", label: "Explore languages", motif: "globe", icon: "globe" },
+  { id: "for-you", label: "Made for you" },
+  { id: "region-library", label: "Explore languages" },
+  { id: "on-repeat", label: "On repeat" },
 ] as const;
 
 export type Shortcut = typeof shortcuts[number]["id"];
@@ -84,7 +83,6 @@ interface QuickAccessProps {
 }
 
 export function QuickAccess({ regions, active, onChange, covers, nowPlaying, onPlay, playlistPicks }: QuickAccessProps) {
-  const { showXmasUi } = useAuth();
   const toggleRef = useRef<HTMLButtonElement>(null);
   function togglePicks(hide: boolean) {
     playlistPicks?.togglePicks(hide);
@@ -105,11 +103,8 @@ export function QuickAccess({ regions, active, onChange, covers, nowPlaying, onP
               <button key={item.id} type="button" id={item.id} aria-expanded={active === item.id}
                 aria-controls={`${item.id}-panel`} className={styles.shortcut}
                 onClick={() => onChange(active === item.id ? null : item.id)}>
-                <span aria-hidden="true" className={styles.icon}>
-                  {showXmasUi ? <ChristmasIcon motif={item.motif} className="size-5" /> : <Icon name={item.icon} className="size-[18px]" />}
-                </span>
-                <span>{item.label}</span>
-                <Icon name="chevron-right" aria-hidden className={styles.chevron} />
+                {item.label}
+                <Icon name="chevron-right" size={14} className={styles.chevron} />
               </button>
             ))}
           </div>

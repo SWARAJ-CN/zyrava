@@ -63,8 +63,7 @@
 }
 
 :root {
-  /* Use the same typeface for the UI and the console's numeric readouts. */
-  --font-sans: var(--font-anek-latin), system-ui, -apple-system, "Segoe UI",
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-sans);
 
@@ -155,7 +154,7 @@ body {
   min-height: 100svh;
   background-color: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.9375rem;
   line-height: 1.55;
 }
@@ -298,7 +297,8 @@ main.dock-offset {
      instead of snapping to a hard edge. */
   @media (prefers-reduced-motion: no-preference) {
     .dock-offset {
-      transition: padding-inline-start 0.42s cubic-bezier(0.3, 0.7, 0.08, 1);
+      transition: padding-inline-start 0.42s cubic-bezier(0.3, 0.7, 0.08, 1),
+        padding-inline-end var(--now-playing-motion, 0s);
     }
   }
 }
@@ -307,6 +307,26 @@ main.dock-offset {
   .dock-offset--now-playing {
     padding-inline-end: calc(var(--now-playing-width) + var(--now-playing-gap));
   }
+
+  /* Match the panel and the space it occupies, even when a toggle reverses mid-slide. */
+  @media (prefers-reduced-motion: no-preference) {
+    .dock-offset { --now-playing-motion: 340ms cubic-bezier(.25, .6, .25, 1); }
+    .now-playing-panel {
+      transition: transform var(--now-playing-motion), opacity var(--now-playing-motion);
+    }
+    @starting-style {
+      .now-playing-panel {
+        transform: translateX(var(--panel-away, 100%));
+        opacity: 0;
+      }
+    }
+  }
+}
+
+[dir="rtl"] .now-playing-panel { --panel-away: -100%; }
+.now-playing-panel[inert] {
+  transform: translateX(var(--panel-away, 100%));
+  opacity: 0;
 }
 
 /* The dock body keeps a hairline scrollbar until the pointer is over it, so
@@ -1421,22 +1441,22 @@ button[type="button"] {
 /* Keep full names visible when the dock or Now Playing narrows the desktop header. */
 @media (width >= 48rem) {
   .home-toolbar { container-type: inline-size; }
-  @container (55rem <= width < 60rem) {
-    .home-section-button { padding-inline: clamp(6px, 6cqi - 47px, 11px); }
+  @container (57rem <= width < 63rem) {
+    .home-section-button { padding-inline: clamp(5px, 6cqi - 49px, 11px); }
   }
-  @container (width < 55rem) {
+  @container (width < 57rem) {
     .home-section-button {
       flex-direction: column;
       min-height: 50px;
       gap: 2px;
-      padding-inline: clamp(6px, 5cqi - 24px, 18px);
+      padding-inline: clamp(4px, 5cqi - 27px, 18px);
       border-radius: 1rem;
     }
     .home-offline-button { min-height: 60px; border-radius: 1.25rem; }
     .home-tabs { border-radius: 1.25rem; }
     .home-section-label { margin-inline-start: 0; font-size: .75rem; line-height: 1.25; }
   }
-  @container (width < 37rem) {
+  @container (width < 39rem) {
     .home-section-nav { width: 100%; }
     .home-tabs {
       display: grid;
@@ -1691,14 +1711,16 @@ button[type="button"] {
 }
 
 /* Sidebar surfaces follow each listener's existing theme. */
-.sidebar-shell {
+.sidebar-shell, .sidebar-surface {
   background: var(--dock-bg);
+}
+.sidebar-shell {
   padding-top: env(safe-area-inset-top, 0px);
   margin-left: env(safe-area-inset-left, 0px);
   margin-right: env(safe-area-inset-right, 0px);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .sidebar-shell {
+  .sidebar-shell, .sidebar-surface {
     background:
       radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
       color-mix(in srgb, var(--dock-bg) 70%, transparent);
@@ -1711,7 +1733,7 @@ button[type="button"] {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .sidebar-shell {
+  .sidebar-shell, .sidebar-surface {
     background: var(--dock-bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1994,6 +2016,7 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
 
 /* Use the active mix colour on the sleeve and keep text on its light edge. */
 .featured-mix {
+  container-type: inline-size;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -2008,26 +2031,61 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   background: linear-gradient(110deg, color-mix(in srgb, var(--mix-tone) 32%, white), color-mix(in srgb, var(--mix-tone) 76%, white) 62%, var(--mix-tone));
   color: #101715;
 }
-.featured-mix-content { position: relative; width: 66%; padding: clamp(1.25rem, 3.3vw, 3rem); }
+.featured-mix-content { position: relative; width: 56%; padding: clamp(1.25rem, 3.3vw, 3rem); padding-inline-end: 0; }
+.featured-mix-content h2 { font-size: clamp(1.75rem, min(5vw, 6cqw), 4.75rem); }
 /* Reserve the wrapped height of the longest copy at the current font size and width. */
-.featured-slide-line { display: grid; }
+.featured-slide-line { display: grid; overflow-wrap: anywhere; }
 .featured-slide-line::before, .featured-slide-line > span { grid-area: 1 / 1; }
 .featured-slide-line::before { content: attr(data-sizer); visibility: hidden; }
-.featured-mix-art { position: absolute; inset: 0 0 0 auto; width: 42%; overflow: hidden; pointer-events: none; }
+.featured-mix-art { position: absolute; inset-block: 0; inset-inline-end: 0; width: min(46%, 36vw, 33rem); pointer-events: none; }
 .featured-record {
-  position: absolute; top: 50%; left: 51%; width: clamp(14rem, 31vw, 30rem); aspect-ratio: 1;
-  transform: translate(-42%, -51%) rotate(-12deg);
+  position: absolute; top: 50%; left: 42%; width: 80%; aspect-ratio: 1;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   box-shadow: -.8rem 1rem 2.5rem #12231e45;
 }
 .featured-record-face {
+  rotate: -12deg;
   width: 100%; height: 100%; border: 2px solid #212322; border-radius: 50%;
   display: grid; place-items: center;
   background: repeating-radial-gradient(circle, transparent 0 2px, #ffffff17 2.5px 3px, transparent 3.5px 5px),
     conic-gradient(from 110deg, #101211, #353c38 16%, #090a0a 31%, #151816 52%, #505550 67%, #111413 81%, #101211);
 }
+/* Anchor the bearing just beyond the rim. The pivot in artist-tonearm.webp
+   is at (206, 70) in the 267 × 400 artwork. Only the arm turns around it. */
+.featured-tonearm {
+  --lead-in: -4deg;
+  --sweep: 21deg;
+  position: absolute;
+  left: 107.5%; top: 25%;
+  width: 30%; aspect-ratio: 267 / 400;
+  translate: -77% -17.5%;
+}
+.featured-tonearm::before {
+  content: "";
+  position: absolute;
+  left: 77%; top: 20%;
+  translate: -50% -50%;
+  width: 40%; aspect-ratio: 1; border-radius: 50%;
+  background: linear-gradient(140deg, #656862, #181e1a 55%, #363e39);
+  box-shadow: inset 0 1px 1px #fff7, 0 2px 4px #0b191754;
+}
+.featured-tonearm::after {
+  content: "";
+  position: absolute; inset: 0;
+  background: url("/artist-tonearm.webp") center / contain no-repeat;
+  transform-origin: 77% 17.5%;
+  transform: rotate(0deg);
+  filter: drop-shadow(0 1px 1px #030c09a8);
+}
+.featured-record[data-playing="true"] .featured-tonearm::after {
+  transform: rotate(calc(var(--lead-in) + var(--track-progress) * var(--sweep)));
+}
 @media (prefers-reduced-motion: no-preference) {
-  .featured-record-face { animation: featured-record-spin 16s linear infinite; }
+  .featured-record-face { animation: featured-record-spin 12s linear infinite; }
+  .featured-tonearm::after {
+    transition: transform .65s cubic-bezier(.22,.68,.28,1);
+  }
 }
 @keyframes featured-record-spin { to { transform: rotate(360deg); } }
 .featured-record-label {
@@ -2035,19 +2093,32 @@ aside[aria-label="Now playing"]::-webkit-scrollbar { display: none; width: 0; he
   background: linear-gradient(125deg, var(--mix-tone) 35%, color-mix(in srgb, var(--mix-tone) 50%, white) 35% 55%, var(--mix-tone) 55%);
 }
 .featured-record-label::after { content: ""; position: absolute; inset: 46%; border-radius: 50%; background: #171917; box-shadow: 0 0 0 2px #ffffff36; }
-.featured-mix-controls { position: absolute; display: flex; bottom: .75rem; right: .75rem; border-radius: 2rem; background: #121715e6; color: white; }
+.featured-mix-controls { position: absolute; display: flex; bottom: .75rem; inset-inline-end: .75rem; border-radius: 2rem; background: #121715e6; color: white; }
 .featured-mix-controls button { display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: 50%; }
 .featured-mix-controls button:hover { background: #ffffff26; }
-@media (width < 48rem) {
+@container (30rem <= width < 36rem) {
+  .featured-mix-actions button { padding-inline: .625rem; font-size: .8125rem; }
+}
+@container (width < 30rem) {
   .featured-mix-content { width: 100%; padding: .875rem 1rem; }
-  .featured-mix-content h2, .featured-mix-content p { max-width: 66%; overflow-wrap: anywhere; }
-  .featured-mix-content h2 { margin-block-start: .375rem; font-size: clamp(1.5rem, 6vw, 2rem); }
+  .featured-mix-content h2, .featured-mix-content p { max-width: 59%; }
+  .featured-mix-content h2 { margin-block-start: .375rem; font-size: clamp(1.1875rem, 6.65cqw, 2rem); }
   .featured-mix-content p { margin-block-start: .25rem; font-size: .8125rem; line-height: 1.25; }
   .featured-mix-actions { margin-block-start: .625rem; }
-  .featured-mix-art { width: 37%; }
-  .featured-record { width: clamp(8rem, 37vw, 13rem); left: 59%; top: 52%; transform: translate(-50%, -50%) rotate(-12deg); }
-  .featured-mix-controls { right: .45rem; top: .45rem; bottom: auto; }
-  .featured-mix-controls button { width: 2rem; height: 2rem; }
+  .featured-mix-actions button { min-height: 2.5rem; padding-inline: .875rem; }
+  .featured-mix-art { width: min(42%, 11rem); }
+  .featured-record { top: calc(50% - 1rem); }
+  .featured-tonearm { width: 36%; top: 22%; --sweep: 16deg; }
+  .featured-mix-controls { inset-inline-end: 1rem; bottom: 1rem; }
+  .featured-mix-controls button { width: 2.25rem; height: 2.25rem; }
+}
+@container (width < 24rem) {
+  .featured-mix-actions button { padding-inline: .5rem; font-size: .8125rem; }
+}
+@container (width < 21rem) {
+  .featured-mix-actions button { gap: .25rem; padding-inline: .375rem; font-size: .75rem; font-weight: 500; }
+  .featured-mix-controls { inset-inline-end: .75rem; }
+  .featured-mix-controls button { width: 2rem; }
 }
 
 
