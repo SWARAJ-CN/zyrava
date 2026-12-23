@@ -4,7 +4,7 @@ import Image from "next/image";
 import { ShareSongButton } from "@/components/features/music/ShareSongButton";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icons";
-import { cn } from "@/lib/cn";
+import { SongLikeButton } from "./SongLikeButton";
 import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { tasteProfile, type RelatedPick } from "@/lib/related";
@@ -49,7 +49,7 @@ async function fetchRelated(song: Song, taste: Set<string>): Promise<RelatedPick
  */
 export function RelatedSongs({ song }: { song: Song }) {
   const { startQueue } = useMusicPlayer();
-  const { liked, playlists, toggleLike } = useLibrary();
+  const { liked, playlists } = useLibrary();
 
   /* The cache answers while a run is fresh; state only carries what an
    * in-flight request lands with, so switching seeds never needs a reset
@@ -176,26 +176,9 @@ export function RelatedSongs({ song }: { song: Song }) {
                   {formatSeconds(pick.song.duration)}
                 </span>
                 <ShareSongButton song={pick.song} />
-                <button
-                  type="button"
-                  onClick={() => toggleLike(pick.song)}
-                  aria-pressed={liked.some((entry) => entry.id === pick.song.id)}
-                  aria-label={
-                    liked.some((entry) => entry.id === pick.song.id)
-                      ? `Remove ${pick.song.title} from Liked songs`
-                      : `Like ${pick.song.title}`
-                  }
-                  title={liked.some((entry) => entry.id === pick.song.id) ? "Liked" : "Like this song"}
-                  className="grid size-7 flex-none shrink-0 cursor-pointer place-items-center rounded-full transition-opacity opacity-0 md:opacity-100 hover:opacity-100 focus-visible:opacity-100"
-                >
-                  <Icon
-                    name="heart"
-                    className={cn(
-                      "size-4 text-muted transition-colors hover:text-danger",
-                      liked.some((entry) => entry.id === pick.song.id) && "fill-danger text-danger"
-                    )}
-                  />
-                </button>
+                <SongLikeButton song={pick.song}
+                  className="grid size-7 flex-none shrink-0 cursor-pointer place-items-center rounded-full text-muted opacity-0 transition-opacity hover:text-danger hover:opacity-100 focus-visible:opacity-100 aria-pressed:opacity-100 md:opacity-100"
+                />
               </div>
             ))}
           </div>

@@ -237,6 +237,8 @@ class TasteEngine {
     // Signed out there is nobody to remember it for, and an anonymous buffer
     // would leak one person's taste onto the next account on a shared device.
     if (!this.userId) return;
+    // Device-only titles and file names stay out of the account history.
+    if (song?.offline?.kind === "local") return;
     if (kind !== "search" && !song) return;
 
     this.buffer = appendEvent(this.buffer, kind, song, extra);

@@ -62,7 +62,8 @@ interface LibraryContextValue {
   liked: Song[];
   playlists: Playlist[];
   isLiked: (song: Song) => boolean;
-  toggleLike: (song: Song) => void;
+  /** The new local like state, or null if the press was blocked. */
+  toggleLike: (song: Song) => boolean | null;
   moveLike: (move: LikeMove) => void;
   createPlaylist: (name: string) => string | null;
   saveCataloguePlaylist: (playlist: PlaylistSummary | PlaylistDetail) => Promise<void>;
@@ -322,10 +323,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const toggleLike = useCallback(
     (song: Song) => {
-      if (!requireAuth("like")) return;
+      if (!requireAuth("like")) return null;
       if (!user || loadedFor.current !== user.id) {
         toast({ title: "Your library is still loading. Try again in a moment." });
-        return;
+        return null;
       }
       const nowLiked = !isLiked(song);
       record(nowLiked ? "like" : "unlike", song);
@@ -338,6 +339,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       });
       if (nowLiked) success("Added to Liked songs", song.title);
       else toast({ title: "Removed from Liked songs", description: song.title });
+      return nowLiked;
     },
     [changeLikes, isLiked, record, requireAuth, success, toast, user]
   );

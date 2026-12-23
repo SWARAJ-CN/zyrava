@@ -108,7 +108,7 @@ export function LikedView() {
           label={
             allSaved
               ? "Every liked song is on this device"
-              : "Keep every liked song on this device"
+              : "Download liked songs"
           }
         >
           <Icon

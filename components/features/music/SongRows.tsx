@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import Image from "next/image";
 import { ShareSongButton } from "@/components/features/music/ShareSongButton";
 import { Icon } from "@/components/ui/icons";
+import { SongLikeButton } from "./SongLikeButton";
 import { useLibrary } from "@/components/providers/LibraryProvider";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
@@ -66,11 +67,11 @@ export function SongTableHead({ album = true }: { album?: boolean }) {
 }
 
 /**
- * Puts a copy of the track on this device, or takes it back off. Every list
+ * Opens the device download options. Every list
  * offers it, so it lives beside the rows instead of inside one view.
  */
-export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: boolean }) {
-  const { savedIds, progress, save, removeSaved } = useOffline();
+export function SaveToDevice({ song, showLabel, onOpen }: { song: Song; showLabel?: boolean; onOpen?: () => void }) {
+  const { savedIds, progress, save, saving } = useOffline();
   const { requireAuth } = useGuestLock();
   const saved = savedIds.has(song.id);
   const busy = progress[song.id];
@@ -82,22 +83,14 @@ export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: bool
       type="button"
       onClick={() => {
         if (!requireAuth("tab")) return;
-        if (saved) void removeSaved(song.id);
-        else void save(song);
+        onOpen?.();
+        save(song);
       }}
-      aria-pressed={saved}
-      aria-label={
-        saved ? `Take ${song.title} off this device` : `Save ${song.title} on this device`
-      }
-      title={
-        busy
-          ? busy.total > 0
-            ? `Saving… ${percent}%`
-            : "Saving…"
-          : saved
-            ? "On this device"
-            : "Save on this device"
-      }
+      disabled={!!saving}
+      aria-busy={!!busy}
+      aria-haspopup="dialog"
+      aria-label={`Download ${song.title}${saved ? " again" : ""}`}
+      title={busy ? (busy.total ? `Downloading… ${percent}%` : "Downloading…") : saved ? "Download again" : "Download"}
       className={cn(showLabel ? "flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-sm font-semibold hover:bg-surface-secondary" : ROW_ACTION, (saved || busy) && "text-brand")}
     >
       {busy ? (
@@ -109,7 +102,7 @@ export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: bool
       ) : (
         <Icon name="download" className="size-4" />
       )}
-      {showLabel && (busy ? `Saving… ${percent}%` : saved ? "Remove from device" : "Save on device")}
+      {showLabel && (busy ? `Downloading… ${percent}%` : saved ? "Download again" : "Download")}
     </button>
   );
 }
@@ -118,7 +111,7 @@ export function SaveToDevice({ song, showLabel }: { song: Song; showLabel?: bool
 export function useSongCells(songs: Song[], label: string, table = true, device = false, playlist?: PlaylistPlayback) {
   const { startQueue, current, playing, togglePlay, visualizerReady, getAnalyser, queuePlaylist, index: queueIndex } =
     useMusicPlayer();
-  const { isLiked, toggleLike, openPicker } = useLibrary();
+  const { openPicker } = useLibrary();
   const { exportCopy } = useOffline();
 
   /** Live bars, with the CSS mimic when CORS keeps the analyser away. */
@@ -146,7 +139,6 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
   return useCallback((song: Song, index: number) => {
     const active = playlist ? activeRow === index : activeId === song.id;
     const play = () => startQueue(songs, label, index, { playlist });
-    const liked = !device && isLiked(song);
     /** Rows of device audio: the copy is already here, so the button hands
      *  it back out as a file instead of saving it again. */
     const actions = device ? (
@@ -161,21 +153,7 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
       </button>
     ) : (
       <>
-        <button
-          type="button"
-          onClick={() => toggleLike(song)}
-          aria-pressed={liked}
-          aria-label={
-            liked ? `Remove ${song.title} from Liked songs` : `Like ${song.title}`
-          }
-          title={liked ? "Liked" : "Like this song"}
-          className={ROW_ACTION}
-        >
-          <Icon
-            name="heart"
-            className={cn("size-4", liked && "fill-danger text-danger")}
-          />
-        </button>
+        <SongLikeButton song={song} className={ROW_ACTION} />
         <button
           type="button"
           onClick={() => openPicker(song)}
@@ -269,7 +247,7 @@ export function useSongCells(songs: Song[], label: string, table = true, device 
       </button>
     );
     return { active, position, title, actions };
-  }, [activeId, activeRow, device, exportCopy, isLiked, label, openPicker, playing, playlist, renderWave, songs, startQueue, table, toggleLike, togglePlay]);
+  }, [activeId, activeRow, device, exportCopy, label, openPicker, playing, playlist, renderWave, songs, startQueue, table, togglePlay]);
 }
 
 /**
@@ -291,6 +269,7 @@ export function SongRows({
   label,
   playlist,
   onRemove,
+  canRemove,
   table = false,
   device = false,
   album = true,
@@ -299,6 +278,7 @@ export function SongRows({
   label: string;
   playlist?: PlaylistPlayback;
   onRemove?: (song: Song) => void;
+  canRemove?: (song: Song) => boolean;
   table?: boolean;
   device?: boolean;
   /** Keep in step with <SongTableHead album> or the columns drift apart. */
@@ -339,12 +319,12 @@ export function SongRows({
             {table ? (
               <span className="flex flex-none items-center gap-1">
                 {actions}
-                {onRemove ? (
+                {onRemove && (!canRemove || canRemove(song)) ? (
                   <button
                     type="button"
                     onClick={() => onRemove(song)}
                     aria-label={`Remove ${song.title}`}
-                    title={device ? "Remove from this device" : "Remove from this playlist"}
+                    title={device ? "Remove browser copy" : "Remove from this playlist"}
                     className="grid size-8 flex-none place-items-center rounded-full text-faint-foreground transition-colors hover:bg-surface-secondary hover:text-danger"
                   >
                     <Icon name="trash" className="size-4" />
@@ -354,12 +334,12 @@ export function SongRows({
             ) : (
               <>
                 {actions}
-                {onRemove ? (
+                {onRemove && (!canRemove || canRemove(song)) ? (
                   <button
                     type="button"
                     onClick={() => onRemove(song)}
                     aria-label={`Remove ${song.title}`}
-                    title={device ? "Remove from this device" : "Remove from this playlist"}
+                    title={device ? "Remove browser copy" : "Remove from this playlist"}
                     className="grid size-8 flex-none place-items-center rounded-full text-faint-foreground transition-colors hover:bg-surface-secondary hover:text-danger"
                   >
                     <Icon name="x" className="size-4" />

@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
+import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { useAuth } from "@/components/providers/AuthProvider";
 
 import { useCustomization } from "@/components/providers/CustomizationProvider";
@@ -63,6 +64,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const customLoading=!personalWelcome?loadingAppearance:null;
   const [waking, setWaking] = useState(false);
   const reducedMotion = useReducedMotion();
+  const { offlineHome } = useGuestLock();
   const isPublic = PUBLIC_ROUTES.has(pathname);
   /* A stranger is a guest with the trial still running. Someone this device
      has held an account for is a member whose session went stale, and gets the
@@ -70,10 +72,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const isGuest = status === "anonymous" && !expired;
 
   useEffect(() => {
-    if (isPublic || !(status === "anonymous" && expired)) return;
+    if (offlineHome || isPublic || !(status === "anonymous" && expired)) return;
     const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
     router.replace(`/login${next}`);
-  }, [isPublic, status, expired, pathname, router]);
+  }, [offlineHome, isPublic, status, expired, pathname, router]);
 
   /*
    * A cold instance gives a browser no signal but its own slowness, so the
@@ -87,7 +89,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [status]);
 
   if (isPublic) return <>{children}</>;
-  const ready = status === "authenticated" || isGuest;
+  const ready = offlineHome || status === "authenticated" || isGuest;
 
   // Mount the app immediately beneath the departing splash. No artificial
   // loading delay, page transform, or pointer-blocking overlay during handoff.
@@ -161,13 +163,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
             <p className="text-sm font-semibold uppercase tracking-[0.32em] text-foreground">
               ZYRAVA
             </p>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-brand">
-              {personalWelcome ? "Waking up your music, Baava" : "Getting your music ready"}
+            <p className={personalWelcome
+              ? "text-[11px] font-semibold uppercase tracking-[0.24em] text-brand"
+              : "text-balance text-sm font-semibold text-brand"}>
+              {personalWelcome ? "Waking up your music, Baava" : "Our free server is taking a little nap! 😴"}
             </p>
           </div>
 
-          <p className="text-[11px] leading-relaxed text-faint-foreground">
-            {personalWelcome ? "Just a little moment, Vimitha. Your listening room is getting ready." : "This instance had gone quiet. The first answer takes a few seconds — the app itself is already on your screen."}
+          <p className={personalWelcome
+            ? "text-[11px] leading-relaxed text-faint-foreground"
+            : "text-balance text-[13px] leading-relaxed text-muted"}>
+            {personalWelcome
+              ? "Just a little moment, Vimitha. Your listening room is getting ready."
+              : "It’ll be back soon. Thanks for waiting — your music isn't going anywhere. 🎧💜"}
           </p>
         </div>
       ) : personalWelcome ? (

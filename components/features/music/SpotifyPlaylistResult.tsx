@@ -67,8 +67,8 @@ export function SpotifyPlaylistContent({ detail, libraryId, owner, unknownTotal,
   onRemove?: (song: Song) => void;
 }) {
   const { title, songs, image, songCount } = detail;
-  const { downloads, locals } = useOffline();
-  const library = useMemo(() => [...downloads, ...locals].map(toSong), [downloads, locals]);
+  const { downloads } = useOffline();
+  const library = useMemo(() => downloads.map(toSong), [downloads]);
   const [finding, setFinding] = useState("");
   const [choices, setChoices] = useState(new Map<string, Song>());
   const { requireAuth } = useGuestLock();

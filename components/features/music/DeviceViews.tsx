@@ -1,8 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import offlineCassette from "./offline-cassette.webp";
-import { useMemo, type ReactNode } from "react";
+import { FolderOpen, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { ImportSongsModal } from "./ImportSongsModal";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
 import {
   CollectionHero,
@@ -97,9 +99,25 @@ function EmptyPanel({
   );
 }
 
-/** Catalogue songs kept here, playable with no connection. */
+/** One playback queue for linked files, manual imports and earlier saves. */
 export function DownloadsView() {
-  const { downloads, removeSaved } = useOffline();
+  const { downloads, removeSaved, folderName, ready, scanning, needsAccess, refreshFolder, saving } = useOffline();
+  const [importOpen, setImportOpen] = useState(false);
+  const browserCopies = useMemo(() => new Set(downloads.filter(t => !("path" in t)).map(t => t.id)), [downloads]);
+
+  useEffect(() => {
+    if (!folderName || needsAccess || saving) return;
+    const check = () => { if (!document.hidden) void refreshFolder(); };
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    const timer = window.setInterval(check, 30000);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [folderName, needsAccess, refreshFolder, saving]);
   const { songs, playAll, shufflePlay, shuffle, runtime, bytes, count } = useDevicePlayback(
     downloads,
     "Downloads"
@@ -112,7 +130,7 @@ export function DownloadsView() {
         title="Downloads"
         glyph="download"
         image={downloads[0]?.image}
-        meta={`${count}${runtime ? ` · ${runtime}` : ""} · ${bytes} kept in this browser`}
+        meta={`${count}${runtime ? ` · ${runtime}` : ""} · ${bytes}`}
       >
         <RoundPlay onClick={playAll} disabled={!songs.length} label="Play every saved song">
           <Icon name="play" size={18} className="fill-current" />
@@ -128,6 +146,31 @@ export function DownloadsView() {
         <DeviceHeroArt src="/downloads-player.webp" />
       </CollectionHero>
 
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-separator bg-surface p-3 sm:p-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-brand">
+          <FolderOpen aria-hidden size={20} />
+        </span>
+        <div className="min-w-0 flex-1 basis-36">
+          <h2 className="truncate text-sm font-semibold">{folderName || "Music on this device"}</h2>
+          <p role="status" className="mt-0.5 text-xs text-muted">
+            {saving ? `Downloading ${Math.min(saving.done + 1, saving.total)} of ${saving.total}…`
+              : scanning ? "Checking for songs…" : needsAccess ? "Reconnect to play songs from this folder."
+              : folderName ? "New songs appear here automatically." : "Add a music folder or select audio files."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {folderName && <Button variant="outline" size="sm" disabled={!!saving || scanning}
+            onClick={() => void refreshFolder(true)}>
+            <RefreshCw size={14} aria-hidden className={scanning ? "motion-safe:animate-spin" : undefined} />
+            {needsAccess ? "Reconnect" : "Refresh"}
+          </Button>}
+          <Button variant={folderName ? "outline" : "primary"} size="sm"
+            disabled={!!saving} onClick={() => setImportOpen(true)}>
+            <Icon name="plus" className="size-4" />Add songs
+          </Button>
+        </div>
+      </div>
+      <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
       {songs.length ? (
         <Panel>
           <SongTableHead />
@@ -136,80 +179,16 @@ export function DownloadsView() {
             label="Downloads"
             table
             device
+            canRemove={song => browserCopies.has(song.id)}
             onRemove={(song) => void removeSaved(song.id)}
           />
         </Panel>
       ) : (
         <EmptyPanel
           glyph="download"
-          headline="No songs saved here yet"
-          body="Press the save button on any song and it stays on this device — playable when there is no network at all."
-        />
-      )}
-    </section>
-  );
-}
-
-/** Audio the user brought in themselves, held on this device. */
-export function OfflineView({ onImport }: { onImport: () => void }) {
-  const { locals, removeLocal } = useOffline();
-  const { songs, playAll, shufflePlay, shuffle, runtime, bytes, count } = useDevicePlayback(
-    locals,
-    "Offline"
-  );
-
-  return (
-    <section className="@container mt-8 @lg:[&_.collection-hero]:pe-[32%]">
-      <CollectionHero
-        eyebrow="Your files"
-        title="Offline playing"
-        glyph="music"
-        meta={`${count}${runtime ? ` · ${runtime}` : ""} · ${bytes} from your own folder`}
-      >
-        <RoundPlay onClick={playAll} disabled={!songs.length} label="Play every one of your songs">
-          <Icon name="play" size={18} className="fill-current" />
-        </RoundPlay>
-        <OutlineAction
-          onClick={shufflePlay}
-          disabled={!songs.length}
-          active={shuffle}
-          label="Shuffle your songs"
-        >
-          <Icon name="shuffle" className="size-4.5" />
-        </OutlineAction>
-        <OutlineAction onClick={onImport} label="Add songs from this device">
-          <Icon name="plus" className="size-5" />
-        </OutlineAction>
-        <DeviceHeroArt src={offlineCassette.src} />
-      </CollectionHero>
-
-      {songs.length ? (
-        <Panel>
-          <SongTableHead album={false} />
-          <SongRows
-            songs={songs}
-            label="Offline playing"
-            table
-            device
-            album={false}
-            onRemove={(song) => void removeLocal(song.id)}
-          />
-        </Panel>
-      ) : (
-        <EmptyPanel
-          glyph="music"
-          headline="No songs from your folder yet"
-          body="Point the app at a folder of audio files and they appear here, ready to play with the screen off or the connection gone."
-          action={
-            <button
-              type="button"
-              onClick={onImport}
-              className="mt-1 inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground transition-transform hover:scale-[1.02] active:scale-95"
-            >
-              <Icon name="plus" className="size-4" />
-              Add your songs
-            </button>
-          }
+          headline={!ready || scanning ? "Finding songs…" : needsAccess ? "Folder access needed" : "No songs here yet"}
+          body={needsAccess ? "Reconnect your music folder above to listen offline."
+            : "Download a song or add music from this device to listen here offline."}
         />
       )}
     </section>

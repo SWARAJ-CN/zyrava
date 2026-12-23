@@ -1,0 +1,105 @@
+.heart {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+
+[aria-pressed="true"] > .heart,
+.broken {
+  color: #f52246;
+}
+
+[aria-pressed="true"] > .heart svg,
+.broken svg {
+  fill: currentColor;
+}
+
+.broken {
+  position: fixed;
+  pointer-events: none;
+  z-index: 100;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .broken svg {
+    position: absolute;
+    inset: 0;
+    --side: -1;
+    clip-path: polygon(0 0, 50% 0, 50% 25%, 40% 48%, 55% 47%, 44% 68%, 50% 90%, 50% 100%, 0 100%);
+    animation: split 540ms ease-out both;
+  }
+
+  .broken svg:last-child {
+    --side: 1;
+    clip-path: polygon(100% 0, 50% 0, 50% 25%, 40% 48%, 55% 47%, 44% 68%, 50% 90%, 50% 100%, 100% 100%);
+  }
+
+  .burst {
+    z-index: 1;
+  }
+
+  .burst svg {
+    animation: heartbeat 650ms ease-out;
+  }
+
+  .burst::before {
+    content: "";
+    position: absolute;
+    inset: -15%;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    animation: ripple 440ms ease-out both;
+  }
+
+  .burst i {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    background: #ff3653;
+    clip-path: polygon(50% 0, 63% 36%, 100% 50%, 63% 64%, 50% 100%, 37% 64%, 0 50%, 37% 36%);
+    animation: glitter 520ms cubic-bezier(.2,.65,.3,1) both;
+  }
+
+  .burst i:nth-of-type(even) {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    clip-path: none;
+    background: #ff7087;
+    animation-delay: 75ms;
+  }
+
+  .burst i:nth-of-type(3n) {
+    --reach: 29px;
+    animation-delay: 40ms;
+  }
+}
+
+@keyframes split {
+  0% { transform: scale(1); }
+  15% { transform: translateX(calc(var(--side) * 6%)) scale(1.2); }
+  44% { opacity: 1; transform: translate(calc(var(--side) * 36%), -22%) rotate(calc(var(--side) * 19deg)) scale(1.1); }
+  100% { opacity: 0; transform: translate(calc(var(--side) * 75%), 86%) rotate(calc(var(--side) * 56deg)) scale(.65); }
+}
+
+@keyframes heartbeat {
+  0% { transform: scale(.75); }
+  24% { transform: scale(1.42); filter: drop-shadow(0 0 5px #ff244e9e); }
+  47% { transform: scale(.94); }
+  65% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ripple {
+  from { opacity: .75; transform: scale(.6); }
+  to { opacity: 0; transform: scale(2); }
+}
+
+@keyframes glitter {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--angle)) translateY(6px) scale(.25); }
+  28% { opacity: 1; }
+  45% { transform: translate(-50%, -50%) rotate(var(--angle)) translateY(19px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--angle)) translateY(var(--reach, 24px)) scale(.1); }
+}

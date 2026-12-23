@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import Link from "next/link";
@@ -82,6 +83,7 @@ const PERKS = [
 interface GuestLockValue {
   /** A visitor this device has never held an account for. */
   isGuest: boolean;
+  offlineHome: boolean;
   loginOpen: boolean;
   /** Opens the ask regardless of whether this tab already turned it down. */
   requestLogin: (reason?: GuestLockReason) => void;
@@ -92,6 +94,15 @@ interface GuestLockValue {
 
 const GuestLockContext = createContext<GuestLockValue | null>(null);
 
+function subscribeNetwork(change: () => void) {
+  window.addEventListener("online", change);
+  window.addEventListener("offline", change);
+  return () => {
+    window.removeEventListener("online", change);
+    window.removeEventListener("offline", change);
+  };
+}
+
 /**
  * The single place that knows a visitor is listening on trial. Locked surfaces
  * ask it before doing anything account-backed, so one modal stands over the
@@ -101,7 +112,9 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
   const { status, expired } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
-  const isGuest = status === "anonymous" && !expired;
+  const disconnected = useSyncExternalStore(subscribeNetwork, () => !navigator.onLine, () => false);
+  const offlineHome = disconnected && (pathname === "/" || pathname === "/offline-shell");
+  const isGuest = status === "anonymous" && (!expired || offlineHome);
 
   const [loginOpen, setLoginOpen] = useState(false);
   const [reason, setReason] = useState<GuestLockReason>("browse");
@@ -142,7 +155,7 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (!isGuest || PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/song/") || pathname.startsWith("/playlist/")) return;
+    if (!isGuest || offlineHome || PUBLIC_ROUTES.has(pathname) || pathname.startsWith("/song/") || pathname.startsWith("/playlist/")) return;
     try {
       if (window.sessionStorage.getItem(LOGIN_MARK) === "1") return;
     } catch {
@@ -154,7 +167,7 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
       setLoginOpen(true);
     }, ARRIVE_DELAY);
     return () => window.clearTimeout(timer);
-  }, [isGuest, pathname]);
+  }, [isGuest, offlineHome, pathname]);
 
   const goLogin = () => {
     setLoginOpen(false);
@@ -163,8 +176,8 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
   };
 
   const value = useMemo(
-    () => ({ isGuest, loginOpen, requestLogin, closeLogin, requireAuth }),
-    [isGuest, loginOpen, requestLogin, closeLogin, requireAuth]
+    () => ({ isGuest, offlineHome, loginOpen, requestLogin, closeLogin, requireAuth }),
+    [isGuest, offlineHome, loginOpen, requestLogin, closeLogin, requireAuth]
   );
 
   const copy = COPY[reason];
@@ -175,7 +188,7 @@ export function GuestLockProvider({ children }: { children: ReactNode }) {
       <Modal
         /* Derived rather than cleared by an effect: signing in mid-ask takes
            the door down itself, with no cascading render. */
-        open={loginOpen && isGuest}
+        open={loginOpen && isGuest && !offlineHome}
         onClose={closeLogin}
         title={copy.title}
         description={copy.description}

@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/Feedback";
 import { CardContent } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/icons";
+import { SongLikeButton } from "./SongLikeButton";
 import { cn } from "@/lib/cn";
 import { formatSeconds } from "@/lib/lyrics";
 import type { Song } from "@/lib/saavn";
@@ -62,20 +63,18 @@ export function TrackActions({ song, className, compact, resolveSong, row }: {
   const [busy, setBusy] = useState<"like" | "more" | null>(null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
-  const { isLiked, toggleLike, openPicker } = useLibrary();
-  const liked = isLiked(song);
+  const { openPicker } = useLibrary();
   const buttonClass = "grid place-items-center rounded-full text-muted hover:bg-surface-secondary hover:text-foreground";
 
-  async function act(action: "like" | "more") {
-    if (pending.current) return;
-    const apply = action === "like" ? toggleLike : setMenu;
-    if (!resolveSong) return apply(song);
+  async function recordingFor(action: "like" | "more") {
+    if (pending.current) return null;
+    if (!resolveSong) return song;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(action);
     try {
       const recording = await resolveSong(controller.signal);
-      if (!controller.signal.aborted && recording) apply(recording);
+      return controller.signal.aborted ? null : recording;
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setBusy(null);
@@ -84,14 +83,13 @@ export function TrackActions({ song, className, compact, resolveSong, row }: {
 
   return (
     <FeedActions title={song.title} className={className}>
-      <button type="button" onClick={() => void act("like")} aria-pressed={liked} aria-busy={busy === "like"}
-        aria-label={liked ? `Remove ${song.title} from Liked songs` : `Like ${song.title}`}
-        title={liked ? "Liked" : "Like this song"} className={buttonClass}>
-        {busy === "like" ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> :
-          <Icon name="heart" className={cn("size-4", liked && "fill-danger text-danger")} />}
-      </button>
+      <SongLikeButton song={song} className={buttonClass} busy={busy === "like"}
+        resolveSong={resolveSong ? () => recordingFor("like") : undefined} />
       <button type="button" aria-label={`More actions for ${song.title}`} aria-haspopup="dialog"
-        aria-busy={busy === "more"} aria-expanded={!!menu} onClick={() => void act("more")}
+        aria-busy={busy === "more"} aria-expanded={!!menu} onClick={async () => {
+          const recording = await recordingFor("more");
+          if (recording) setMenu(recording);
+        }}
         className={cn(buttonClass, !compact && (row ? "md:@min-[28rem]:hidden" : "md:@min-[10rem]:hidden"))}>
         {busy === "more" ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : <Ellipsis aria-hidden className="size-5" />}
       </button>
@@ -112,7 +110,7 @@ export function TrackActions({ song, className, compact, resolveSong, row }: {
             <Icon name="plus" className="size-5" />Add to playlist
           </button>
           <ShareSongButton song={menu} showLabel />
-          <SaveToDevice song={menu} showLabel />
+          <SaveToDevice song={menu} showLabel onOpen={() => setMenu(null)} />
         </div>
       </Modal>}
     </FeedActions>

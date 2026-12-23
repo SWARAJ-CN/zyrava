@@ -1,6 +1,6 @@
 /**
- * Device-local audio: saved copies of catalogue songs and files the user
- * imports from their own folders.
+ * Device audio. Older saves and manually imported files retain their blobs.
+ * A linked music folder only needs a handle and a lightweight index.
  *
  * Two stores are kept apart on purpose — metadata rows that a list can render
  * without touching a byte of audio, and the blobs behind them. Reading every
@@ -30,6 +30,7 @@ export interface OfflineTrack {
 const DB_NAME = "zyrava-offline";
 const TRACKS = "tracks";
 const BLOBS = "blobs";
+const FOLDER = "folder";
 
 /** Extensions worth offering to the decoder — everything else is skipped. */
 const AUDIO_FILE = /\.(m4a|m4b|mp3|mp4|aac|ogg|oga|opus|flac|wav|weba|webm)$/i;
@@ -44,16 +45,22 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 export function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
     dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
+      const request = indexedDB.open(DB_NAME, 2);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(TRACKS)) {
           const tracks = db.createObjectStore(TRACKS, { keyPath: "id" });
           tracks.createIndex("by-kind", "kind");
         }
+        if (!db.objectStoreNames.contains(FOLDER)) db.createObjectStore(FOLDER);
         if (!db.objectStoreNames.contains(BLOBS)) db.createObjectStore(BLOBS);
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onblocked = () => reject(new Error("Close older Zyrava tabs and reopen Downloads."));
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     }).catch((error: unknown) => {
       dbPromise = null;
@@ -132,58 +139,49 @@ export async function roomFor(bytes: number): Promise<boolean> {
   return usage + bytes <= quota * QUOTA_HEADROOM;
 }
 
-/* ── the picking surface ──
- * TypeScript's DOM lib types `FileSystemDirectoryHandle` but not the entry
- * iterator or the two pickers, so the shape used here is declared rather than
- * cast at every call site.
- */
+export interface MusicDirectory extends FileSystemDirectoryHandle {
+  values(): AsyncIterable<MusicDirectory | FileSystemFileHandle>;
+  queryPermission(options: { mode: "read" | "readwrite" }): Promise<PermissionState>;
+  requestPermission(options: { mode: "read" | "readwrite" }): Promise<PermissionState>;
+}
 
-export type DirectoryEntry =
-  | { readonly kind: "file"; readonly name: string; getFile(): Promise<File> }
-  | {
-      readonly kind: "directory";
-      readonly name: string;
-      values(): AsyncIterable<DirectoryEntry>;
-    };
+export interface FolderTrack extends OfflineTrack {
+  path: string;
+  modified: number;
+}
 
-export interface PickableDirectory {
-  values(): AsyncIterable<DirectoryEntry>;
+export interface MusicFolder {
+  handle: MusicDirectory;
+  tracks: FolderTrack[];
+}
+
+export async function readFolder(): Promise<MusicFolder | undefined> {
+  const db = await openDb();
+  return done(tx(db, [FOLDER], "readonly").objectStore(FOLDER).get("selected"));
+}
+
+export async function rememberFolder(folder: MusicFolder | null): Promise<void> {
+  const db = await openDb();
+  const transaction = tx(db, [FOLDER], "readwrite");
+  const store = transaction.objectStore(FOLDER);
+  if (folder) store.put(folder, "selected");
+  else store.delete("selected");
+  await complete(transaction);
 }
 
 interface PickerWindow {
   showDirectoryPicker?: (options: {
-    id?: string;
-    mode?: "read" | "readwrite";
-  }) => Promise<PickableDirectory & { name: string }>;
+    id: string;
+    mode: "read" | "readwrite";
+    startIn?: MusicDirectory | "music";
+  }) => Promise<MusicDirectory>;
   showSaveFilePicker?: (options: {
-    suggestedName?: string;
-    types?: Array<{ description: string; accept: Record<string, string[]> }>;
-  }) => Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> }>;
+    suggestedName: string;
+  }) => Promise<FileSystemFileHandle>;
 }
 
 export function pickerWindow(): PickerWindow {
   return window as unknown as PickerWindow;
-}
-
-/** Depth-bounded walk: a stray mount point or sync root must not hang the app. */
-export async function collectAudioFiles(
-  root: PickableDirectory,
-  limit: number
-): Promise<File[]> {
-  const found: File[] = [];
-  const stack: Array<{ dir: PickableDirectory; depth: number }> = [{ dir: root, depth: 0 }];
-  while (stack.length && found.length < limit) {
-    const { dir, depth } = stack.pop()!;
-    for await (const entry of dir.values()) {
-      if (found.length >= limit) break;
-      if (entry.kind === "directory") {
-        if (depth < 4) stack.push({ dir: entry, depth: depth + 1 });
-      } else if (isAudioFileName(entry.name)) {
-        found.push(await entry.getFile());
-      }
-    }
-  }
-  return found;
 }
 
 /* ── helpers ── */
@@ -199,7 +197,9 @@ export function extensionFor(mime: string, fileName: string): string {
   const fromName = /\.([a-z0-9]+)$/i.exec(fileName)?.[1];
   if (fromName) return fromName;
   if (mime.includes("mpeg")) return "mp3";
+  if (mime.includes("aac")) return "aac";
   if (mime.includes("ogg")) return "ogg";
+  if (mime.includes("opus")) return "opus";
   if (mime.includes("wav")) return "wav";
   if (mime.includes("flac")) return "flac";
   if (mime.includes("weba") || mime.includes("webm")) return "weba";
@@ -211,8 +211,8 @@ export function extensionFor(mime: string, fileName: string): string {
  * only exists in a secure context, so a plain hash covers a dev server reached
  * over the local network.
  */
-export async function localIdFor(file: File): Promise<string> {
-  const seed = `${file.size}:${file.lastModified}:${file.name}`;
+export async function localIdFor(file: File, path = file.name): Promise<string> {
+  const seed = `${file.size}:${file.lastModified}:${path}`;
   if (crypto.subtle) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
     const hex = Array.from(new Uint8Array(digest))
@@ -268,9 +268,11 @@ export function readDuration(blob: Blob): Promise<number> {
     const probe = document.createElement("audio");
     const url = URL.createObjectURL(blob);
     let settled = false;
+    const timeout = window.setTimeout(() => finish(0), 6000);
     const finish = (value: number) => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timeout);
       URL.revokeObjectURL(url);
       probe.removeAttribute("src");
       resolve(value);
@@ -279,7 +281,6 @@ export function readDuration(blob: Blob): Promise<number> {
     probe.onloadedmetadata = () =>
       finish(Number.isFinite(probe.duration) ? Math.round(probe.duration) : 0);
     probe.onerror = () => finish(0);
-    window.setTimeout(() => finish(0), 6000);
     probe.src = url;
   });
 }

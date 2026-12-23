@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 import { randomUUID } from "node:crypto";
+import { lstatSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // Next evaluates this file again in separate compiler and prerender workers.
 // Generate once in the parent so all workers inherit the same release ID.
@@ -8,9 +10,18 @@ process.env.NEXT_PUBLIC_APP_BUILD ??= process.env.VERCEL_DEPLOYMENT_ID || random
 /** Where the account API runs. Reached through this app, never from the page. */
 const accountApi = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000").replace(/\/+$/, "");
 
+// Turbopack needs the parent of a linked node_modules to resolve sibling packages.
+const modules = join(__dirname, "node_modules");
+const linkedModules = lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  experimental: { globalNotFound: true },
+  experimental: {
+    globalNotFound: true,
+    ...(linkedModules && {
+      turbopackAdditionalRoots: { dependencies: { path: dirname(realpathSync(modules)) } },
+    }),
+  },
   serverExternalPackages: ["shazamio-api", "shazamio-core"],
   poweredByHeader: false,
   compress: true,

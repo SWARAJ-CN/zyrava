@@ -28,8 +28,7 @@ import { PlaylistsView } from "@/components/features/music/PlaylistsView";
 import { SpotifyProfileResult } from "@/components/features/music/SpotifyProfileResult";
 import { spotifySource, type SpotifyProfile, type SpotifySelection } from "@/lib/spotify-playlist";
 import { LikedView } from "@/components/features/music/LikedView";
-import { DownloadsView, OfflineView } from "@/components/features/music/DeviceViews";
-import { ImportSongsModal } from "@/components/features/music/ImportSongsModal";
+import { DownloadsView } from "@/components/features/music/DeviceViews";
 import { useTaste } from "@/components/providers/TasteProvider";
 import { useGuestLock } from "@/components/providers/GuestLockProvider";
 import { LanguagePicker } from "@/components/features/music/LanguagePicker";
@@ -46,7 +45,6 @@ import { createFeedPager, type FeedPage } from "@/lib/feed-pagination";
 import { rankSongs } from "@/lib/recommend";
 import { mixCandidates, mixFeedPools, readMixHistory, MIX_HISTORY_KEY } from "@/lib/feed-mix";
 import { useMusicPlayer } from "@/components/providers/MusicPlayerProvider";
-import { useOffline } from "@/components/providers/OfflineProvider";
 import { cn } from "@/lib/cn";
 import { dedupeSongs, type PlaylistSummary, type Song } from "@/lib/saavn";
 
@@ -68,7 +66,6 @@ const VIEW_OPTIONS = [
 
 const DEFAULT_VIEW: ViewMode = "list";
 
-const OFFLINE_TAB = { value: "offline", glyph: AudioLines, motif: "cabin", label: "Offline" } as const;
 
 const HOME_TABS = [
   { value: "songs", glyph: Music2, motif: "santa", label: "Songs" },
@@ -78,7 +75,6 @@ const HOME_TABS = [
   { value: "artists", glyph: Users, motif: "star", label: "Top Artists" },
   { value: "radio", glyph: Radio, motif: "radio", label: "Radio" },
   { value: "downloads", glyph: Download, motif: "stocking", label: "Downloads" },
-  OFFLINE_TAB,
 ] as const;
 
 type HomeTab = (typeof HOME_TABS)[number]["value"];
@@ -139,9 +135,11 @@ function HomeContent({ requestedTab, playlistId, focusPlaying }: {
     Math.floor(Math.random() * FEED_ROTATION)
   );
   const mixQueries = useMemo(() => mixFeedPools([regions[0].queries]), [regions]);
-  const { isGuest, requireAuth } = useGuestLock();
+  const { isGuest, requireAuth, offlineHome } = useGuestLock();
   const publicPreview = requestedTab === "playlists" && spotifySource(playlistId);
-  const homeTab = isGuest && !publicPreview ? "songs" : HOME_TABS.find(entry => entry.value === requestedTab)?.value ?? "songs";
+  const selected = requestedTab === "offline" ? "downloads" : requestedTab;
+  const homeTab = offlineHome ? "downloads" : isGuest && !publicPreview ? "songs"
+    : HOME_TABS.find(entry => entry.value === selected)?.value ?? "songs";
   const regional = useRegionalFeed(homeTab === "songs" || homeTab === "playlists");
   const showMixPrompt = homeTab === "songs" && regional.choosing;
   const [mixPromptOnArrival] = useState(showMixPrompt);
@@ -196,7 +194,6 @@ function HomeContent({ requestedTab, playlistId, focusPlaying }: {
     };
   }, []);
 
-  const [importOpen, setImportOpen] = useState(false);
 
   /* Multi-check filters — languages and "why am I listening" vibes. An empty
    * language set falls back to the active region, empty vibes to plain hits. */
@@ -236,17 +233,12 @@ function HomeContent({ requestedTab, playlistId, focusPlaying }: {
     toggleShuffle,
   } = useMusicPlayer();
 
-  const { locals } = useOffline();
   const { record: recordSearch } = useTaste();
   const lastSearchRef = useRef<string | null>(null);
 
-  /** First look at the Offline tab is the import pitch — an empty list alone
-   *  would just read as a broken feature. Only the song feed is a guest's to
-   *  browse; the shelves that hold a listener's own things are not. */
   const openTab = (value: HomeTab) => {
-    if (value !== "songs" && !requireAuth("tab")) return;
+    if (offlineHome || (value !== "songs" && !requireAuth("tab"))) return;
     selectHomeTab(value);
-    if (value === "offline" && !locals.length) setImportOpen(true);
   };
 
   function sectionButton(entry: (typeof HOME_TABS)[number]) {
@@ -258,7 +250,7 @@ function HomeContent({ requestedTab, playlistId, focusPlaying }: {
           if (active && tabRail.current) revealHomeTab(tabRail.current, event.currentTarget);
           openTab(entry.value);
         }}
-        className={cn("home-section-button snow-tab", entry.value === "offline" && "home-offline-button")}>
+        className="home-section-button snow-tab" disabled={offlineHome && !active}>
         {showXmasUi ? <ChristmasIcon motif={entry.motif} className="size-6 shrink-0" /> :
           <Glyph aria-hidden className="size-[21px] shrink-0" strokeWidth={active ? 2.25 : 1.7} />}
         <span aria-hidden className="home-section-label"><span>{entry.label}</span></span>
@@ -963,9 +955,8 @@ function HomeContent({ requestedTab, playlistId, focusPlaying }: {
                   className="home-section-button snow-tab">
                   <Icon name="search" aria-hidden className="size-5" />
                 </button>
-                {HOME_TABS.filter(entry => entry.value !== "offline").map(sectionButton)}
+                {HOME_TABS.map(sectionButton)}
               </div>
-              {sectionButton(OFFLINE_TAB)}
             </div>
           </nav>
         }
@@ -1230,21 +1221,10 @@ function HomeContent({ requestedTab, playlistId, focusPlaying }: {
         >
           <DownloadsView />
         </motion.div>
-      ) : homeTab === "offline" ? (
-        <motion.div
-          key="offline"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.18, ease: "easeOut" }}
-        >
-          <OfflineView onImport={() => setImportOpen(true)} />
-        </motion.div>
       ) : null}
       </AnimatePresence>
 
       {spotifyProfile && <SpotifyProfileResult profile={spotifyProfile} onClose={() => setSpotifyProfile(null)} onOpen={openSpotifyPlaylist} />}
-      <ImportSongsModal open={importOpen} onClose={() => setImportOpen(false)} />
     </main>
   );
 }

@@ -172,25 +172,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Recover a session from the httpOnly refresh cookie on first paint.
   useEffect(() => {
     let alive = true;
-    refreshSession()
-      .then((session) => {
+    const recover = async () => {
+      try {
+        const session = await refreshSession();
         if (!alive) return;
         if (session) {
           rememberPersonalWelcome(session.user);
           setUser(session.user);
+          setExpired(false);
           setStatus("authenticated");
-        } else {
-          setExpired(knownDevice());
-          setStatus("anonymous");
+          return;
         }
-      })
-      .catch(() => {
+      } catch {
         if (!alive) return;
-        setExpired(knownDevice());
-        setStatus("anonymous");
-      });
+        if (!navigator.onLine) {
+          waitForNetwork();
+          return;
+        }
+      }
+      setExpired(knownDevice());
+      setStatus("anonymous");
+    };
+    function waitForNetwork() {
+      // On a cold offline launch, keep local playback available while the
+      // refresh cookie waits for a connection. No account data is restored.
+      setStatus("anonymous");
+      window.addEventListener("online", recover, { once: true });
+    }
+    if (navigator.onLine) void recover();
+    else waitForNetwork();
     return () => {
       alive = false;
+      window.removeEventListener("online", recover);
     };
   }, []);
 

@@ -5,6 +5,7 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
+import { SongLikeButton } from "./SongLikeButton";
 import { Waveform } from "./Waveform";
 import { PlaylistPosition } from "./PlaylistPosition";
 import { playlistRow } from "@/lib/playlist-playback";
@@ -73,7 +74,7 @@ export function StickyPlayerBar() {
     cycleRepeat,
   } = useMusicPlayer();
 
-  const { isLiked, toggleLike, openPicker } = useLibrary();
+  const { openPicker } = useLibrary();
   const { requireAuth } = useGuestLock();
 
   // The desktop dock ends above the bar, including safe-area/bottom spacing.
@@ -430,11 +431,8 @@ export function StickyPlayerBar() {
             <div className={cn("mt-2 flex items-center sm:hidden", inPlaylist ? "gap-1 max-[440px]:mt-0" : "gap-2")}>
               <PlaylistPosition className="max-[440px]:hidden" onNavigate={() => setEqOpen(false)} />
               {mobileSeekRow}
-              <button type="button" aria-label={isLiked(current) ? "Remove from Liked songs" : "Like this song"}
-                aria-pressed={isLiked(current)} onClick={() => toggleLike(current)}
-                className={cn("grid size-11 shrink-0 place-items-center rounded-full transition-colors", isLiked(current) ? "text-danger" : "text-muted hover:text-foreground")}>
-                <Icon name="heart" className={cn("size-5", isLiked(current) && "fill-current")} />
-              </button>
+              <SongLikeButton song={current} player large
+                className="grid size-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:text-foreground" />
               {!personalExperience ? (<button
                 type="button"
                 title="Equalizer"
@@ -505,21 +503,8 @@ export function StickyPlayerBar() {
 
               {/* Zone 3 — EQ, queue position, volume, song page */}
               <div className="flex min-w-0 items-center justify-end gap-1 lg:gap-1.5">
-                <button
-                  type="button"
-                  title={isLiked(current) ? "Liked" : "Like this song"}
-                  aria-label={isLiked(current) ? "Remove from Liked songs" : "Like this song"}
-                  aria-pressed={isLiked(current)}
-                  onClick={() => toggleLike(current)}
-                  className={cn(
-                    "grid size-10 flex-none place-items-center rounded-full transition-colors",
-                    isLiked(current)
-                      ? "text-danger"
-                      : "text-muted hover:text-foreground"
-                  )}
-                >
-                  <Icon name="heart" className={cn("size-4", isLiked(current) && "fill-current")} />
-                </button>
+                <SongLikeButton song={current} player
+                  className="grid size-10 flex-none place-items-center rounded-full text-muted transition-colors hover:text-foreground" />
                 <button
                   type="button"
                   title="Add to playlist"

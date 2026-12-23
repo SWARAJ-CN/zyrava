@@ -424,7 +424,7 @@ function makeSilentBlob(): string | null {
  */
 export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const { personalExperience } = useAuth();
-  const { openPlaybackUrl } = useOffline();
+  const { openPlaybackUrl, ready: deviceReady, playableIds } = useOffline();
   const { isGuest, requestLogin } = useGuestLock();
   const [queue, setQueue] = useState<Song[]>([]);
   const [queueLabel, setQueueLabel] = useState("");
@@ -1837,13 +1837,18 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
+  // A restored queue can arrive before the folder index. Retry that source
+  // when permission returns, without restarting it on routine rescans.
+  const deviceSource = !current?.offline ? null : playableIds.has(current.offline.id)
+    ? "available" : deviceReady ? "missing" : "loading";
+
   // Load a fresh stream whenever the active track changes. The CORS decision
   // comes first and synchronously when it is known, so the element's first
   // play() lands inside the tap's activation window — a round trip before it
   // is what left autoplay dead on some devices.
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !current) return;
+    if (!audio || !current || deviceSource === "loading") return;
     let cancelled = false;
     let pendingUpgrade: (() => void) | null = null;
 
@@ -1935,7 +1940,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         const local = await openPlaybackUrl(current.offline.id);
         if (cancelled) return;
         if (!local) {
-          setPlayerError("This saved copy is no longer on this device.");
+          audio.pause();
+          setPlayerError("Can’t open this file. Refresh Downloads or reconnect the music folder.");
           setPlaying(false);
           return;
         }
@@ -2000,7 +2006,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     // The track id is the real trigger; `shouldPlayRef` is consumed above at
     // switch time and re-running on its change would restart finished tracks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id]);
+  }, [current?.id, current?.offline?.id, deviceSource]);
 
   /**
    * The stall watchdog. Nobody in the background is around to press play
@@ -2254,11 +2260,12 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
          catalogue playlist or a related-songs rail would otherwise hand over
          its whole length in one go. A press past the tenth lands on the last
          song they are owed rather than on nothing. */
-      const run = isGuest ? list.slice(0, GUEST_PLAY_LIMIT) : list;
+      // Device files are playable offline even when the session cannot refresh.
+      const run = isGuest && !list.every(song => song.offline) ? list.slice(0, GUEST_PLAY_LIMIT) : list;
       const track = run[Math.min(position, run.length - 1)];
       if (!track || loading?.signal.aborted) return;
       // Pressing the tile that is already active toggles playback.
-      const sameTrack = queue[index]?.id === track.id;
+      const sameTrack = queue[index]?.id === track.id && queue[index]?.offline?.id === track.offline?.id;
       if (!loading && sameTrack && (!station || station.id === radioStation?.id)
           && (!playlist || samePlaylistRow(queuePlaylist, index, playlist, position))) {
         togglePlay();
@@ -2534,7 +2541,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       }
       /* A trial listener's run ends at the last song they were handed: the
          advance that would wrap is the wall, so the player stops and asks. */
-      if (isGuest && next >= queue.length) {
+      if (isGuest && !queue[index]?.offline && next >= queue.length) {
         stop();
         requestLogin("playback");
         return;
@@ -2586,7 +2593,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       /* The trial's ten songs are the whole allowance: the last one ending is
          a stop, not a return to the top, so the paged surfaces are never asked
          to extend it. */
-      if (isGuest) {
+      if (isGuest && !current.offline) {
         stop();
         requestLogin("playback");
         return;
@@ -3031,7 +3038,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
           if (!current) return;
           if (current.offline) {
             shouldPlayRef.current = false;
-            setPlayerError("This saved copy is no longer on this device.");
+            setPlayerError("Can’t open this file. Refresh Downloads or reconnect the music folder.");
             setPlaying(false);
             return;
           }

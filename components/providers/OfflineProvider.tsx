@@ -15,10 +15,8 @@ import { useTaste } from "@/components/providers/TasteProvider";
 import { useDeferAppUpdate } from "@/components/providers/PwaProvider";
 import {
   IMPORT_LIMITS,
-  collectAudioFiles,
   deleteTrack,
   deriveName,
-  extensionFor,
   getBlob,
   hasTrack,
   isAudioFileName,
@@ -29,7 +27,11 @@ import {
   readDuration,
   roomFor,
   type OfflineTrack,
+  type MusicDirectory,
 } from "@/lib/offline";
+import { audioExtension, downloadName, downloadedTrack, mergeDownloads, writeSong } from "@/lib/music-folder";
+import { DownloadDialog, type DownloadOptions } from "@/components/features/music/DownloadDialog";
+import { useMusicFolder } from "./useMusicFolder";
 import type { Song } from "@/lib/saavn";
 
 interface SaveProgress {
@@ -44,19 +46,23 @@ interface ImportProgress {
 
 interface OfflineValue {
   downloads: OfflineTrack[];
-  locals: OfflineTrack[];
+  folderName: string;
+  scanning: boolean;
+  needsAccess: boolean;
+  refreshFolder: (interactive?: boolean) => Promise<void>;
+  forgetFolder: () => Promise<void>;
   ready: boolean;
   /** Whether this browser can hand back a whole folder. */
   canPickFolder: boolean;
   savedIds: Set<string>;
+  playableIds: Set<string>;
   progress: Record<string, SaveProgress>;
   /** How far through a bulk save we are, beyond the one song in `progress`. */
   saving: ImportProgress | null;
   importing: ImportProgress | null;
-  save: (song: Song) => Promise<void>;
-  saveAll: (songs: Song[]) => Promise<void>;
+  save: (song: Song) => void;
+  saveAll: (songs: Song[]) => void;
   removeSaved: (id: string) => Promise<void>;
-  removeLocal: (id: string) => Promise<void>;
   /** Writes a copy the user can keep outside the app. */
   exportCopy: (id: string) => Promise<void>;
   importFolder: () => Promise<void>;
@@ -87,44 +93,47 @@ function saveViaAnchor(blob: Blob, fileName: string): void {
 export function OfflineProvider({ children }: { children: ReactNode }) {
   const { toast, success, error } = useToast();
 
-  const [downloads, setDownloads] = useState<OfflineTrack[]>([]);
+  const folder = useMusicFolder();
+  const [saved, setSaved] = useState<OfflineTrack[]>([]);
+  const [request, setRequest] = useState<Song[] | null>(null);
   const [locals, setLocals] = useState<OfflineTrack[]>([]);
-  const [ready, setReady] = useState(false);
-  const [canPickFolder, setCanPickFolder] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const ready = loaded && folder.ready;
+  const downloads = useMemo(() => mergeDownloads(folder.tracks, [...saved, ...locals]), [folder.tracks, saved, locals]);
   const [progress, setProgress] = useState<Record<string, SaveProgress>>({});
   const [saving, setSaving] = useState<ImportProgress | null>(null);
   const [importing, setImporting] = useState<ImportProgress | null>(null);
   useDeferAppUpdate(!!saving || !!importing || Object.keys(progress).length > 0);
 
-  const savesRef = useRef(new Map<string, AbortController>());
+  const writing = useRef(false);
   /** One `<audio>` means one live object URL is all there is to track. */
-  const slotRef = useRef<{ id: string; url: string } | null>(null);
+  const playback = useRef({ request: 0, url: "" });
 
   useEffect(() => {
+    const slot = playback.current;
     let alive = true;
     void (async () => {
-      setCanPickFolder("showDirectoryPicker" in window);
       try {
         const [saved, own] = await Promise.all([listTracks("download"), listTracks("local")]);
         if (!alive) return;
-        setDownloads(saved);
+        setSaved(saved);
         setLocals(own);
-      } catch {
-        /* A blocked store leaves the tabs empty rather than broken. */
-      }
-      if (alive) setReady(true);
+      } catch { /* A chosen folder can still be used for this session. */ }
+      if (alive) setLoaded(true);
       // An app that plays back saved audio should not be the first thing evicted.
       if (navigator.storage?.persist) void navigator.storage.persist().catch(() => undefined);
     })();
     return () => {
       alive = false;
-      const slot = slotRef.current;
-      if (slot) URL.revokeObjectURL(slot.url);
-      slotRef.current = null;
+      slot.request++;
+      if (slot.url) URL.revokeObjectURL(slot.url);
+      slot.url = "";
     };
   }, []);
 
-  const savedIds = useMemo(() => new Set(downloads.map((track) => track.id)), [downloads]);
+  // Earlier in-browser saves can still be downloaded as real files.
+  const savedIds = useMemo(() => new Set(folder.tracks.map(track => track.id)), [folder.tracks]);
+  const playableIds = useMemo(() => new Set(downloads.map(track => track.id)), [downloads]);
 
   const markProgress = useCallback((id: string, value: SaveProgress | null) => {
     setProgress((previous) => {
@@ -160,154 +169,128 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
           markProgress(id, { loaded, total });
         }
       }
-      const mime = response.headers.get("content-type")?.split(";")[0] || "audio/mp4";
+      const mime = response.headers.get("content-type")?.split(";")[0] || "";
       return new Blob(chunks, { type: mime });
     },
     [markProgress]
   );
 
-  /**
-   * Streams one catalogue song onto the device. `quiet` keeps a bulk run from
-   * raising a toast per track — the caller summarises instead.
-   */
   const { record } = useTaste();
 
-  const saveOne = useCallback(
-    async (song: Song, quiet: boolean): Promise<"saved" | "skipped" | "failed"> => {
-      if (!song.streamUrl || savesRef.current.has(song.id)) return "skipped";
-      if (await hasTrack(song.id)) {
-        if (!quiet) toast({ title: "Already on this device", description: song.title });
-        return "skipped";
-      }
+  const save = useCallback((song: Song) => {
+    if (writing.current) return;
+    if (!song.streamUrl || song.offline) {
+      toast({ title: "This song is already on your device." });
+      return;
+    }
+    setRequest([song]);
+  }, [toast]);
 
-      const controller = new AbortController();
-      savesRef.current.set(song.id, controller);
-      markProgress(song.id, { loaded: 0, total: 0 });
-      try {
-        const response = await fetch(song.streamUrl, { signal: controller.signal });
-        if (!response.ok) throw new Error(NOT_SAVABLE);
-        const blob = await readBody(response, song.id);
-        if (!blob.size) throw new Error(NOT_SAVABLE);
-        if (!(await roomFor(blob.size))) throw new Error(NO_ROOM);
+  const saveAll = useCallback((songs: Song[]) => {
+    if (writing.current) return;
+    const pending = songs.filter(song => song.streamUrl && !song.offline && !savedIds.has(song.id));
+    if (!pending.length) {
+      toast({ title: "Already on this device", description: "Every song here is saved." });
+      return;
+    }
+    setRequest(pending);
+  }, [savedIds, toast]);
 
-        const mime = blob.type || "audio/mp4";
-        const ext = extensionFor(mime, "");
-        const track: OfflineTrack = {
-          id: song.id,
-          kind: "download",
-          title: song.title,
-          artist: song.artist,
-          album: song.album,
-          image: song.image,
-          imageLarge: song.imageLarge,
-          duration: song.duration,
-          bytes: blob.size,
-          mime,
-          fileName: `${song.artist} - ${song.title}`.replace(/[\\/:*?"<>|]/g, "") + `.${ext}`,
-          addedAt: Date.now(),
-        };
-        await putTrack(track, blob);
-        setDownloads(await listTracks("download"));
-        if (!quiet) success("Saved on this device", `${track.title} · ${track.artist}`);
-        record("save", song, { pct: 1 });
-      return "saved";
-      } catch (caught: unknown) {
-        if (controller.signal.aborted) return "skipped";
-        const message = caught instanceof Error && caught.message === NO_ROOM ? NO_ROOM : NOT_SAVABLE;
-        if (!quiet) error(message, song.title);
-        return "failed";
-      } finally {
-        savesRef.current.delete(song.id);
-        markProgress(song.id, null);
+  async function saveOne(song: Song, directory: MusicDirectory | null, options: DownloadOptions) {
+    const source = options.url ?? song.streamUrl;
+    markProgress(song.id, { loaded: 0, total: 0 });
+    try {
+      const response = await fetch(source, { cache: "no-store", signal: AbortSignal.timeout(120000) });
+      const mime = response.headers.get("content-type")?.split(";")[0].toLowerCase() || "";
+      if (!response.ok || (mime && !mime.startsWith("audio/") && mime !== "application/octet-stream" && mime !== "video/mp4")) {
+        throw new Error(NOT_SAVABLE);
       }
-    },
-    [error, markProgress, readBody, record, success, toast]
-  );
-
-  const save = useCallback(
-    async (song: Song) => {
-      await saveOne(song, false);
-    },
-    [saveOne]
-  );
-
-  /** One at a time: this shares the network with whatever is already playing. */
-  const saveAll = useCallback(
-    async (songs: Song[]) => {
-      const pending = songs.filter((song) => song.streamUrl && !savedIds.has(song.id));
-      if (!pending.length) {
-        toast({ title: "Already on this device", description: "Every song here is saved." });
-        return;
-      }
-      let savedCount = 0;
-      let failed = 0;
-      setSaving({ done: 0, total: pending.length });
-      for (let i = 0; i < pending.length; i += 1) {
-        const outcome = await saveOne(pending[i], true);
-        setSaving({ done: i + 1, total: pending.length });
-        if (outcome === "saved") savedCount += 1;
-        if (outcome === "failed") failed += 1;
-      }
-      setSaving(null);
-      const tail = failed ? ` · ${failed} couldn't be saved` : "";
-      if (savedCount) {
-        success("Saved on this device", `${savedCount} ${savedCount === 1 ? "song" : "songs"}${tail}`);
+      const blob = await readBody(response, song.id);
+      if (!blob.size) throw new Error(NOT_SAVABLE);
+      const ext = audioExtension(source, mime);
+      const stem = downloadName(song, options.name);
+      let name = stem + "." + ext;
+      if (directory) {
+        const { handle, file } = await writeSong(directory, stem, ext, blob);
+        name = file.name;
+        await folder.addDownload(downloadedTrack(song, file), handle);
       } else {
-        error(NOT_SAVABLE, `${pending.length} songs`);
+        saveViaAnchor(blob, name);
       }
-    },
-    [error, saveOne, savedIds, success, toast]
-  );
+      record("save", song, { pct: 1 });
+      return name;
+    } finally {
+      markProgress(song.id, null);
+    }
+  }
 
-  const removeSaved = useCallback(
-    async (id: string) => {
-      savesRef.current.get(id)?.abort();
-      savesRef.current.delete(id);
-      markProgress(id, null);
-      await deleteTrack(id);
-      setDownloads(await listTracks("download"));
-    },
-    [markProgress]
-  );
+  async function download(options: DownloadOptions) {
+    if (!request || writing.current || folder.scanning) return;
+    writing.current = true;
+    const total = request.length;
+    setSaving({ done: 0, total });
+    try {
+      // The directory picker must run on the confirmation click, before fetching.
+      const directory = options.folder ? await folder.connect(true, options.change) : null;
+      if (options.folder && !directory) return;
+      setRequest(null);
+      let completed = 0;
+      let lastFile = "";
+      for (const [index, song] of request.entries()) {
+        try {
+          lastFile = await saveOne(song, directory, options);
+          completed++;
+        } catch (e) {
+          if (e instanceof DOMException && ["NotAllowedError", "QuotaExceededError", "NotFoundError"].includes(e.name)) break;
+        }
+        setSaving({ done: index + 1, total });
+      }
+      if (directory) await folder.refresh();
+      if (!completed) {
+        error("Download failed", "Check the audio source, folder access and free space, then try again.");
+      } else {
+        const summary = total === 1 ? lastFile : `${completed} of ${total} songs`;
+        if (directory) success(`Saved to ${directory.name}`, summary);
+        else toast({ title: "Browser download started", description: "Use Add songs in Downloads to play the files here." });
+      }
+    } finally {
+      setSaving(null);
+      writing.current = false;
+    }
+  }
 
-  const removeLocal = useCallback(async (id: string) => {
+  // Only manually imported and legacy browser copies are removable here.
+  // A linked folder is always managed by the device's file manager.
+  const removeSaved = useCallback(async (id: string) => {
     await deleteTrack(id);
-    setLocals(await listTracks("local"));
+    setSaved(items => items.filter(track => track.id !== id));
+    setLocals(items => items.filter(track => track.id !== id));
   }, []);
 
-  const exportCopy = useCallback(
-    async (id: string) => {
-      const track =
-        downloads.find((entry) => entry.id === id) ?? locals.find((entry) => entry.id === id);
-      const blob = await getBlob(id);
-      if (!track || !blob) {
-        error("This saved copy is no longer on this device.");
-        return;
-      }
-      const ext = extensionFor(track.mime, track.fileName);
-      const name = `${track.fileName.replace(/\.[^.]+$/i, "")}.${ext}`;
-      const picker = pickerWindow().showSaveFilePicker;
-      if (picker) {
-        try {
-          const handle = await picker({
-            suggestedName: name,
-            types: [{ description: "Audio", accept: { [track.mime]: [`.${ext}`] } }],
-          });
-          const writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          success("Copy written", name);
-          return;
-        } catch (caught: unknown) {
-          if (caught instanceof DOMException && caught.name === "AbortError") return;
-          // Any other picker failure still owes the user their file.
-        }
-      }
-      saveViaAnchor(blob, name);
-      success("Export started", name);
-    },
-    [downloads, error, locals, success]
-  );
+  const { getFile } = folder;
+  const audioFor = useCallback(async (id: string) => {
+    try { return await (getFile(id) ?? getBlob(id)); }
+    catch { return undefined; }
+  }, [getFile]);
+
+  const exportCopy = useCallback(async (id: string) => {
+    const track = downloads.find(entry => entry.id === id);
+    if (!track) return;
+    const name = track.fileName;
+    const picker = pickerWindow();
+    try {
+      const destination = await picker.showSaveFilePicker?.({ suggestedName: name });
+      const blob = await audioFor(id);
+      if (!blob) return error("This audio file is unavailable. Reconnect your music folder.");
+      if (!destination) return saveViaAnchor(blob, name);
+      const writable = await destination.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      success("Copy saved", name);
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) error("Couldn’t save the copy", name);
+    }
+  }, [audioFor, downloads, error, success]);
 
   const addFiles = useCallback(
     async (files: File[]) => {
@@ -354,7 +337,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
             fileName: file.name,
             addedAt: Date.now(),
           };
-          // The File itself is cloneable, so storing it costs no extra bytes.
+          // Explicit, one-time file imports are available without folder permissions.
           await putTrack(track, file);
           added += 1;
         } catch {
@@ -378,22 +361,6 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     [error, success, toast]
   );
 
-  const importFolder = useCallback(async () => {
-    const picker = pickerWindow().showDirectoryPicker;
-    if (!picker) return;
-    setImporting({ done: 0, total: 0 });
-    try {
-      // The same id lets Chromium remember this folder after one click.
-      const root = await picker({ id: "zyrava-songs", mode: "read" });
-      const files = await collectAudioFiles(root, IMPORT_LIMITS.maxFiles);
-      await addFiles(files);
-    } catch (caught: unknown) {
-      setImporting(null);
-      if (caught instanceof DOMException && caught.name === "AbortError") return;
-      error("That folder couldn't be read", "Try choosing the files themselves instead.");
-    }
-  }, [addFiles, error]);
-
   const importFiles = useCallback(
     async (list: FileList) => {
       await addFiles(Array.from(list));
@@ -402,56 +369,39 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   );
 
   const openPlaybackUrl = useCallback(async (id: string) => {
-    const blob = await getBlob(id);
-    if (!blob) return null;
+    const slot = playback.current;
+    const requestId = ++slot.request;
+    const blob = await audioFor(id);
+    // A delayed file read must never revoke the URL of a newer song.
+    if (!blob || requestId !== slot.request) return null;
     const url = URL.createObjectURL(blob);
-    const previous = slotRef.current;
-    slotRef.current = { id, url };
-    // Created before the old one is dropped, so a switch never binds a dead URL.
-    if (previous) URL.revokeObjectURL(previous.url);
+    if (slot.url) URL.revokeObjectURL(slot.url);
+    slot.url = url;
     return url;
-  }, []);
+  }, [audioFor]);
 
+  const { name: folderName, canPick: canPickFolder, scanning, needsAccess,
+    refresh: refreshFolder, forget: forgetFolder, pickFolder: importFolder } = folder;
   const value = useMemo<OfflineValue>(
     () => ({
-      downloads,
-      locals,
-      ready,
-      canPickFolder,
-      savedIds,
-      progress,
-      saving,
-      importing,
-      save,
-      saveAll,
-      removeSaved,
-      removeLocal,
-      exportCopy,
-      importFolder,
-      importFiles,
-      openPlaybackUrl,
+      downloads, ready, canPickFolder, folderName, scanning, needsAccess, refreshFolder, forgetFolder,
+      savedIds, playableIds, progress, saving, importing, save, saveAll, removeSaved, exportCopy,
+      importFolder, importFiles, openPlaybackUrl,
     }),
     [
-      downloads,
-      locals,
-      ready,
-      canPickFolder,
-      savedIds,
-      progress,
-      saving,
-      importing,
-      save,
-      saveAll,
-      removeSaved,
-      removeLocal,
-      exportCopy,
-      importFolder,
-      importFiles,
-      openPlaybackUrl,
+      downloads, ready, canPickFolder, folderName, scanning, needsAccess, refreshFolder, forgetFolder,
+      savedIds, playableIds, progress, saving, importing, save, saveAll, removeSaved, exportCopy,
+      importFolder, importFiles, openPlaybackUrl,
     ]
   );
 
-  return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
+  return (
+    <OfflineContext.Provider value={value}>
+      {children}
+      {request && <DownloadDialog songs={request} folderName={folderName} canPick={canPickFolder}
+        busy={!!saving || scanning} onClose={() => setRequest(null)} onConfirm={download} />}
+    </OfflineContext.Provider>
+  );
 }
 
 export function useOffline(): OfflineValue {
